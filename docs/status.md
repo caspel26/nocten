@@ -1,7 +1,13 @@
-# Status
+# Status (2026-12-28)
 
-Nothing in game has been verified yet. Mock and browser results are never in-game results.
+Nothing has been verified in game yet. Mock and browser results are never in-game results.
 
-- Done: workspace copied from the handoff (SHA256 checked), Gradle multi-module scaffold, `core` with Spring + test, Fabric modules for 26.4.1 and 26.3 that compile and package with a stub HUD element.
-- Not done: HUD, Item Lore, settings, other modules, LabyMod addon, README, design polish, PoCs.
-- Screenshots: real in-game only (owner request, 2026-12-28). Mock PNGs in `ui/` are design references.
+| Area | State |
+|---|---|
+| core (Java 21, no MC deps) | Spring, HotbarLayout, LoreModel, SeenItems, SlotSwitchController, Themes, Settings (versioned, atomic), Nexus, Shift, StudioLayout, PrismOrder, EchoSessions. 23 JUnit tests pass (`./gradlew :core:test`). API in docs/core.md. |
+| Fabric 26.4.1 / 26.3 | Compile and package. HUD slice: curved thread, nine slots, diamond node on a spring, lore pennant with fade, vanilla hotbar and item tooltip hidden. Drawn in GUI units, not yet wired to core layout/settings/themes. |
+| In-game screenshots | Client game test written (`:fabric-XX:runClientGameTest -Pnocten.eula=true`), not yet run: it needs the user to accept the Minecraft EULA. |
+| LabyMod 4 | Not started (agent launch was blocked). Template supports up to 26.3. |
+| Other modules UI (Studio, Theme, Nexus, Prism, Echo, menus) | Logic in core only; no Fabric screens yet. |
+| PoCs (shared blur, Pennant shader, ribbon mesh, async luminance, MSDF) | Not started. |
+| Design polish | Not started. Notes: settings mock shows an orphan "Default." help line and large empty areas. |
