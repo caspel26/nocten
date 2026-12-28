@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=fonts.css><script src=hud.js></script><script>
+window.ready=(async()=>{await HUD.loadSprites();for(const f of['600 20px Grenze','700 20px Grenze','600 20px "IBM Plex Sans Condensed"','700 20px "IBM Plex Sans Condensed"','italic 600 20px "IBM Plex Sans Condensed"','400 20px "Jersey 10"'])await document.fonts.load(f)})();
+window.shot=async(W,H,scene,o,q=.9,crop)=>{await ready;await HUD.loadScene(scene,o._full?'../out/'+scene+'_full.jpg':undefined);const sf=HUD.surface(W,H,scene);const c=document.createElement('canvas');c.width=W;c.height=H;HUD.draw(c.getContext('2d'),sf,HUD.fresh(o));let d=c;if(crop){d=document.createElement('canvas');d.width=crop[2];d.height=crop[3];d.getContext('2d').drawImage(c,-crop[0],-crop[1])}return d.toDataURL('image/webp',q)}
+</script>

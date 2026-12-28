@@ -1,0 +1,12 @@
+{
+	"schemaVersion": 1,
+	"id": "nocten",
+	"version": "${version}",
+	"name": "Nocten",
+	"description": "Your world, in focus. A client-side HUD suite for Minecraft Java.",
+	"authors": ["Caspel"],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": { "client": ["dev.caspel.nocten.fabric.NoctenClient"] },
+	"depends": { "fabricloader": ">=0.20.1", "minecraft": "~${mc}", "java": ">=25", "fabric-api": "*" }
+}

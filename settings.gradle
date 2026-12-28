@@ -1,0 +1,15 @@
+pluginManagement {
+	repositories {
+		maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'nocten'
+
+include 'core'
+include 'fabric-26.4'
+include 'fabric-26.3'
+project(':fabric-26.4').projectDir = file('fabric/v26_4')
+project(':fabric-26.3').projectDir = file('fabric/v26_3')
+// LabyMod 4 is a separate build (LabyGradle owns its settings): see labymod/ and docs/compatibility.md

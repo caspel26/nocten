@@ -1,0 +1,20 @@
+.gradle/
+build/
+.idea/
+run/
+*.iml
+.kotlin/
+out/
+.DS_Store
+.scratch/
+
+# Not for publication: font files (licenses unchecked) and internal handoff documents
+ui/fonts/
+product/prototype/fonts/
+product/references/
+Nocten-Agent.md
+START-HERE.md
+SHA256SUMS
+product/BRIEF.md
+product/DECISIONS.md
+product/MOTION.md

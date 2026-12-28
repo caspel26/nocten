@@ -1,0 +1,4 @@
+allprojects {
+	group = 'dev.caspel.nocten'
+	version = providers.gradleProperty('nocten_version').get()
+}
