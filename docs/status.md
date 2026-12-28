@@ -146,3 +146,50 @@ pills keep the game's effect order, which is not sorted. Recording mode cannot f
 opacity), and vanilla air bubbles and mount health stay. The death marker uses Minecraft's field of view (dynamic FOV
 from sprinting is included, a zoom mod's is not) and is not occluded by terrain. The shiver is hard to see in still
 captures by design (1.2 gu).
+
+## Minimap and waypoints
+
+A small minimap and local waypoints, built to read like the rest of Nocten: one 68-gu glass disc in the top right, no
+panels on the HUD. Client only: no network, no telemetry, nothing is sent anywhere. Pure logic in core (`MapOptions`,
+`MapMath`, `MapShade`, `MapCache`, `MapRaster`, `SpiralScan`, `Waypoint`, `WaypointStore`, `WorldKey`, tested in
+`MinimapTest`); the client side is `MapTerrain` (scanner + texture), `Minimap` (the widget), `Waypoints` (store, world,
+markers), `WaypointPrompt`, `WaypointsScreen`, one read-only mixin (`ClientLevelMixin` on `ClientLevel.sendBlockUpdated`,
+same in 26.3 and 26.4) and one new version shim (`HudBridge.upload`). Evidence: `NoctenClientGameTest.minimap` (26.4.1 and
+26.3, `touch fabric/v26_x/build/nocten-map-only` runs it alone), captures in `docs/assets/ingame/minimap/`
+(docs/screenshots.md).
+
+| Feature | What it does | Fallbacks |
+|---|---|---|
+| Minimap | On by default (Settings > HUD > Minimap), under the effect pills (it glides down when pills appear), movable and hideable in HUD Studio (`minimap` widget, H hides). Hidden while you fight, like the compass. Soft shadow, glass in the theme's background/deep mix, a thin ring in the structure colour, a diamond in the highlight colour on the ring for north with a small N inside, the player as a white arrowhead. Round or rounded square (Map shape), turns with you or north up (Keep north up), zoom 1× / 2× / 4× (136 / 68 / 34 blocks across; Map zoom, or the **Minimap zoom** key, unbound by default; a `2×` pill shows for 1.4 s). | High contrast: opaque glass, white doubled ring, no glow. Reduced motion: the map does not glide when pills change. |
+| Terrain | Only what the client has loaded. Top block's `MapColor` (WORLD_SURFACE heightmap, walking down past blocks without a map colour), biome grass / foliage / water colours (read once per 4 × 4 cell), soft relief from the north and west neighbours' heights (light from the north-west), water darkened with depth (counted down to 14), lava orange, a fixed 3% per-block grain, colours calmed (12% less saturated, a little deeper) and tinted 18% toward the theme's selection colour when drawn. Leaves are darker than grass so trees read. **Ceilings** (the Nether): each column is read from head height down to the floor; where the rock is solid at head and feet height the wall is shown, darkened, so tunnels and rooms read as you walk them. Dimension or world changes reset the cache. | If the GPU texture cannot be made, a 48 × 48 grid of filled cells is drawn instead (`MapTerrain.grid`); not used on 26.3 or 26.4, and the game test asserts that. |
+| Waypoints | **Add a waypoint** key (B by default, Settings > Keys): a small prompt next to the minimap with `Waypoint N` selected (typing replaces it), the six colours (theme structure, selection, highlight, then coral, teal, amber; Tab / ↑ ↓ cycle), the position; Enter saves, Esc cancels. Stored per world (`server:<host>` without the default port, or `local:<save folder>`) and dimension in `config/nocten-waypoints.properties`: atomic writes, at most 200, bad lines skipped and counted, an unreadable file moved to `.bak`. One automatic **Death** waypoint per world, moved on each death, removable. Shown as diamonds on the minimap (held on the ring with a tick when farther), on the compass strip (the one you face also gets its name and distance under the coordinates) and, with **Waypoints in the world** (on), as a floating diamond with name and distance: smaller with distance, held at the screen's sides, hidden when behind you, fading within 6 blocks. The session-only death marker of the signals pass is not drawn when a Death waypoint exists. | Reduced motion: no bob. High contrast: no halo. |
+| Waypoints screen | Hub (N) > **Waypoints** (in a world), or Settings > HUD > Waypoints: the Settings language (gliding band, diamonds, keycaps). ↑ ↓ move, Enter shows / hides, R renames in place (name selected), ← → colour, Delete removes with an Undo toast (Ctrl+Z). Under the list: the focused waypoint's coordinates and the other side of a portal (`Nether -24, 5 (×8)`); in the Nether the minimap shows `Overworld x, z` under it. | Keyboard focus outline as in every Nocten menu. |
+| Radar | Off by default: **Show mobs and players** in Settings > HUD, whose help starts with "Some servers forbid radar. Off by default." When on: small dots within the map, hostile mobs coral, other creatures muted, players in the selection colour, fainter more than 12 blocks above or below. | |
+
+Settings search finds all of it (map, minimap, waypoint, radar, north, zoom...). Keys are added in the Fabric build
+through Fabric API and in LabyMod through its `NoctenClient` (now seven mappings).
+
+**Performance (measured, not estimated).** The scanner reads columns within a 0.3 ms per-frame budget (`System.nanoTime`
+checked every 16 columns), nearest chunks first in a spiral of radius 7 chunks (15 × 15, inside the cache's 16 × 16-chunk
+window), and looks at a chunk again after 6 s (2.5 s under a ceiling) or when a block in it changes. Logged by the game
+test (`[nocten-test] minimap ...`, 1920 × 1080, integrated server, one machine, several runs; noisy, not a benchmark):
+**26.4.1: 0.04 to 0.07 ms per frame on average** once the area is known (0.18 ms while it first fills, within the 0.3 ms
+budget), **0.17 to 0.32 µs per column**; **26.3: 0.06 to 0.19 ms per frame** (0.27 ms while filling), 0.27 to 0.49 µs per
+column (the slower 26.3 numbers come from a run while other work shared the machine). The picture is painted on the CPU
+only when the view, zoom or ground changed: core `MinimapTest.rasterCostIsSmall` measures **0.14 ms** for a 204 × 204
+picture (JIT warm); in game, paint plus the upload call costs **0.20 to 0.32 ms per picture on 26.4.1, 0.26 to 0.58 ms on
+26.3** (CPU side; the GPU upload itself is not timed). Lava flowing near the player keeps changing the ground, so it
+repaints every frame there. Standing still: no
+painting. Memory: the cache is fixed (about 400 KB), the texture is one RGBA image of the map's physical size (at most
+288 × 288). Nothing in the minimap's draw path allocates per frame except one command encoder object per upload (the
+vanilla pattern) and the radar's entity iterator when radar is on; the world labels cache their distance strings; the
+existing text path (`Ui.text` builds a `Component`) still allocates as before.
+
+**Weaknesses and unverified parts.** The relief only compares two neighbours, so a cliff shows as a one-block dark edge
+rather than a cast shadow; a flat superflat-style field still reads as a plain green. Biome colours use the biome at the
+column's top block without blending, so biome borders are hard edges. Overworld caves and roofs are not handled (the map
+shows the roof); only dimensions with a ceiling read from the player's height. The Nether reading assumes the player
+stands on a floor: in a huge open cavern it shows the floor far below (correct, but busy). Waypoints of another dimension
+are only listed, not converted onto the map. World labels can overlap when waypoints are close together. Studio's
+minimap box assumes the default top (under the pills drawn that frame). LabyMod: the code compiles there (`./gradlew
+build`), but the minimap, the new keys and the mixin were not run in LabyMod's client. Sounds were not heard (headless).

@@ -54,10 +54,15 @@ final class NoctenHud {
 	/** Vertical shift (GUI units) that keeps bottom-anchored HUD parts on the bottom edge when the size is fixed. */
 	static float bottomShift(GuiGraphicsExtractor g, double u) { return (float) (g.guiHeight() - 360 * u); }
 
+	/** Counts HUD frames (the minimap and waypoints gather and paint once per frame), and the last frame's length. */
+	static long frame;
+	static double frameDt;
+
 	static void extract(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		Player p = mc.player;
 		if (p == null) return;
+		frame++;
 		Settings.Profile prof = NoctenState.settings().active();
 		Ui.sync();
 		PrismRuntime.tick();
@@ -73,6 +78,7 @@ final class NoctenHud {
 		SlotSwitchController ctl = NoctenState.controller(sel);
 		double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) / 1000.0, 0, 0.1);
 		lastFrame = now;
+		frameDt = dt;
 		shimmerLag += dt * 1000 * (1 - HudSignals.tint().shimmer()); // rain and thunder slow the shimmer down
 		float hp = p.getHealth();
 		if (lastHp >= 0 && hp < lastHp - 0.01f) hurtAt = now;

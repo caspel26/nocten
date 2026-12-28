@@ -4,5 +4,7 @@
 	"key.nocten.expand": "Read the full lore",
 	"key.nocten.shift": "Switch profile (Shift)",
 	"key.nocten.record": "Hide HUD (recording)",
+	"key.nocten.waypoint": "Add a waypoint",
+	"key.nocten.mapzoom": "Minimap zoom",
 	"key.category.nocten.main": "Nocten"
 }

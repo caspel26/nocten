@@ -121,3 +121,29 @@ alone. Sequences use the frozen animation clock (tile labels are milliseconds af
 | `pills.jpg`, `pills-contrast.jpg`, `pills-studio-offset.jpg`, `pills-1280x720.jpg` | Effect pills: Strength II with a part-empty ring, Speed, Haste III (∞, full ring) top right 4 gu apart; Regeneration, Night vision and Jump boost II under 10 s beside the food row, breathing; High contrast; the Effects Studio offset (-40, 30) moving the stack; 1280x720 GUI scale 2 |
 | `record-out.jpg`, `record-in.jpg` | Recording mode: the whole Nocten HUD fading out over 200 ms with the first-use toast (crosshair and hand stay), and back |
 | `death-ahead.jpg`, `death-side.jpg`, `death-near.jpg`, `death-1280x720.jpg` | Death marker after a respawn 13 blocks away: on the compass (ticks make room) with the distance, the floating diamond over the spot, clamped to the left edge when looking away, faded at 4 blocks, and at 1280x720 |
+
+## `docs/assets/ingame/minimap/` (minimap and waypoints, JPEG)
+
+Real captures from `NoctenClientGameTest.minimap` (26.4.1, 1920x1080, GUI scale 3 unless named; 26.3 runs the same
+scenario and passes). The superflat world is covered first by a small landscape built with `/fill` and `/setblock`: a
+grass plateau, a cliff 12 blocks high to the north, a round hill, a lake whose bed slopes from 1 to 7 blocks deep with a
+sand shore, a sand patch, a dirt path, a lava pool and oak trees. Waypoints are made with the real keys (B, typing, Tab,
+Enter, Esc); the list is opened from the Hub with a real click. `touch fabric/v26_4/build/nocten-map-only` runs this part
+alone. `uv run tools/contact_sheet.py fabric/v26_4/build/run/clientGameTest/screenshots docs/assets/ingame/minimap` tiles
+the turning and zoom sequences.
+
+| File | What to look for |
+|---|---|
+| `default.jpg`, `turned-west.jpg` | The disc in the top right: the lake (darker toward its middle), the shore, the hill in relief, trees darker than the grass, the path, the lava pool, the cliff's edge; north as a diamond on the ring with an N; facing south, then west (the map turns with you) |
+| `zoom-4x.jpg`, `zoom-1x.jpg` | The zoom key (bound to Z for the test): 4× with the `4×` pill under the map, then 1× (136 blocks across; the plateau's edge shows) |
+| `north-up.jpg`, `square-north-up.jpg`, `square.jpg` | Keep north up (the arrow turns instead), the rounded square, the square turning with you |
+| `prompt-suggested.jpg`, `prompt-typed.jpg` | B: the prompt beside the map with `Waypoint 1` selected; after typing Home and two Tabs (third colour) |
+| `waypoints.jpg`, `far-clamped.jpg` | Home, Lake and Hilltop on the map; Far tower (about 430 blocks away) held on the ring with its tick, also on the compass |
+| `world-markers.jpg`, `world-markers-off.jpg` | Floating diamonds with name and distance over Lake, Home and Hilltop, sized by distance; the compass names the waypoint you face; the same with Waypoints in the world off |
+| `radar-off.jpg`, `radar-on.jpg` | Default: no dots. Opted in: a creeper and a spider in coral, a pig and a cow muted |
+| `high-contrast.jpg`, `reduced-motion.jpg` | Opaque glass and a white doubled ring; Reduced motion (same picture, no glide or bob) |
+| `list.jpg`, `list-rename.jpg`, `list-edited.jpg`, `list-deleted.jpg` | Hub > Waypoints: colour diamond, name, dimension, distance, the focused waypoint's coordinates with its Nether side (×8); R renaming in place; a recoloured and a hidden waypoint; Delete with the Undo toast (Ctrl+Z then brings it back, asserted) |
+| `death.jpg` | After a death and respawn: the automatic Death waypoint (pink, with a dark centre) on the map and in the world |
+| `1280x720.jpg`, `3440x1440.jpg` | The same HUD at 1280x720 GUI scale 2 and 3440x1440 GUI scale 3 |
+| `nether.jpg` | In the Nether, inside a room and two tunnels cut into a block of netherrack: the room and tunnels read from head height down, the rock around them darkened, the open cavern with the lava sea beyond; `Overworld 8, 8` under the map |
+| `map-turn.jpg`, `map-zoom.jpg` | Contact sheets: the map while the player turns 0° to 150° in 30° steps, and the three zooms |

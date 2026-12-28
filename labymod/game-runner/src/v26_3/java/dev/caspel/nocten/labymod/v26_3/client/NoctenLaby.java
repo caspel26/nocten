@@ -64,6 +64,8 @@ public final class NoctenLaby {
 		while (NoctenClient.openNexus.consumeClick()) if (mc.gui.screen() == null && mc.player != null) NexusController.toggle(mc);
 		while (NoctenClient.shiftProfile.consumeClick()) ShiftController.cycle();
 		while (NoctenClient.recordHud.consumeClick()) if (mc.gui.screen() == null) HudSignals.toggleRecording();
+		while (NoctenClient.addWaypoint.consumeClick()) Waypoints.create(mc);
+		while (NoctenClient.mapZoom.consumeClick()) if (mc.gui.screen() == null) Minimap.zoomKey();
 		HudSignals.tick(mc);
 		NexusController.tick(mc);
 		ShiftController.tick(mc);

@@ -4,8 +4,11 @@ import dev.caspel.nocten.core.Durability;
 import dev.caspel.nocten.core.EffectPills;
 import dev.caspel.nocten.core.HitFeedback;
 import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.MapMath;
+import dev.caspel.nocten.core.MapOptions;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
+import dev.caspel.nocten.core.Waypoint;
 import dev.caspel.nocten.core.WorldMarker;
 import java.util.Collection;
 import net.minecraft.client.Minecraft;
@@ -54,11 +57,19 @@ final class HudExtras {
 		if (f.effects()) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, true));
 		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
 		g.pose().popMatrix();
+		Minimap.topPills = 0;
 		if (f.effects() && chrome) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, false));
+		MapOptions map = f.map();
+		if (mc.level != null) Waypoints.gather(p, mc.level, NoctenHud.frame);
+		if (map.shown() && !combat && chrome) {
+			MapTerrain.scan(mc, p, now);
+			at(g, "minimap", u, () -> Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt));
+		}
 		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
 		if (f.biomeTitle()) at(g, "biome", u, () -> biome(g, mc, p, c, cx, u, now));
 		if (f.performance() && chrome) performance(g, mc, p, u);
-		if (chrome) deathMarker(g, mc, p, prof, c, u, now);
+		if (chrome && map.worldMarkers()) waypointMarkers(g, mc, p, c, u, now);
+		if (chrome && !Waypoints.deathHere) deathMarker(g, mc, p, prof, c, u, now);
 		if (critical(p)) criticalBorders(g, f, prof, c, u, now);
 		if (f.damageDirection()) damageArc(g, p, prof, c, u, now);
 	}
@@ -144,7 +155,7 @@ final class HudExtras {
 			float x, y;
 			// level with the end of the food row, continuing it to the right
 			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(HotbarLayout.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
-			else { x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8); }
+			else { x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8); Minimap.topPills = (int) row; }
 			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, c, EffectPills.breath(now / 1000.0, reduced));
 		}
 		g.pose().popMatrix();
@@ -232,13 +243,13 @@ final class HudExtras {
 	private static void compass(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, int cx, double u) {
 		double yaw = ((p.getYRot() % 360) + 540) % 360; // 0 = north (-Z), clockwise
 		double cxg = cx / u, span = 62, px = 1.35;
-		double mark = compassMarkerX(mc, p, cxg, yaw, span, px);
+		compassMarks(mc, p, c, cxg, yaw, span, px);
 		for (int a = 0; a < 360; a += 15) {
 			double d = ((a - yaw + 540) % 360) - 180;
 			if (Math.abs(d) > span) continue;
 			double x = cxg + d * px;
 			float fade = (float) Math.min(1, (1 - Math.abs(d) / span) * 1.8);
-			if (!Double.isNaN(mark)) fade *= (float) Math.clamp((Math.abs(x - mark) - 3.5) / 4, 0, 1); // make room for the marker
+			for (int m = 0; m < marks; m++) fade *= (float) Math.clamp((Math.abs(x - markX[m]) - 3.5) / 4, 0, 1); // make room for the markers
 			if (a % 45 == 0) {
 				String t = DIR[a / 45];
 				float k = t.length() > 1 ? 0.78f : 0.98f;
@@ -257,7 +268,7 @@ final class HudExtras {
 		Ui.spriteF(g, "caret", (float) cxg - 3.6f, 2.2f, 7.2f, 7.2f, Ui.alpha(0x99, c.shadow()));
 		Ui.spriteF(g, "caret", (float) cxg - 2.8f, 2.8f, 5.6f, 5.6f, Ui.solid(c.highlight()));
 		g.pose().popMatrix();
-		if (!Double.isNaN(mark)) compassMarker(g, p, c, mark, u);
+		if (marks > 0) compassMarkers(g, cxg, u);
 		String xyz = p.blockPosition().getX() + "   " + p.blockPosition().getY() + "   " + p.blockPosition().getZ();
 		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
 	}
@@ -410,31 +421,127 @@ final class HudExtras {
 		g.pose().popMatrix();
 	}
 
-	/** Where the death marker sits on the compass strip, in gu (held at the edge when outside it), or NaN for none. */
-	private static double compassMarkerX(Minecraft mc, Player p, double cxg, double yaw, double span, double px) {
+	// ---- markers on the compass strip: waypoints of this dimension, and the session death marker ----
+	private static final int MARKS = Waypoints.MAX + 1;
+	private static final double[] markX = new double[MARKS], markDist = new double[MARKS];
+	private static final int[] markRgb = new int[MARKS];
+	private static final float[] markAlpha = new float[MARKS];
+	private static final String[] markName = new String[MARKS];
+	private static final boolean[] markIn = new boolean[MARKS];
+	private static int marks;
+
+	/**
+	 * Where each marker sits on the compass strip, in gu (held at the strip's edge when outside it): the visible
+	 * waypoints of this world and dimension (nearest first), and the death marker when no Death waypoint took its place.
+	 */
+	private static void compassMarks(Minecraft mc, Player p, Themes.Colors c, double cxg, double yaw, double span, double px) {
+		marks = 0;
+		if (mc.level == null) return;
+		for (int i = 0; i < Waypoints.nearCount && marks < MARKS; i++) {
+			Waypoint w = Waypoints.near[i];
+			double dist = Waypoints.nearDist[i];
+			float fade = (float) WorldMarker.fade(dist);
+			if (fade <= 0.01f) continue;
+			mark(cxg, yaw, span, px, WorldMarker.compassBearing(w.x() + 0.5 - p.getX(), w.z() + 0.5 - p.getZ()), dist, fade, Minimap.colour(w, c), w.name());
+		}
 		WorldMarker m = HudSignals.death;
-		if (mc.level == null || !m.active(p.getX(), p.getY(), p.getZ(), HudSignals.dimension(mc.level), Fx.millis())) return Double.NaN;
-		if (WorldMarker.fade(m.distance(p.getX(), p.getY(), p.getZ())) <= 0.01) return Double.NaN;
-		double d = HitFeedback.wrap(WorldMarker.compassBearing(m.x() - p.getX(), m.z() - p.getZ()) - yaw);
-		return cxg + Math.clamp(d, -(span - 4), span - 4) * px;
+		if (!Waypoints.deathHere && marks < MARKS && m.active(p.getX(), p.getY(), p.getZ(), HudSignals.dimension(mc.level), Fx.millis())) {
+			double dist = m.distance(p.getX(), p.getY(), p.getZ());
+			if (WorldMarker.fade(dist) > 0.01)
+				mark(cxg, yaw, span, px, WorldMarker.compassBearing(m.x() - p.getX(), m.z() - p.getZ()), dist, (float) WorldMarker.fade(dist),
+					Ui.mix(c.dangerText(), 0xFFFFFF, 0.35f), null);
+		}
 	}
 
-	/** The death marker on the compass strip: a small diamond, with the distance under the coordinates when in view. */
-	private static void compassMarker(GuiGraphicsExtractor g, Player p, Themes.Colors c, double x, double u) {
-		WorldMarker m = HudSignals.death;
-		double dist = m.distance(p.getX(), p.getY(), p.getZ());
-		double cxg = g.guiWidth() / u / 2;
-		boolean inside = Math.abs(x - cxg) < (62 - 4) * 1.35 - 0.01;
-		float a = (float) WorldMarker.fade(dist) * (inside ? 1f : 0.6f);
-		int rgb = Ui.mix(c.dangerText(), 0xFFFFFF, 0.35f);
+	private static void mark(double cxg, double yaw, double span, double px, double bearing, double dist, float fade, int rgb, String name) {
+		double d = HitFeedback.wrap(bearing - yaw);
+		markX[marks] = cxg + Math.clamp(d, -(span - 4), span - 4) * px;
+		markIn[marks] = Math.abs(d) < span - 4;
+		markDist[marks] = dist;
+		markRgb[marks] = rgb;
+		markAlpha[marks] = fade * (markIn[marks] ? 1f : 0.6f);
+		markName[marks] = name;
+		marks++;
+	}
+
+	/**
+	 * The markers on the compass strip: small diamonds in their colours; the one nearest the centre of the strip (the
+	 * way you face) also gets its name and distance under the coordinates.
+	 */
+	private static void compassMarkers(GuiGraphicsExtractor g, double cxg, double u) {
+		Themes.Colors c = NoctenState.shownColors();
+		int focus = -1;
+		for (int m = 0; m < marks; m++) if (markIn[m] && (focus < 0 || Math.abs(markX[m] - cxg) < Math.abs(markX[focus] - cxg))) focus = m;
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		Ui.diamond(g, (float) x, 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
-		Ui.diamond(g, (float) x, 13.5f, 6.2f, Ui.alpha(a, rgb));
-		g.pose().popMatrix();
-		if (inside) {
-			String t = metres(dist);
-			NoctenHud.text(g, t, x - Ui.width(t, Ui.STRONG, 0.74f) / 2, 32.2, 0.74f, Ui.alpha(0.9f * a, rgb), u);
+		for (int m = marks - 1; m >= 0; m--) {
+			float a = markAlpha[m];
+			Ui.diamond(g, (float) markX[m], 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
+			Ui.diamond(g, (float) markX[m], 13.5f, m == focus ? 6.8f : 6.2f, Ui.alpha(a, markRgb[m]));
 		}
+		g.pose().popMatrix();
+		if (focus < 0 || Math.abs(markX[focus] - cxg) > 30) return;
+		String t = metres(markDist[focus]);
+		float k = 0.74f, a = 0.9f * markAlpha[focus];
+		if (markName[focus] == null) { NoctenHud.text(g, t, cxg - Ui.width(t, Ui.STRONG, k) / 2, 32.2, k, Ui.alpha(a, markRgb[focus]), u); return; }
+		float nw = Ui.width(markName[focus], Ui.STRONG, k), tw = Ui.width(t, Ui.STRONG, k), x0 = (float) (cxg - (nw + 5 + tw) / 2);
+		NoctenHud.text(g, markName[focus], x0, 32.2, k, Ui.alpha(a, markRgb[focus]), u);
+		NoctenHud.text(g, t, x0 + nw + 5, 32.2, k, Ui.alpha(a, 0xFFFFFF), u);
+	}
+
+	// ---- waypoints floating in the world ----
+	private static final int[] wpMetres = new int[Waypoints.MAX];
+	private static final String[] wpLabel = new String[Waypoints.MAX];
+
+	private static String wpDistance(int slot, double d) {
+		int m = (int) Math.round(d);
+		if (wpLabel[slot] == null || wpMetres[slot] != m) { wpMetres[slot] = m; wpLabel[slot] = MapMath.distance(d); }
+		return wpLabel[slot];
+	}
+
+	/**
+	 * Settings > HUD > Waypoints in the world: a diamond floating 1.2 blocks over each visible waypoint, with its name
+	 * and distance, smaller when far (core MapMath.markerScale), held at the screen's sides when it is off to the side,
+	 * hidden when it is behind you, fading out within 6 blocks. Reduced motion: no bob. High contrast: no halo.
+	 */
+	private static void waypointMarkers(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, double u, long now) {
+		if (mc.level == null || Waypoints.nearCount == 0) return;
+		var cam = mc.gameRenderer.mainCamera();
+		var at = cam.position();
+		float fov = cam.getFov();
+		if (!(fov > 1)) fov = mc.options.fov().get();
+		float W = (float) (g.guiWidth() / u), H = (float) (g.guiHeight() / u);
+		double bob = Fx.travel() ? 0.1 * Math.sin(now / 1000.0 * 1.4) : 0;
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		for (int i = Waypoints.nearCount - 1; i >= 0; i--) {
+			Waypoint w = Waypoints.near[i];
+			double dist = Waypoints.nearDist[i];
+			float fade = (float) WorldMarker.fade(dist);
+			if (fade <= 0.01f) continue;
+			double dx = w.x() + 0.5 - at.x, dy = w.y() + 1.2 + bob - at.y, dz = w.z() + 0.5 - at.z;
+			if (WorldMarker.depth(dx, dy, dz, cam.yRot(), cam.xRot()) <= 0.2) continue; // behind: hidden
+			WorldMarker.project(dx, dy, dz, cam.yRot(), cam.xRot(), fov, W, H, 18, 44, 112, MP);
+			boolean onScreen = MP[2] > 0;
+			float x = (float) MP[0], y = (float) MP[1], a = fade * (onScreen ? 0.95f : 0.75f);
+			float size = (float) ((onScreen ? 11 : 8.5) * MapMath.markerScale(dist));
+			int rgb = Minimap.colour(w, c);
+			if (Fx.lights()) Fx.glowDiamond(g, x, y, size * 2.6f, Ui.alpha(0.26f * a, rgb));
+			Ui.diamond(g, x, y, size + 2.4f, Ui.alpha(Ui.shade(0.55f) * a, c.shadow()));
+			Ui.diamondRing(g, x, y, size, Ui.alpha(a, rgb));
+			Ui.diamond(g, x, y, size * 0.42f, Ui.alpha(a, rgb));
+			String d = wpDistance(i, dist);
+			float k = 0.78f, ty = y + size / 2 + 3.2f;
+			if (onScreen) {
+				float nw = Ui.width(w.name(), Ui.STRONG, k), dw = Ui.width(d, Ui.STRONG, 0.7f);
+				float tx = Math.clamp(x - (nw + 4 + dw) / 2, 4, W - 4 - nw - 4 - dw);
+				Ui.text(g, w.name(), tx, ty, k, Ui.alpha(a, 0xFFFFFF), Ui.STRONG, true);
+				Ui.text(g, d, tx + nw + 4, ty + 0.6f, 0.7f, Ui.alpha(a, Ui.mix(rgb, 0xFFFFFF, 0.45f)), Ui.STRONG, true);
+			} else {
+				float dw = Ui.width(d, Ui.STRONG, 0.7f);
+				Ui.text(g, d, Math.clamp(x - dw / 2, 4, W - 4 - dw), ty, 0.7f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG, true);
+			}
+		}
+		g.pose().popMatrix();
 	}
 }

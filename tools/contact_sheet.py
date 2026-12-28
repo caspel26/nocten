@@ -28,7 +28,11 @@ CROPS = {
     "rare": ((0.25, 0.76, 0.75, 0.99), 560), "hit": HUD, "vignette": FULL, "vignette-reduced": FULL, "vignette-contrast": FULL,
     "direction-left": FULL, "direction-right": FULL, "direction-behind": FULL, "direction-ahead": FULL, "direction-reduced": FULL,
     "pills": ((0.30, 0.0, 1.0, 1.0), 560), "record-out": FULL, "record-in": FULL,
+    # minimap (NoctenClientGameTest.minimap): the map in the top right while turning, and its three zooms
+    "map-turn": ((0.855, 0.0, 1.0, 0.235), 300), "map-zoom": ((0.855, 0.0, 1.0, 0.235), 300),
 }
+# what the number in a frame's name means: milliseconds, unless the sequence steps something else
+LABELS = {"map-turn": "yaw {}°", "map-zoom": "zoom {}×"}
 NAME = re.compile(r"^\d+_motion-(?P<seq>.+)-(?P<ms>\d{4})\.png$")
 
 
@@ -64,12 +68,14 @@ def sheet(seq, frames, out_dir, cols=5):
     H = head + rows * (th + cap) + (rows + 1) * pad
     img = Image.new("RGB", (W, H), (18, 16, 26))
     d = ImageDraw.Draw(img)
-    d.text((pad, 8), f"{seq}  ({len(tiles)} frames, real captures, animation clock stepped)", fill=(241, 233, 255), font=title_font)
+    what = "real captures, player turned between frames" if seq == "map-turn" else "real captures, zoom changed between frames" if seq == "map-zoom" \
+        else "real captures, animation clock stepped"
+    d.text((pad, 8), f"{seq}  ({len(tiles)} frames, {what})", fill=(241, 233, 255), font=title_font)
     for i, (ms, t) in enumerate(tiles):
         x = pad + (i % cols) * (tile_w + pad)
         y = head + pad + (i // cols) * (th + cap + pad)
         img.paste(t, (x, y + cap))
-        d.text((x, y + 2), f"+{ms} ms", fill=(185, 160, 231), font=label_font)
+        d.text((x, y + 2), LABELS[seq].format(ms) if seq in LABELS else f"+{ms} ms", fill=(185, 160, 231), font=label_font)
     out = out_dir / f"{seq}.jpg"
     img.save(out, quality=88)
     return out

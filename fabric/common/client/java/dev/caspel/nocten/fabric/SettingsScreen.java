@@ -70,7 +70,16 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Move HUD widgets", "layout position drag studio"),
 		Map.entry("Follow the world", "time day night weather rain dimension nether end accent tint colour color"),
 		Map.entry("Damage direction", "hit indicator attack arrow pvp combat"),
-		Map.entry("Hide HUD (recording)", "record video screenshot clean cinematic f1 hide"));
+		Map.entry("Hide HUD (recording)", "record video screenshot clean cinematic f1 hide"),
+		Map.entry("Minimap", "map minimap radar north waypoint location navigation"),
+		Map.entry("Map shape", "map minimap round square circle"),
+		Map.entry("Keep north up", "map minimap north rotate rotation orientation compass"),
+		Map.entry("Map zoom", "map minimap zoom scale"),
+		Map.entry("Waypoints in the world", "waypoint waypoints marker beacon map navigation"),
+		Map.entry("Show mobs and players", "radar mobs players entities map minimap"),
+		Map.entry("Waypoints", "waypoint map list death home"),
+		Map.entry("Add a waypoint", "waypoint map mark home"),
+		Map.entry("Minimap zoom", "map minimap zoom"));
 
 	/** Profile the changes apply to; null means every profile (the default, as in ui/08). */
 	private static String target;
@@ -118,6 +127,26 @@ public final class SettingsScreen extends Canvas {
 			() -> f().followWorld(), v -> feat(x -> x.withFollowWorld(v)));
 		toggle("HUD", "Damage direction", "A short arc on the edge of the screen toward whatever hit you. With Reduced motion, a brief tint on that side.", "On",
 			() -> f().damageDirection(), v -> feat(x -> x.withDamageDirection(v)));
+		// Minimap and waypoints: small, local, nothing sent anywhere.
+		toggle("HUD", "Minimap", "A small map of the ground around you in the top right, under the effects. It is drawn only from what your game "
+				+ "has already loaded; nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",
+			() -> m().shown(), v -> map(x -> x.withShown(v)));
+		choice("HUD", "Map shape", "A circle, or a square with rounded corners.", "Round",
+			new String[] {"Round", "Square"}, () -> m().square() ? 1 : 0, i -> map(x -> x.withSquare(i == 1)));
+		toggle("HUD", "Keep north up", "Off: the map turns with you, so what is ahead is always up. On: north stays at the top and the arrow turns.", "Off",
+			() -> m().northUp(), v -> map(x -> x.withNorthUp(v)));
+		choice("HUD", "Map zoom", "1× shows the most ground (136 blocks across), 4× the most detail. The Minimap zoom key steps through them.", "2×",
+			new String[] {"1×", "2×", "4×"}, () -> m().zoomIndex(), i -> map(x -> x.withZoom(dev.caspel.nocten.core.MapOptions.ZOOMS[i])));
+		toggle("HUD", "Waypoints in the world", "A diamond over each waypoint you can see, with its name and distance. It hides when the waypoint "
+				+ "is behind you and fades out as you arrive. The minimap and the compass show waypoints either way.", "On",
+			() -> m().worldMarkers(), v -> map(x -> x.withWorldMarkers(v)));
+		toggle("HUD", "Show mobs and players", "Some servers forbid radar. Off by default. When on: small dots on the minimap, hostile mobs in coral, "
+				+ "other creatures muted, players in the theme's light colour.", "Off",
+			() -> m().radar(), v -> map(x -> x.withRadar(v)));
+		all.add(new Row("HUD", "Waypoints", () -> "The waypoints of this world: show or hide, rename, recolour, delete. The Add a waypoint key "
+			+ "marks where you stand; your last death is kept as one.", null, Type.LINK, null, null, null,
+			() -> Minecraft.getInstance().player == null ? "In a world" : Waypoints.count() + "", null, null,
+			d -> { if (Minecraft.getInstance().player != null) open(new WaypointsScreen(this)); }, null));
 		// Item lore.
 		choice("Item lore", "Lore style", "Compact: name and the first line. Expanded: every line. Original: the game font. "
 				+ "Structured: aligns key: value lines. Off: no lore.", "Compact",
@@ -140,6 +169,9 @@ public final class SettingsScreen extends Canvas {
 		keyRow("Nexus", "Turns the hotbar into nine commands. Scroll, arrows or the hotbar keys pick one, Enter runs it.", () -> NoctenClient.openNexus);
 		keyRow("Read the full lore", "Hold it to show every lore line of the item in your hand.", () -> NoctenClient.expandLore);
 		keyRow("Switch profile", "Steps Shift through Automatic, Exploration and Combat, like the Shift entry of the pause menu.", () -> NoctenClient.shiftProfile);
+		keyRow("Add a waypoint", "Marks where you stand: a tiny prompt asks for a name (Enter saves, Tab changes the colour, Esc cancels).",
+			() -> NoctenClient.addWaypoint);
+		keyRow("Minimap zoom", "Steps the minimap through 1×, 2× and 4×.", () -> NoctenClient.mapZoom);
 		keyRow("Hide HUD (recording)", "Fades the whole Nocten HUD away for a clean shot, and back with a second press. The hand and the crosshair stay. "
 			+ "Only for this session.", () -> NoctenClient.recordHud);
 		// Accessibility. The first four rows keep their places (tests and muscle memory).
@@ -289,6 +321,8 @@ public final class SettingsScreen extends Canvas {
 
 	private static Settings.Features f() { return p().features(); }
 	private void feat(UnaryOperator<Settings.Features> change) { set(x -> x.withFeatures(change.apply(x.features()))); }
+	private static dev.caspel.nocten.core.MapOptions m() { return f().map(); }
+	private void map(UnaryOperator<dev.caspel.nocten.core.MapOptions> change) { feat(x -> x.withMap(change.apply(x.map()))); }
 
 	/** An immediate change, saved now, with Undo. */
 	private void set(UnaryOperator<Settings.Profile> change) {

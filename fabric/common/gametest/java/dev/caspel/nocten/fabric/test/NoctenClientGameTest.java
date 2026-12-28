@@ -126,7 +126,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(4);
 		point(context, new float[] {300, 300}); // the first pointer position never takes the focus
 		var ss = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
-		int low = context.computeOnClient(c -> ss.rowCount()) - 1;
+		// the lowest row on screen (the HUD list grew with the minimap rows and now scrolls)
+		int low = context.computeOnClient(c -> { int i = ss.rowCount() - 1; while (i > 0 && (ss.rowPoint(i) == null || ss.rowPoint(i)[1] < 0)) i--; return i; });
 		float[] lowRow = context.computeOnClient(c -> ss.rowPoint(low));
 		point(context, lowRow);
 		check(context.computeOnClient(c -> ss.selectedRow()) == low, "hovering the lowest HUD row focuses it");
@@ -1082,6 +1083,298 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 	}
 
+
+	// ---- Minimap and waypoints: a small landscape built with commands, real key input, every state captured ----
+	private static void shot(ClientGameTestContext context, String name) { context.waitTicks(2); context.takeScreenshot("map-" + name); }
+
+	private static void mapOpt(ClientGameTestContext context, java.util.function.UnaryOperator<dev.caspel.nocten.core.MapOptions> f) {
+		prof(context, p -> p.withFeatures(p.features().withMap(f.apply(p.features().map()))));
+	}
+
+	/**
+	 * Hills, a cliff, a lake with a sloping bed, a sand patch, a lava pool and oak trees on a plateau raised over the
+	 * superflat ground, around (x, z). Returns the plateau's surface height (the block the player stands on).
+	 */
+	private static int landscape(TestSingleplayerContext sp, int x, int z, int g) {
+		int top = g + 9;
+		cmd(sp, String.format("fill %d %d %d %d %d %d dirt", x - 40, g + 1, z - 40, x + 39, g + 5, z + 39));
+		cmd(sp, String.format("fill %d %d %d %d %d %d dirt", x - 40, g + 6, z - 40, x + 39, g + 8, z + 39));
+		cmd(sp, String.format("fill %d %d %d %d %d %d grass_block", x - 40, top, z - 40, x + 39, top, z + 39));
+		// a cliff: the north is 12 blocks higher, stone faced, grass on top
+		cmd(sp, String.format("fill %d %d %d %d %d %d stone", x - 40, top + 1, z - 40, x + 39, top + 11, z - 23));
+		cmd(sp, String.format("fill %d %d %d %d %d %d grass_block", x - 40, top + 12, z - 40, x + 39, top + 12, z - 24));
+		// a round hill in the south-west
+		for (int dx = -10; dx <= 10; dx++) for (int dz = -10; dz <= 10; dz++) {
+			double r = Math.sqrt(dx * dx + dz * dz);
+			int h = (int) Math.round(8 * (1 - (r / 10) * (r / 10)));
+			if (h <= 0) continue;
+			cmd(sp, String.format("fill %d %d %d %d %d %d stone", x - 18 + dx, top, z + 16 + dz, x - 18 + dx, top + h - 1, z + 16 + dz));
+			cmd(sp, String.format("setblock %d %d %d grass_block", x - 18 + dx, top + h, z + 16 + dz));
+		}
+		// a lake in the south-east, deeper toward its middle, with a sand shore
+		for (int dx = -13; dx <= 13; dx++) for (int dz = -13; dz <= 13; dz++) {
+			double r = Math.sqrt(dx * dx + dz * dz);
+			if (r > 12.5) continue;
+			if (r > 10.5) { cmd(sp, String.format("setblock %d %d %d sand", x + 16 + dx, top, z + 14 + dz)); continue; }
+			int depth = (int) Math.round(1 + 6 * (1 - r / 10.5));
+			cmd(sp, String.format("fill %d %d %d %d %d %d water", x + 16 + dx, top - depth + 1, z + 14 + dz, x + 16 + dx, top, z + 14 + dz));
+		}
+		// a sand patch, a gravel path and a lava pool
+		cmd(sp, String.format("fill %d %d %d %d %d %d sand", x - 30, top, z - 12, x - 22, top, z - 5));
+		cmd(sp, String.format("fill %d %d %d %d %d %d dirt_path", x - 1, top, z - 22, x + 1, top, z + 2));
+		cmd(sp, String.format("fill %d %d %d %d %d %d stone", x + 19, top - 1, z - 15, x + 25, top, z - 9));
+		cmd(sp, String.format("fill %d %d %d %d %d %d lava", x + 20, top, z - 14, x + 24, top, z - 10));
+		// oak trees: a log trunk and a leaf crown
+		int[][] trees = {{x + 6, z + 2}, {x - 8, z - 4}, {x + 30, z + 30}, {x - 30, z + 4}, {x + 4, z + 28}, {x - 4, z + 34}, {x + 32, z - 2}};
+		for (int[] t : trees) {
+			cmd(sp, String.format("fill %d %d %d %d %d %d oak_leaves[persistent=true]", t[0] - 2, top + 3, t[1] - 2, t[0] + 2, top + 4, t[1] + 2));
+			cmd(sp, String.format("fill %d %d %d %d %d %d oak_leaves[persistent=true]", t[0] - 1, top + 5, t[1] - 1, t[0] + 1, top + 6, t[1] + 1));
+			cmd(sp, String.format("fill %d %d %d %d %d %d oak_log", t[0], top + 1, t[1], t[0], top + 5, t[1]));
+		}
+		return top;
+	}
+
+	private static void mapWait(ClientGameTestContext context, int x, int z, String what) {
+		for (int i = 0; i < 60; i++) {
+			int known = context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.knownColumns(x, z, 34));
+			if (known >= 68 * 68 * 95 / 100) return;
+			context.waitTicks(10);
+		}
+		throw new AssertionError("the minimap did not fill: " + what);
+	}
+
+	/** Turns the player where it stands (a plain "tp @p ~ ~ ~" would be relative to the server's spawn). */
+	private static void mapLook(TestSingleplayerContext sp, ClientGameTestContext context, float yaw, float pitch) {
+		cmd(sp, String.format(java.util.Locale.ROOT, "execute as @p at @s run tp @s ~ ~ ~ %.1f %.1f", yaw, pitch));
+		context.waitTicks(3);
+	}
+
+	private static void minimap(ClientGameTestContext context, TestSingleplayerContext sp) {
+		context.setScreen(() -> null);
+		size(context, 1920, 1080, 3);
+		cmd(sp, "gamemode creative @p");
+		cmd(sp, "time set 6000");
+		cmd(sp, "weather clear");
+		cmd(sp, "effect clear @p");
+		cmd(sp, "gamerule keep_inventory true");
+		cmd(sp, "gamerule send_command_feedback false");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.clearWorldForTest());
+		context.runOnClient(c -> dev.caspel.nocten.fabric.HudSignals.deathMarker().clear());
+		prof(context, p -> p.withFeatures(p.features().withMap(dev.caspel.nocten.core.MapOptions.DEFAULT)));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().map().shown()), "the minimap is on by default");
+		var start = context.computeOnClient(c -> c.player.blockPosition());
+		int x = start.getX() - 200, z = start.getZ() + 40, g = start.getY() - 1;
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x, g + 12, z)); // the chunks must be loaded before /fill can build there
+		context.waitTicks(30);
+		sp.getConnection().waitForChunksRender();
+		int top = landscape(sp, x, z, g);
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
+		context.waitTicks(20);
+		sp.getConnection().waitForChunksRender();
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats());
+		mapWait(context, x, z, "after building the landscape");
+		context.waitTicks(40);
+		System.out.println("[nocten-test] minimap " + context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats()));
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapFallback()), "the minimap texture works (no fallback grid)");
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(8));
+		shot(context, "default");
+		mapLook(sp, context, 90, 30);
+		shot(context, "turned-west");
+		// zoom: the key, bound for the test (unbound by default)
+		context.runOnClient(c -> { dev.caspel.nocten.fabric.NoctenClient.mapZoom.setKey(InputConstants.getKey("key.keyboard.z")); net.minecraft.client.KeyMapping.resetMapping(); });
+		mapLook(sp, context, 0, 30);
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.mapZoom);
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().map().zoom()) == 4, "the zoom key steps 2x to 4x");
+		shot(context, "zoom-4x");
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.mapZoom);
+		context.waitTicks(40); // past the zoom label
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().map().zoom()) == 1, "then 1x");
+		shot(context, "zoom-1x");
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.mapZoom);
+		context.waitTicks(40);
+		mapOpt(context, m -> m.withNorthUp(true));
+		mapLook(sp, context, 135, 30);
+		shot(context, "north-up");
+		mapOpt(context, m -> m.withSquare(true));
+		shot(context, "square-north-up");
+		mapOpt(context, m -> m.withNorthUp(false));
+		shot(context, "square");
+		mapOpt(context, m -> m.withSquare(false));
+
+		// waypoints by real key input: B opens the prompt with "Waypoint N" selected; typing replaces it; Tab changes the colour
+		mapLook(sp, context, 0, 30);
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.addWaypoint);
+		context.waitTicks(4);
+		check(screen(context, dev.caspel.nocten.fabric.WaypointPrompt.class) != null, "B opens the waypoint prompt, got " + screenName(context));
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.WaypointPrompt) c.gui.screen()).name()).equals("Waypoint 1"), "the suggested name");
+		shot(context, "prompt-suggested");
+		context.getInput().typeChars("Home");
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.waitTicks(3);
+		shot(context, "prompt-typed");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check(screen(context, dev.caspel.nocten.fabric.WaypointPrompt.class) == null, "Enter saves and closes the prompt");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.count()) == 1, "one waypoint saved");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.last().name()).equals("Home"), "named Home");
+		// Esc cancels
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.addWaypoint);
+		context.waitTicks(3);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.count()) == 1, "Esc cancels");
+		// one by the lake shore, one at the top of the hill, and a far tower
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x + 16, top + 1, z + 1));
+		context.waitTicks(5);
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.addWaypoint);
+		context.waitTicks(3);
+		context.getInput().typeChars("Lake");
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x - 18, top + 9, z + 16));
+		context.waitTicks(5);
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.addWaypoint);
+		context.waitTicks(3);
+		context.getInput().typeChars("Hilltop");
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.count()) == 3, "three waypoints");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.addForTest("Far tower", x + 260, top + 20, z - 340, "minecraft:overworld", 5));
+		// back near the start: the lake and the hill on the map, the tower held on the ring with its tick
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 200 20", x + 2, top + 1, z + 6));
+		context.waitTicks(10);
+		shot(context, "waypoints");
+		mapLook(sp, context, 155, 8);
+		shot(context, "far-clamped");
+		// in the world: facing the lake and the hill from across the plateau
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 facing %d %d %d", x + 4, top + 1, z - 14, x + 4, top + 2, z + 14));
+		context.waitTicks(8);
+		shot(context, "world-markers");
+		mapOpt(context, m -> m.withWorldMarkers(false));
+		shot(context, "world-markers-off");
+		mapOpt(context, m -> m.withWorldMarkers(true));
+		// radar: off by default; on, a creeper, a spider, a pig and a cow nearby
+		cmd(sp, "difficulty easy");
+		cmd(sp, String.format("summon creeper %d %d %d {NoAI:1b,PersistenceRequired:1b}", x + 10, top + 1, z - 6));
+		cmd(sp, String.format("summon spider %d %d %d {NoAI:1b,PersistenceRequired:1b}", x - 6, top + 1, z - 2));
+		cmd(sp, String.format("summon pig %d %d %d {NoAI:1b}", x + 3, top + 1, z - 20));
+		cmd(sp, String.format("summon cow %d %d %d {NoAI:1b}", x - 9, top + 1, z - 16));
+		context.waitTicks(10);
+		shot(context, "radar-off");
+		mapOpt(context, m -> m.withRadar(true));
+		shot(context, "radar-on");
+		mapOpt(context, m -> m.withRadar(false));
+		cmd(sp, "kill @e[type=!player]");
+		cmd(sp, "difficulty peaceful");
+		// accessibility
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		shot(context, "high-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withReducedMotion(true));
+		shot(context, "reduced-motion");
+		prof(context, p -> p.withReducedMotion(false));
+		// the list, from the Hub: rename, recolour, hide, delete with Undo
+		context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(null));
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.HubScreen) c.gui.screen()).labels().contains("Waypoints")), "the Hub has Waypoints");
+		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.HubScreen) c.gui.screen()).point("Waypoints")));
+		context.waitTicks(6);
+		check(screen(context, dev.caspel.nocten.fabric.WaypointsScreen.class) != null, "Waypoints opens from the Hub, got " + screenName(context));
+		shot(context, "list");
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.getInput().pressKey(InputConstants.KEY_R);
+		context.waitTicks(2);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.WaypointsScreen) c.gui.screen()).renaming()), "R renames");
+		context.getInput().typeChars("Blue lake"); // the name starts selected: typing replaces it
+		shot(context, "list-rename");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.getInput().pressKey(InputConstants.KEY_RETURN); // hide Hilltop
+		context.waitTicks(3);
+		shot(context, "list-edited");
+		context.getInput().pressKey(InputConstants.KEY_UP);
+		context.getInput().pressKey(InputConstants.KEY_UP);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.count()) == 3, "Delete removes one");
+		shot(context, "list-deleted");
+		ctrl(context, InputConstants.KEY_Z);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.count()) == 4, "Ctrl+Z brings it back");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		context.setScreen(() -> null);
+		// the automatic Death waypoint: die, respawn, and the spot is on the map and stored
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "gamerule immediate_respawn true");
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x - 6, top + 1, z + 4));
+		context.waitTicks(5);
+		cmd(sp, "kill @p");
+		until(context, c -> dev.caspel.nocten.fabric.HudSignals.deathMarker().waiting() || (c.player != null && c.player.isDeadOrDying()), 60, "the death");
+		for (int i = 0; i < 100 && context.computeOnClient(c -> c.player == null || c.player.isDeadOrDying() || c.gui.screen() != null); i++) {
+			context.runOnClient(c -> { if (c.player != null && c.player.isDeadOrDying()) c.player.respawn(); });
+			if (context.computeOnClient(c -> c.gui.screen() != null)) context.setScreen(() -> null);
+			context.waitTicks(5);
+		}
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.deathStored()), "a Death waypoint was stored");
+		cmd(sp, "gamerule immediate_respawn false");
+		cmd(sp, "gamemode creative @p");
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 180 30", x + 2, top + 1, z + 14));
+		context.waitTicks(200); // Shift back to Exploration after the death
+		shot(context, "death");
+		// sizes
+		size(context, 1280, 720, 2);
+		shot(context, "1280x720");
+		size(context, 3440, 1440, 3);
+		shot(context, "3440x1440");
+		size(context, 1920, 1080, 3);
+		// the Nether: read from just above the player's feet, not from the roof; the Overworld position under the map
+		cmd(sp, "effect give @p minecraft:fire_resistance 120 0 true");
+		cmd(sp, "effect give @p minecraft:slow_falling 30 0 true");
+		cmd(sp, "execute in minecraft:the_nether run tp @p 0.5 64 0.5 30 30");
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.NETHER, 200, "the Nether");
+		context.waitTicks(20);
+		// a small room cut into the Nether once its chunks are loaded, with a netherrack floor
+		cmd(sp, "execute in minecraft:the_nether run fill -20 58 -20 20 72 20 netherrack");
+		cmd(sp, "execute in minecraft:the_nether run fill -6 64 -6 6 69 6 air");
+		cmd(sp, "execute in minecraft:the_nether run fill 7 64 -1 19 66 1 air");      // a tunnel east
+		cmd(sp, "execute in minecraft:the_nether run fill -1 64 7 1 66 19 air");      // and one south
+		cmd(sp, "execute in minecraft:the_nether run fill -3 64 -3 -2 64 -2 lava");
+		cmd(sp, "execute in minecraft:the_nether run fill 2 64 3 4 64 4 soul_sand");
+		cmd(sp, "execute in minecraft:the_nether run setblock 0 64 -5 glowstone");
+		cmd(sp, "execute in minecraft:the_nether run tp @p 0.5 64 0.5 30 30");
+		cmd(sp, "effect clear @p minecraft:slow_falling");
+		context.waitTicks(60);
+		sp.getConnection().waitForChunksRender();
+		context.waitTicks(200);
+		System.out.println("[nocten-test] minimap nether " + context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats()));
+		shot(context, "nether");
+		cmd(sp, String.format("execute in minecraft:overworld run tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.OVERWORLD, 200, "the Overworld");
+		context.waitTicks(40);
+		sp.getConnection().waitForChunksRender();
+		mapWait(context, x, z, "back from the Nether (the dimension change reset the map)");
+		// a turning sequence and the three zooms, for the contact sheet
+		for (int yaw = 0; yaw <= 150; yaw += 30) {
+			mapLook(sp, context, yaw, 30);
+			context.takeScreenshot(String.format(java.util.Locale.ROOT, "motion-map-turn-%04d", yaw));
+		}
+		for (int zoom : new int[] {1, 2, 4}) {
+			mapOpt(context, m -> m.withZoom(zoom));
+			context.waitTicks(40);
+			context.takeScreenshot(String.format(java.util.Locale.ROOT, "motion-map-zoom-%04d", zoom));
+		}
+		mapOpt(context, m -> m.withZoom(2));
+		System.out.println("[nocten-test] minimap moving " + context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats()));
+		context.runOnClient(c -> { dev.caspel.nocten.fabric.NoctenClient.mapZoom.setKey(InputConstants.UNKNOWN); net.minecraft.client.KeyMapping.resetMapping(); });
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "gamerule send_command_feedback true");
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		dev.caspel.nocten.fabric.NoctenState.markOnboarded();
@@ -1132,6 +1425,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.waitTicks(320); // let the advancement and recipe toasts pass
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-signals-only"))) { // quick iteration on the signals
 				signals(context, sp);
+				return;
+			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-map-only"))) { // quick iteration on the minimap
+				minimap(context, sp);
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-motion-only"))) { // quick iteration on the showcase
@@ -1295,6 +1592,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			size(context, 1920, 1080, 3);
 			longLore(context, sp);
 			signals(context, sp);
+			minimap(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

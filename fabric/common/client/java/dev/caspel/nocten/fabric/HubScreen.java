@@ -53,6 +53,7 @@ public final class HubScreen extends Canvas {
 		java.util.Map.entry("Pulse", "What is new in this version. Read from the mod, never online."),
 		java.util.Map.entry("Prism", "Pick which pack supplies blocks, items and sounds, without touching your pack list."),
 		java.util.Map.entry("Echo", "Your recent sessions, kept on this computer."),
+		java.util.Map.entry("Waypoints", "Places you marked in this world, and your last death."),
 		java.util.Map.entry("Social", "Friends, other players, LAN and reporting."),
 		java.util.Map.entry("Other mods", "World options, feedback and buttons from other mods."));
 	private double lastMx = -1, lastMy = -1;
@@ -99,6 +100,7 @@ public final class HubScreen extends Canvas {
 		items.add(new Item("Shift", ShiftController::hint, Kind.MAIN, ShiftController::cycle, true));
 		items.add(new Item("Pulse", Pulse::hint, Kind.MAIN, () -> open(new PulseScreen(this)), true));
 		items.add(new Item("Prism", HubScreen::prismHint, Kind.MAIN, () -> open(new PrismScreen(this)), true));
+		if (vanilla == null && inWorld()) items.add(new Item("Waypoints", HubScreen::waypointHint, Kind.MAIN, () -> open(new WaypointsScreen(this)), true));
 		if (vanilla == null) items.add(new Item("Echo", HubScreen::echoHint, Kind.MAIN, () -> open(new EchoScreen(this)), true));
 		if (vanilla == null) return;
 		// ui/02's small row, then the two groups that hold every other vanilla (and modded) pause button.
@@ -167,6 +169,11 @@ public final class HubScreen extends Canvas {
 		// the Prism preset in effect, "Everyday" as in ui/02; never called applied before its reload succeeded (audit #05)
 		String name = PrismRuntime.effective().name();
 		return PrismRuntime.reloading() ? name + ", reloading" : PrismRuntime.needsReload() ? name + ", not applied" : name;
+	}
+
+	private static String waypointHint() {
+		int n = Waypoints.count();
+		return n == 0 ? "None yet" : n == 1 ? "1 here" : n + " here";
 	}
 
 	private static String echoHint() {

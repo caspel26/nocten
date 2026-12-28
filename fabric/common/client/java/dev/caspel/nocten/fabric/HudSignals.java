@@ -100,10 +100,14 @@ public final class HudSignals {
 
 	/** Client tick: records a death and starts the marker on respawn; a closed world forgets it. */
 	static void tick(Minecraft mc) {
+		Waypoints.tick(mc);
 		Player p = mc.player;
 		if (mc.level == null || p == null) { death.clear(); tint.off(); return; }
 		if (p.isDeadOrDying()) {
-			if (!death.waiting()) death.died(p.getX(), p.getY(), p.getZ(), dimension(mc.level));
+			if (!death.waiting()) {
+				death.died(p.getX(), p.getY(), p.getZ(), dimension(mc.level));
+				Waypoints.died(p, mc.level); // the world's Death waypoint moves here (stored)
+			}
 		} else if (death.waiting()) death.respawned(Fx.millis());
 	}
 

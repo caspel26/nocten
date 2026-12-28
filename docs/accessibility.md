@@ -75,3 +75,8 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
   is always shown. Keyboard: every Nocten menu can be used without a mouse (Tab between areas, arrows inside, Enter or
   Space to act, Esc to go back), with a 1-gu focus outline 2 gu outside the focused control; Minecraft's narrator reads
   the focused control when it is on.
+- Minimap and waypoints: with High contrast the minimap's glass is opaque, its ring white and doubled, and no glow or
+  halo is drawn; with Reduced motion the map does not glide and world waypoints do not bob. Waypoint names in the world
+  and the Nether hint are drawn with a text shadow on the world, like the death marker; their contrast over a bright
+  world was looked at in captures, not measured by `ContrastReportTest`. The waypoint prompt and list are keyboard-only
+  usable (Enter, Esc, Tab / arrows, R, Delete, Ctrl+Z) and the narrator reads the focused waypoint.

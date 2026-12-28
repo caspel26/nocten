@@ -93,6 +93,15 @@ public final class WorldMarker {
 		edge(vx, vy, mx, my, x0, x1, y0, y1, out);
 	}
 
+	/**
+	 * How far in front of a camera with {@code yaw} and {@code pitch} the point {@code dx, dy, dz} lies, along the view
+	 * direction (negative: behind). Waypoint diamonds use it to hide themselves when behind the player.
+	 */
+	public static double depth(double dx, double dy, double dz, double yaw, double pitch) {
+		double ya = Math.toRadians(yaw), pa = Math.toRadians(pitch);
+		return -Math.sin(ya) * Math.cos(pa) * dx - Math.sin(pa) * dy + Math.cos(ya) * Math.cos(pa) * dz;
+	}
+
 	/** From the centre (mx, my) along (vx, vy) to the inset rectangle's edge. */
 	private static void edge(double vx, double vy, double mx, double my, double x0, double x1, double y0, double y1, double[] out) {
 		double t = Double.MAX_VALUE;

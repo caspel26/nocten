@@ -26,11 +26,18 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
     public record Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
                            boolean offhand, boolean biomeTitle, boolean fullEquipmentSet,
                            boolean performance, boolean strongSelection, int size,
-                           boolean followWorld, boolean damageDirection) {
-        public static final Features DEFAULT = new Features(true, true, true, true, true, true, false, false, false, 0, true, true);
+                           boolean followWorld, boolean damageDirection, MapOptions map) {
+        public static final Features DEFAULT = new Features(true, true, true, true, true, true, false, false, false, 0, true, true, MapOptions.DEFAULT);
 
         public Features {
             size = size == 2 || size == 3 || size == 4 ? size : 0;
+            if (map == null) map = MapOptions.DEFAULT;
+        }
+
+        public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
+                        boolean offhand, boolean biomeTitle, boolean fullEquipmentSet, boolean performance,
+                        boolean strongSelection, int size, boolean followWorld, boolean damageDirection) {
+            this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, MapOptions.DEFAULT);
         }
 
         public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
@@ -44,18 +51,20 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, false, false, 0);
         }
 
-        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size, followWorld, damageDirection); }
-        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size, followWorld, damageDirection); }
-        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size, followWorld, damageDirection); }
-        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v, followWorld, damageDirection); }
-        public Features withFollowWorld(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, v, damageDirection); }
-        public Features withDamageDirection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, v); }
+        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size, followWorld, damageDirection, map); }
+        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size, followWorld, damageDirection, map); }
+        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v, followWorld, damageDirection, map); }
+        public Features withFollowWorld(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, v, damageDirection, map); }
+        public Features withDamageDirection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, v, map); }
+        /** Minimap and waypoints (Settings > HUD). */
+        public Features withMap(MapOptions v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, v); }
     }
 
     /**
@@ -185,7 +194,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                         bool(data, p + "strongSelection", defaults.features().strongSelection()),
                         integer(data, p + "size", defaults.features().size()),
                         bool(data, p + "followWorld", defaults.features().followWorld()),
-                        bool(data, p + "damageDirection", defaults.features().damageDirection())),
+                        bool(data, p + "damageDirection", defaults.features().damageDirection()),
+                        readMap(data, p + "map.", defaults.features().map())),
                 ThemeStyle.read(data, p + "style.", theme));
     }
 
@@ -233,7 +243,20 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty(p + "size", Integer.toString(f.size()));
         data.setProperty(p + "followWorld", Boolean.toString(f.followWorld()));
         data.setProperty(p + "damageDirection", Boolean.toString(f.damageDirection()));
+        MapOptions m = f.map();
+        data.setProperty(p + "map.shown", Boolean.toString(m.shown()));
+        data.setProperty(p + "map.square", Boolean.toString(m.square()));
+        data.setProperty(p + "map.northUp", Boolean.toString(m.northUp()));
+        data.setProperty(p + "map.zoom", Integer.toString(m.zoom()));
+        data.setProperty(p + "map.worldMarkers", Boolean.toString(m.worldMarkers()));
+        data.setProperty(p + "map.radar", Boolean.toString(m.radar()));
         profile.style().write(data, p + "style.");
+    }
+
+    private static MapOptions readMap(Properties data, String p, MapOptions d) {
+        return new MapOptions(bool(data, p + "shown", d.shown()), bool(data, p + "square", d.square()),
+                bool(data, p + "northUp", d.northUp()), integer(data, p + "zoom", d.zoom()),
+                bool(data, p + "worldMarkers", d.worldMarkers()), bool(data, p + "radar", d.radar()));
     }
 
     private static boolean validId(String id) { return id.matches("[a-zA-Z0-9_-]{1,48}"); }

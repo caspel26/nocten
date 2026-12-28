@@ -52,6 +52,7 @@
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Pulse-24.svg"><img src="brand/modules/light/Pulse-24.svg" alt="" width="24"></picture> | **Pulse** | Read the changelog bundled with the mod and see what changed since your last version. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Prism-24.svg"><img src="brand/modules/light/Prism-24.svg" alt="" width="24"></picture> | **Prism** | Pick which pack supplies blocks, items or sounds. Apply the mix with a reload on Fabric. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Echo-24.svg"><img src="brand/modules/light/Echo-24.svg" alt="" width="24"></picture> | **Echo** | Compare recent play sessions by duration on a local timeline. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/HUD-24.svg"><img src="brand/modules/light/HUD-24.svg" alt="" width="24"></picture> | **Minimap and waypoints** | See the loaded ground around you and mark places with <kbd>B</kbd>; stored locally, radar off by default. [Details](docs/status.md#minimap-and-waypoints) |
 
 ## Screenshots
 
