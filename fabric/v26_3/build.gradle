@@ -45,7 +45,8 @@ sourceSets {
 	}
 }
 
-processResources {
+// fabric.mod.json lives in the client/gametest source sets, so expand it in their resource tasks.
+tasks.matching { it.name in ['processResources', 'processClientResources', 'processGametestResources'] }.configureEach {
 	inputs.property 'version', project.version
 	filesMatching('fabric.mod.json') { expand 'version': project.version, 'mc': '26.3' }
 }
