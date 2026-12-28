@@ -12,7 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 /**
  * Echo in the layout of ui/06-pulse.png: your recent play sessions as peaks on a thread (taller = longer), the
  * focused one described underneath, and the list below. Stored in config/nocten-echo.properties, never sent anywhere.
- * Left/Right move along the thread, C clears the history.
+ * Left/Right move along the thread; C (or Clear) clears the history, with Undo.
  */
 public final class EchoScreen extends Canvas {
 	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone(ZoneId.systemDefault());
@@ -30,7 +30,15 @@ public final class EchoScreen extends Canvas {
 
 	private static String duration(EchoSessions.Session e) {
 		long min = Math.max(0, e.durationMs() / 60000);
-		return min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
+		return min < 1 ? "under a minute" : min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
+	}
+
+	/** Clears the history with an Undo toast (Ctrl+Z or a click), so one key press is never final. */
+	private void clear() {
+		var before = List.copyOf(NoctenState.echo());
+		if (before.isEmpty()) return;
+		NoctenState.echoClear();
+		toast("History cleared", () -> NoctenState.echoRestore(before));
 	}
 
 	@Override
@@ -40,15 +48,17 @@ public final class EchoScreen extends Canvas {
 		List<EchoSessions.Session> list = NoctenState.echo();
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
-		float left = 35, right = W - 35;
+		float left = 39, right = W - 39;
 		float tw = Ui.text(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43, Ui.H1, Ui.WHITE, Ui.TITLE);
 		float x = left + tw + 10;
 		if (!list.isEmpty()) {
 			x += Ui.text(g, list.size() + (list.size() == 1 ? " session" : " sessions"), x, 45, 1f, Ui.WHITE, Ui.STRONG) + 10;
-			float cw = Ui.text(g, "Clear", x, 45, 1f, Ui.WHITE, Ui.STRONG);
+			// "Clear  C", in the same pattern as "Back  Esc"
+			float cw = Ui.text(g, "Clear", x, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+			cw += Ui.text(g, "C", x + cw + 5, 45.6f, Ui.BODY, Ui.link(), Ui.STRONG) + 5;
 			clearBox = new Ui.Rect(x - 3, 41, cw + 6, 14);
 		} else clearBox = null;
-		Ui.textRight(g, "Kept on this computer only", right, 45, 1f, Ui.dim(), Ui.STRONG);
+		Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 
 		// The thread with one peak per session, oldest on the left.
 		float base = 123, top = 60;
@@ -119,14 +129,14 @@ public final class EchoScreen extends Canvas {
 		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);
 		Ui.text(g, "Esc", left + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
 		backBox = new Ui.Rect(left - 2, by - 3, 40, 14);
-		if (n > 0) Ui.textRight(g, "C clears the history.", right, by, Ui.BODY, Ui.dim(), Ui.STRONG);
 	}
 
 	@Override
 	protected boolean key(int key, int mods) {
 		int n = Math.min(SHOWN, NoctenState.echo().size());
 		switch (key) {
-			case 67 -> NoctenState.echoClear();
+			case 67 -> clear();
+			case 90 -> { if (ctrl(mods)) undoToast(); else return false; }
 			case 263 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
 			case 262 -> focus = Math.max(0, focus - 1);
 			default -> { return false; }
@@ -137,7 +147,7 @@ public final class EchoScreen extends Canvas {
 	@Override
 	protected boolean click(double x, double y, int button) {
 		int n = Math.min(SHOWN, NoctenState.echo().size());
-		if (clearBox != null && clearBox.hit(x, y)) { NoctenState.echoClear(); return true; }
+		if (clearBox != null && clearBox.hit(x, y)) { clear(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
 		if (prevBox != null && prevBox.hit(x, y)) { focus = Math.min(Math.max(0, n - 1), focus + 1); return true; }
 		if (nextBox != null && nextBox.hit(x, y)) { focus = Math.max(0, focus - 1); return true; }

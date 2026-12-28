@@ -11,6 +11,10 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  * changes the colour. It sits next to the minimap, the world stays sharp and the game keeps running behind it.
  */
 public final class WaypointPrompt extends Canvas {
+	/** The prompt sits beside the minimap, so the HUD's top widgets stay. */
+	@Override
+	boolean hudChrome() { return true; }
+
 	private final int x, y, z;
 	private final String dimension, world;
 	private String name;

@@ -31,8 +31,11 @@ abstract class Canvas extends NoctenScreen {
 
 	protected float k() { return height / H; }
 
-	/** Whether the HUD's top chrome (compass, effects) stays visible under this screen. ui/08 and ui/09 hide it. */
-	boolean hudChrome() { return true; }
+	/**
+	 * Whether the HUD's top chrome (compass, effects, minimap) stays visible under this screen. Full-width screens hide it
+	 * (ui/08, ui/09), so it never sits on their headers; the rail, Studio and the waypoint prompt keep it.
+	 */
+	boolean hudChrome() { return false; }
 
 	/** {fadeStart, fadeEnd} in GUI units where the blurred world turns sharp again, or null for a full blur. */
 	float[] sharpWorld() { return null; }

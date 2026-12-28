@@ -7,8 +7,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class HotbarLayoutTest {
     @Test void positionsFollowTheApprovedCurve() {
         var hud = new HotbarLayout(900, 1);
-        assertEquals(-96, HotbarLayout.slotX(1));
-        assertEquals(96, HotbarLayout.slotX(9));
+        assertEquals(-96, hud.slotX(1));
+        assertEquals(96, hud.slotX(9));
+        assertEquals(-96, HotbarLayout.nominalX(1));
         assertEquals(336.5, hud.slotY(5));
         assertEquals(hud.slotY(1), hud.slotY(9));
         assertEquals(351 - 10 * (Math.sqrt(2) - 1), hud.base(70), 1e-10);
@@ -20,10 +21,10 @@ class HotbarLayoutTest {
 
     @Test void rowsAndPennantUseIndependentOffsets() {
         var hud = new HotbarLayout(1080, 1);
-        assertEquals(-92, HotbarLayout.heartX(0));
-        assertEquals(-20, HotbarLayout.heartX(9));
-        assertEquals(20, HotbarLayout.foodX(0));
-        assertEquals(92, HotbarLayout.foodX(9));
+        assertEquals(-92, hud.heartX(0));
+        assertEquals(-20, hud.heartX(9));
+        assertEquals(20, hud.foodX(0));
+        assertEquals(92, hud.foodX(9));
         assertEquals(hud.base(-92) - 35.5, hud.heartY(0));
         assertEquals(hud.heartY(0) - 8, hud.absorptionY(0));
         assertEquals(hud.heartY(0), hud.foodY(9));
@@ -54,5 +55,86 @@ class HotbarLayoutTest {
         }
         assertEquals(1, new HotbarLayout(1440, 1).guiScale(650));
         assertEquals(1, HotbarLayout.guiScale(200, 200, 320, 344, 8));
+    }
+
+    /** Screen width in gu for a window at a GUI scale, with the automatic HUD unit (height / 360). */
+    private static double widthGu(int w, int h, int scale) { return (w / scale) / ((h / scale) / 360.0); }
+
+    @Test void spacingWidensThePitchButKeepsTheCurveShape() {
+        var compact = new HotbarLayout(1080, 1);
+        for (var s : HotbarLayout.Spacing.values()) {
+            var hud = new HotbarLayout(1080, 1, s.pitch);
+            double k = s.pitch / 24.0;
+            assertEquals(4 * s.pitch, hud.slotX(9), 1e-9);
+            for (int slot = 1; slot <= 9; slot++) {
+                // every slot sits on the curve at exactly the Compact height: node, knot and rows do not move vertically
+                assertEquals(compact.slotY(slot), hud.slotY(slot), 1e-9);
+                assertEquals(compact.base(compact.slotX(slot)), hud.base(hud.slotX(slot)), 1e-9);
+            }
+            assertEquals(150 * k, hud.threadExtent(), 1e-9);
+            assertEquals(106 * k, hud.xpExtent(), 1e-9);
+            // the thread's ends stay at the same height (the arc is stretched, not deepened)
+            assertEquals(compact.base(150), hud.base(hud.threadExtent()), 1e-9);
+            assertEquals(hud.slotX(5), 0);
+        }
+        assertEquals(1 + 4 / 24.0, HotbarLayout.Spacing.COMFORTABLE.pitch / 24.0, 1e-9);
+        assertEquals(HotbarLayout.Spacing.COMFORTABLE, HotbarLayout.Spacing.DEFAULT);
+        assertTrue(HotbarLayout.Spacing.AIRY.pitch <= HotbarLayout.MAX_PITCH);
+    }
+
+    @Test void rowsAndSideModulesFollowTheSlots() {
+        for (var s : HotbarLayout.Spacing.values()) {
+            var hud = new HotbarLayout(720, 1, s.pitch);
+            // hearts and food keep their 8-gu step and never reach the level number in the middle
+            assertEquals(8, hud.heartX(1) - hud.heartX(0), 1e-9);
+            assertTrue(hud.heartX(9) + 9 < -10 && hud.foodX(0) > 10);
+            assertEquals(-hud.heartX(9), hud.foodX(0), 1e-9);
+            assertEquals(-hud.heartX(0), hud.foodX(9), 1e-9);
+            // the rows stay within the slots under them
+            assertTrue(hud.heartX(0) >= hud.slotX(1) - 8 && hud.foodX(9) + 9 <= hud.slotX(9) + 8 + 6);
+            // offhand, equipment and the short-lived pills stay outside the thread's slots
+            assertTrue(hud.offhandX() + 8 < hud.slotX(1) - 8 - 40);
+            assertTrue(hud.equipmentX(false) + 8 + 30 < hud.offhandX() - 8);
+            assertTrue(hud.heartsLeft() < hud.heartX(0));
+            assertTrue(hud.foodRight() > hud.foodX(9) + 9);
+            assertEquals(hud.slotY(1), hud.slotY(9), 1e-9);
+        }
+        var compact = new HotbarLayout(720, 1);
+        assertEquals(-166, compact.offhandX());
+        assertEquals(-214, compact.equipmentX(false));
+        assertEquals(-252, compact.equipmentX(true));
+        assertEquals(-100, compact.heartsLeft());
+        assertEquals(104, compact.foodRight());
+    }
+
+    @Test void spacingIsKeptOnCommonScreensAndNarrowedOnNarrowOnes() {
+        int[][] screens = {{1280, 720, 2}, {1920, 1080, 3}, {2560, 1440, 4}, {3440, 1440, 3}, {854, 480, 2}, {5120, 1440, 4}, {1920, 1080, 1}};
+        for (int[] sc : screens) {
+            double w = widthGu(sc[0], sc[1], sc[2]);
+            for (var s : HotbarLayout.Spacing.values()) {
+                var hud = HotbarLayout.fitted(sc[1] / sc[2], 1, s, w);
+                assertEquals(s.pitch, hud.pitch(), 1e-9, sc[0] + "x" + sc[1]);
+                // the bottom group (the equipment module's left edge) stays on the screen with a margin
+                assertTrue(w / 2 - (-hud.equipmentX(false) + 8) >= 12 - 1e-9, sc[0] + "x" + sc[1] + " " + s);
+                assertTrue(hud.threadExtent() < w / 2, sc[0] + "x" + sc[1]);
+            }
+        }
+        // 4:3 and 5:4 windows: the wanted spacing is narrowed, never below Compact
+        double fourThree = widthGu(1024, 768, 2), fiveFour = widthGu(1280, 1024, 2), portrait = widthGu(600, 900, 2);
+        var narrow = HotbarLayout.fitted(384, 1, HotbarLayout.Spacing.AIRY, fourThree);
+        assertTrue(narrow.pitch() > 24 && narrow.pitch() < 30);
+        assertEquals(fourThree / 2 - 12, -narrow.equipmentX(false) + 8, 1e-9);
+        assertEquals(24, HotbarLayout.fitted(512, 1, HotbarLayout.Spacing.AIRY, fiveFour).pitch());
+        assertEquals(24, HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.COMFORTABLE, portrait).pitch());
+        assertEquals(24, HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.COMPACT, 2000).pitch());
+        // bad input never throws
+        assertEquals(24, HotbarLayout.fitPitch(Double.NaN, 640));
+        assertEquals(24, HotbarLayout.fitPitch(30, Double.NaN));
+        assertEquals(24, HotbarLayout.fitPitch(30, -5));
+        assertEquals(30, HotbarLayout.fitPitch(99, 4000));
+        assertEquals(28, HotbarLayout.fitted(360, 1, null, 640).pitch());
+        assertEquals(24, new HotbarLayout(360, 1, 3).pitch());
+        assertEquals(30, new HotbarLayout(360, 1, 300).pitch());
+        assertEquals(24, new HotbarLayout(360, 1, Double.NaN).pitch());
     }
 }

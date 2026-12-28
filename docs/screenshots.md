@@ -15,29 +15,29 @@ Both 26.4.1 and 26.3 were run for this set; the files below are the 26.4.1 captu
 
 | File | What it shows | Reference |
 |---|---|---|
-| `day-slot5-lore.png`, `day-slot9.png`, `day-slot1-switching.png` | HUD with Nocten hearts and food, pennant | ui/01 |
-| `night-slot5-lore.png` | HUD at night | ui/01 |
-| `combat-shift.png` | After a hit: Shift switched to Combat, compass hidden, pennant name only | ui/04 |
-| `critical-health.png` | 5 HP: large number, red left thread, red edges, shaking hearts | DESIGN_SPEC |
-| `absorption-poison.png` | Absorption row above, poison hearts, short effects beside the food | DESIGN_SPEC |
-| `more-than-20hp.png` | 40 max health compacted to ten hearts with `31 / 40`, damage flash | DESIGN_SPEC |
-| `pause-menu.png` | Pause rail, partial blur, Theme focused | ui/02 |
-| `pause-social.png`, `pause-other-mods.png` | The two groups holding the other vanilla buttons | ui/02 |
-| `pulse.png` | Pulse, what's new from the bundled changelog | ui/06 layout |
-| `settings.png` | Settings, HUD, Hotbar curve focused | ui/08 |
-| `settings-lore.png`, `settings-keys.png`, `settings-keys-listening.png`, `settings-accessibility.png`, `settings-server.png`, `settings-search.png` | Other categories, rebinding, search | ui/08 |
-| `hub.png`, `hub-title.png`, `title.png` | Hub (N) and the title screen entry | ui/02 |
-| `onboarding.png`, `onboarding-step2.png`, `onboarding-theme.png` | First-run card carousel | none |
-| `studio.png`, `echo.png`, `nexus.png` | Other screens | none, ui/03 |
-| `theme.png`, `theme-shape.png`, `theme-type.png`, `theme-motion.png` | Theme editor, each tab (Material / Shape / Type / Motion), Haunted Scythe preview, live contrast on the four scenes | ui/09 |
-| `theme-custom.png` | Thread hue set to 300° by a real mouse click on the Hue track: the theme becomes Custom, HUD and thumbnails follow live | ui/09 |
-| `theme-match.png` | "Match others to this hue" clicked: Selection, Glass and Shade take hue 300°, Danger keeps its own | ui/09 |
-| `theme-custom-shape.png` | Shape tab: square slot and sharp corners (keyboard), drawn by the real HUD and pennant | ui/09 |
-| `theme-custom-hud.png` | After Enter: the saved custom theme on the plain HUD (afterwards the test resets it with Reset theme) | ui/09 |
-| `prism-world-meadow.png` | Test packs selected (Ember, Meadow, Quiet Rain, Softline): Meadow's checker grass, Softline's sword and potion | ui/07 |
-| `prism.png` | Prism with those packs: columns, compatibility ("For 26.3"), resolution (16×, 32×), Sounds, Server pack Locked, previews from the real textures, Not in use with "needs newer than 26.4" | ui/07 |
-| `prism-try.png`, `prism-kept.png` | Mouse pointing at the game's Blocks diamond (tried), then pressed (kept): "Reload to apply" | ui/07 |
-| `prism-reloaded.png`, `prism-world-default-blocks.png` | After R (the client's real resource reload): Blocks come from the game again, the world grass is vanilla, items stay Softline | ui/07 |
+| `day-slot5-lore.jpg`, `day-slot9.jpg`, `day-slot1-switching.jpg` | HUD with Nocten hearts and food, pennant | ui/01 |
+| `night-slot5-lore.jpg` | HUD at night | ui/01 |
+| `combat-shift.jpg` | After a hit: Shift switched to Combat, compass hidden, pennant name only | ui/04 |
+| `critical-health.jpg` | 5 HP: large number, red left thread, red edges, shaking hearts | DESIGN_SPEC |
+| `absorption-poison.jpg` | Absorption row above, poison hearts, short effects beside the food | DESIGN_SPEC |
+| `more-than-20hp.jpg` | 40 max health compacted to ten hearts with `31 / 40`, damage flash | DESIGN_SPEC |
+| `pause-menu.jpg` | Pause rail, partial blur, Theme focused | ui/02 |
+| `pause-social.jpg`, `pause-other-mods.jpg` | The two groups holding the other vanilla buttons | ui/02 |
+| `pulse.jpg` | Pulse, what's new from the bundled changelog | ui/06 layout |
+| `settings.jpg` | Settings, HUD, Hotbar curve focused | ui/08 |
+| `settings-lore.jpg`, `settings-keys.jpg`, `settings-keys-listening.jpg`, `settings-accessibility.jpg`, `settings-server.jpg`, `settings-search.jpg` | Other categories, rebinding, search | ui/08 |
+| `hub.jpg`, `hub-title.jpg`, `title.jpg` | Hub (N) and the title screen entry | ui/02 |
+| `onboarding.jpg`, `onboarding-step2.jpg`, `onboarding-theme.jpg` | First-run card carousel | none |
+| `studio.jpg`, `echo.jpg`, `nexus.jpg` | Other screens | none, ui/03 |
+| `theme.jpg`, `theme-shape.jpg`, `theme-type.jpg`, `theme-motion.jpg` | Theme editor, each tab (Material / Shape / Type / Motion), Haunted Scythe preview, live contrast on the four scenes | ui/09 |
+| `theme-custom.jpg` | Thread hue set to 300° by a real mouse click on the Hue track: the theme becomes Custom, HUD and thumbnails follow live | ui/09 |
+| `theme-match.jpg` | "Match others to this hue" clicked: Selection, Glass and Shade take hue 300°, Danger keeps its own | ui/09 |
+| `theme-custom-shape.jpg` | Shape tab: square slot and sharp corners (keyboard), drawn by the real HUD and pennant | ui/09 |
+| `theme-custom-hud.jpg` | After Enter: the saved custom theme on the plain HUD (afterwards the test resets it with Reset theme) | ui/09 |
+| `prism-world-meadow.jpg` | Test packs selected (Ember, Meadow, Quiet Rain, Softline): Meadow's checker grass, Softline's sword and potion | ui/07 |
+| `prism.jpg` | Prism with those packs: columns, compatibility ("For 26.3"), resolution (16×, 32×), Sounds, Server pack Locked, previews from the real textures, Not in use with "needs newer than 26.4" | ui/07 |
+| `prism-try.jpg`, `prism-kept.jpg` | Mouse pointing at the game's Blocks diamond (tried), then pressed (kept): "Reload to apply" | ui/07 |
+| `prism-reloaded.jpg`, `prism-world-default-blocks.jpg` | After R (the client's real resource reload): Blocks come from the game again, the world grass is vanilla, items stay Softline | ui/07 |
 
 ### Design audit wave 1 (menus), new captures (JPEG, quality 92)
 
@@ -46,28 +46,28 @@ window coordinates); every state below is also asserted by the test.
 
 | File | What it shows | Audit |
 |---|---|---|
-| `settings.png`, `settings-*.png` (updated PNGs) | Compact 640-gu Settings: switches, label beside control, active-row band, search field, help with `Now:`; the HUD stays crisp under the veil | #21, #22 |
+| `settings.jpg`, `settings-*.png` (updated PNGs) | Compact 640-gu Settings: switches, label beside control, active-row band, search field, help with `Now:`; the HUD stays crisp under the veil | #21, #22 |
 | `settings-search-focused.jpg`, `settings-search-alias.jpg`, `settings-search-empty.jpg` | Ctrl+F focuses the field (caret, clear button); `hp` finds "Red edges at low health" with an `Accessibility ›` breadcrumb and hit counts per category; the zero-result help | #23 |
 | `settings-scope-menu.jpg` | "Change for" opened and moved by keyboard (Tab, Enter, Down) | #11 |
 | `settings-keyboard-focus.jpg` | The 1-gu focus outline on a row after Tab | #11 |
 | `settings-undo-toast.jpg` | A switch clicked: applied at once, `Compass: Off  Undo  Ctrl+Z` | #09 |
 | `settings-high-contrast.jpg`, `pause-high-contrast.jpg`, `theme-high-contrast.jpg` | High contrast on: 90% veil, near-white secondary text, opaque panels | #03 |
-| `pause-menu.png`, `pause-description.jpg` | Pause rail hierarchy (85% inactive, focused indented), separator before Save and quit, the focused module explained after 350 ms | #36 |
-| `theme.png`, `theme-*.png` (updated) | Panels with depth, upper shade, swatch shadows, thumbnails drawn by the real HUD with sampled contrast (`≈6.9:1`) | #25, #28 |
+| `pause-menu.jpg`, `pause-description.jpg` | Pause rail hierarchy (85% inactive, focused indented), separator before Save and quit, the focused module explained after 350 ms | #36 |
+| `theme.jpg`, `theme-*.png` (updated) | Panels with depth, upper shade, swatch shadows, thumbnails drawn by the real HUD with sampled contrast (`≈6.9:1`) | #25, #28 |
 | `theme-leave-modal.jpg` | Esc with changes: Save / Discard / Continue editing | #09 |
 | `theme-hex-edit.jpg`, `theme-picker.jpg` | Typing a hex; the saturation / light square, hue strip, Before / Now, recent colours, Reset Thread | #27 |
 | `theme-keyboard-focus.jpg` | Focus on the inspector after Tab | #11 |
 | `theme-preview-combat.jpg` | Scope Combat: the HUD previews Combat ("Previewing Combat") | #26 |
 | `theme-scene-expanded.jpg` | A scene enlarged with the production HUD in it | #28 |
-| `prism.png`, `prism-kept.png`, `prism-reloaded.png` (updated) | Darker veil under a crisp HUD, four-state markers, legend, "1 change pending", Apply & reload | #02, #29, #31 |
+| `prism.jpg`, `prism-kept.jpg`, `prism-reloaded.jpg` (updated) | Darker veil under a crisp HUD, four-state markers, legend, "1 change pending", Apply & reload | #02, #29, #31 |
 | `prism-tooltip.jpg` | Pointing at a cell: Preview tag and a tooltip naming the supplier | #29, #31 |
 | `prism-pending.jpg` | Draft with Undo / Discard / Apply & reload and the before / after line | #31 |
 | `prism-drawer.jpg`, `prism-drawer-search.jpg` | The Not in use drawer: icons, resolution, compatibility, source, search, Open resource packs folder | #30 |
 | `prism-reload-failed.jpg` | A forced reload failure: previous mix kept, Retry / Restore previous / Details | #05 |
 | `prism-leave-modal.jpg` | Esc with pending changes: Apply & reload / Discard / Continue editing | #31 |
 | `prism-many-packs.jpg`, `prism-many-scrolled.jpg`, `prism-many-drawer.jpg` | 20 more packs with long names: 62-gu columns scrolling sideways, pinned names and results, the drawer with 17 packs | #30 |
-| `onboarding.png`, `onboarding-layout-detailed.jpg`, `onboarding-step2.png`, `onboarding-nexus.jpg`, `onboarding-theme.png` | The interactive introduction: layout choice previewed on the HUD, slots and full lore tried with the real keys, the Nexus preview, theme / size / motion | #33 |
-| `nexus.png` | Slot numbers under the icons and every command name over its slot (first uses) | #32 |
+| `onboarding.jpg`, `onboarding-layout-detailed.jpg`, `onboarding-step2.jpg`, `onboarding-nexus.jpg`, `onboarding-theme.jpg` | The interactive introduction: layout choice previewed on the HUD, slots and full lore tried with the real keys, the Nexus preview, theme / size / motion | #33 |
+| `nexus.jpg` | Slot numbers under the icons and every command name over its slot (first uses) | #32 |
 | `font-before-1080p.png`, `font-after-1080p.png` | Settings labels at 1080p, 2x nearest crop: oversample 6 (minified with nearest sampling) and the density-matched oversample 3 | #01 |
 
 Test packs are written by `fabric/common/gametest/.../TestPacks.java` into the run's `resourcepacks/` folder and are
@@ -75,6 +75,23 @@ selected only inside the test; at the end the test puts the original selection b
 The test also asserts real left clicks (`InputConstants.MOUSE_BUTTON_LEFT`, SDL numbering on 26.x) on a pause-rail entry,
 a Settings toggle and the Theme Tint slider, and that Esc reverts the Theme draft (`mouse-settings-toggle.png`,
 `mouse-theme-slider.png` in the run folder).
+
+## Refreshed in the hotbar spacing and design review (2026-12-28)
+
+Every root capture that the test still takes was re-captured on 26.4.1 and stored as JPEG (quality 90); the files that
+were PNG before are now `.jpg` with the same name (references below updated). Everything now shows the default
+Comfortable spacing. `settings-map.jpg` is new (Settings > Map). Kept as they were: `font-before-1080p.png`,
+`font-after-1080p.png` (historical crops) and the `hero-*.png` README candidates (still Compact spacing; not
+re-cropped).
+
+## `docs/assets/ingame/spacing/` (hotbar spacing, JPEG)
+
+Real captures from `NoctenClientGameTest.spacing` (26.4.1; 26.3 runs the same scenario and passes):
+`<compact|comfortable|airy>-<width>x<height>-s<gui scale>.jpg` at 1280x720 s2, 1920x1080 s3, 2560x1440 s4,
+3440x1440 s3, 854x480 s2 and 1024x768 s2 (4:3: Airy narrows to about 25.5 gu so the equipment keeps its margin), each
+with lore, absorption, a short effect pill beside the food row, the offhand and the boots at 11%; `airy-nexus.jpg`
+(Nexus labels and stem on the wider pitch) and `airy-studio.jpg` (Studio boxes for offhand and equipment follow it);
+`compare-1920x1080.jpg` stacks the bottom of Compact, Comfortable and Airy at 1080p.
 
 ## `docs/assets/ingame/resolutions/`
 

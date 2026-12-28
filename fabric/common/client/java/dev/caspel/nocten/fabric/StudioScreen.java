@@ -15,6 +15,10 @@ import net.minecraft.network.chat.Component;
  * H shows or hides the picked widget (the same switches as Settings > HUD); F on Equipment shows the full armour set.
  */
 public final class StudioScreen extends Canvas {
+	/** Studio edits the top widgets, so they stay on screen. */
+	@Override
+	boolean hudChrome() { return true; }
+
 	private static final List<String> IDS = List.of("compass", "effects", "equipment", "offhand", "biome", "minimap");
 	private static final double SNAP = 4, MARGIN = 8;
 	private int selected;
@@ -47,13 +51,13 @@ public final class StudioScreen extends Canvas {
 	private int[] box(String id, int w, int h) {
 		double u = h / 360.0;
 		int cx = w / 2;
-		HotbarLayout lay = new HotbarLayout(h, NoctenState.settings().active().curvature());
+		HotbarLayout lay = NoctenHud.layout(h, w / u, NoctenState.settings().active());
 		return switch (id) {
 			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
 			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
 			case "minimap" -> new int[] {w - (int) ((8 + Minimap.D) * u), (int) (Minimap.defaultTop() * u), (int) (Minimap.D * u), (int) (Minimap.D * u)};
-			case "equipment" -> new int[] {cx - (int) (260 * u), (int) ((lay.base(-214) - 24) * u), (int) (74 * u), (int) (20 * u)};
-			case "offhand" -> new int[] {cx - (int) ((166 + 12) * u), (int) ((lay.base(-166) - 26) * u), (int) (24 * u), (int) (24 * u)};
+			case "equipment" -> new int[] {cx + (int) ((lay.equipmentX(false) - 46) * u), (int) ((lay.base(lay.equipmentX(false)) - 24) * u), (int) (80 * u), (int) (20 * u)};
+			case "offhand" -> new int[] {cx + (int) ((lay.offhandX() - 12) * u), (int) ((lay.base(lay.offhandX()) - 26) * u), (int) (24 * u), (int) (24 * u)};
 			default -> new int[] {cx - (int) (70 * u), (int) (58 * u), (int) (140 * u), (int) (28 * u)};
 		};
 	}
@@ -118,6 +122,7 @@ public final class StudioScreen extends Canvas {
 		Ui.rect(g, w - m, m, 0.7f, h - 2 * m, guide);
 		for (float[] p : new float[][] {{m, m}, {w - m, m}, {m, h - m}, {w - m, h - m}}) Ui.diamond(g, p[0] + 0.35f, p[1] + 0.35f, 4, Ui.solid(c.structure()));
 		if (guideX) Ui.rect(g, w / 2f - 0.4f, 0, 0.8f, h, Ui.solid(c.selection()));
+		java.util.List<float[]> tags = new java.util.ArrayList<>();
 		for (int i = 0; i < IDS.size(); i++) {
 			int[] b = placed(IDS.get(i), w, h);
 			boolean on = i == selected, shown = visible(IDS.get(i));
@@ -125,8 +130,12 @@ public final class StudioScreen extends Canvas {
 			Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
 			String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
 			float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
-			Ui.sprite(g, "pill", b[0] + 3, b[1] - 6, Math.round(lw), 12, Ui.alpha(0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
-			Ui.text(g, name, b[0] + 8, b[1] - 2.6f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			// the name tag sits on the box's top edge; when another tag is already there it moves to the bottom edge
+			float tx = b[0] + 3, ty = b[1] - 6;
+			for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { ty = b[1] + b[3] - 6; break; }
+			tags.add(new float[] {tx, ty, lw});
+			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
+			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 		}
 		// Tool panel, top left inside the safe area.
 		float px = m + 8, py = m + 30, pw = 168, ph = 84;
@@ -135,11 +144,12 @@ public final class StudioScreen extends Canvas {
 		Ui.text(g, "HUD Studio", px + 27, py + 9, Ui.H2, Ui.WHITE, Ui.TITLE);
 		float nw = Ui.text(g, NAMES[selected], px + 9, py + 27, 1f, Ui.link(), Ui.STRONG);
 		var o = NoctenState.offsets().get(IDS.get(selected));
-		Ui.text(g, "moved " + Math.round(o.dx()) + ", " + Math.round(o.dy()) + " gu", px + 9 + nw + 8, py + 27, 1f, Ui.dim(), Ui.STRONG);
+		long ox = Math.round(o.dx()), oy = Math.round(o.dy());
+		Ui.text(g, ox == 0 && oy == 0 ? "In its place" : "Moved " + ox + ", " + oy, px + 9 + nw + 8, py + 27, 1f, Ui.dim(), Ui.STRONG);
 		float ky = py + 42;
 		float x = Ui.keycap(g, px + 9, ky, "Tab", "pick");
 		x = Ui.keycap(g, x, ky, "Arrows", "nudge");
-		Ui.keycap(g, x, ky, "Shift", "8 gu");
+		Ui.keycap(g, x, ky, "Shift", "faster");
 		ky += 14;
 		x = Ui.keycap(g, px + 9, ky, "Ctrl+Z", "undo");
 		x = Ui.keycap(g, x, ky, "R", "reset");

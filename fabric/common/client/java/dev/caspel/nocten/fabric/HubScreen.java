@@ -23,6 +23,10 @@ import net.minecraft.network.chat.contents.TranslatableContents;
  * Opened with N or from the title screen it is the Hub: the Nocten modules, Echo included.
  */
 public final class HubScreen extends Canvas {
+	/** The rail leaves the right of the screen to the world: the HUD's top widgets stay. */
+	@Override
+	boolean hudChrome() { return true; }
+
 	private enum Kind { MAIN, SMALL, END }
 	private record Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled, boolean breakBefore) {
 		Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled) { this(label, hint, kind, run, enabled, false); }
@@ -403,8 +407,9 @@ public final class HubScreen extends Canvas {
 		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 2.4f, under);
 		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 1f, line);
 		// Along the bottom, then ease up into the hotbar thread where it is already clearly drawn (x = -110 gu).
-		float cx = W / 2f, join = cx - 110, ease = 50;
-		float target = (float) new dev.caspel.nocten.core.HotbarLayout(360, NoctenState.settings().active().curvature()).base(-110);
+		var lay = NoctenHud.layout(360, W, NoctenState.settings().active()); // the hotbar's own spacing
+		float jx = (float) (-110 * lay.scale()), cx = W / 2f, join = cx + jx, ease = 50;
+		float target = (float) lay.base(jx);
 		boolean world = inWorld();
 		float stop = world ? join : join + 30;
 		stop = x0 + r + 0.5f + (stop - x0 - r - 0.5f) * (float) Ease.outCubic(rest);

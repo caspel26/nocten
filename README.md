@@ -30,7 +30,7 @@
   <a href="#accessibility">Accessibility</a>
 </p>
 
-<a href="docs/assets/ingame/night-slot5-lore.png"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten by Caspel. At night, the diamond marks slot five and the Haunted Scythe’s damage bonus appears above it."></a>
+<a href="docs/assets/ingame/night-slot5-lore.jpg"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten by Caspel. At night, the diamond marks slot five and the Haunted Scythe’s damage bonus appears above it."></a>
 <p align="center"><sub>Real in-game captures · Fabric 26.4.1 · Night HUD cropped with a lilac gradient and lockup</sub></p>
 
 ## Why Nocten
@@ -60,20 +60,20 @@ Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) wit
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/ingame/day-slot5-lore.png"><img src="docs/assets/ingame/day-slot5-lore.png" alt="Item lore" width="100%"></a><br><strong>Item lore</strong> · Read a bonus above the selected slot</td>
+    <td width="50%"><a href="docs/assets/ingame/day-slot5-lore.jpg"><img src="docs/assets/ingame/day-slot5-lore.jpg" alt="Item lore" width="100%"></a><br><strong>Item lore</strong> · Read a bonus above the selected slot</td>
     <td width="50%"><a href="docs/assets/ingame/pause-description.jpg"><img src="docs/assets/ingame/pause-description.jpg" alt="Pause rail" width="100%"></a><br><strong>Pause rail</strong> · Browse tools with the world still in view</td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/ingame/theme.png"><img src="docs/assets/ingame/theme.png" alt="Theme" width="100%"></a><br><strong>Theme</strong> · Compare colours across scenes</td>
-    <td width="50%"><a href="docs/assets/ingame/settings.png"><img src="docs/assets/ingame/settings.png" alt="Settings" width="100%"></a><br><strong>Settings</strong> · See help beside the active control</td>
+    <td width="50%"><a href="docs/assets/ingame/theme.jpg"><img src="docs/assets/ingame/theme.jpg" alt="Theme" width="100%"></a><br><strong>Theme</strong> · Compare colours across scenes</td>
+    <td width="50%"><a href="docs/assets/ingame/settings.jpg"><img src="docs/assets/ingame/settings.jpg" alt="Settings" width="100%"></a><br><strong>Settings</strong> · See help beside the active control</td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/ingame/prism-many-packs.jpg"><img src="docs/assets/ingame/prism-many-packs.jpg" alt="Prism" width="100%"></a><br><strong>Prism</strong> · Trace each asset to its pack</td>
-    <td width="50%"><a href="docs/assets/ingame/onboarding.png"><img src="docs/assets/ingame/onboarding.png" alt="First run" width="100%"></a><br><strong>First run</strong> · Preview three HUD layouts</td>
+    <td width="50%"><a href="docs/assets/ingame/onboarding.jpg"><img src="docs/assets/ingame/onboarding.jpg" alt="First run" width="100%"></a><br><strong>First run</strong> · Preview three HUD layouts</td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/ingame/nexus.png"><img src="docs/assets/ingame/nexus.png" alt="Nexus" width="100%"></a><br><strong>Nexus</strong> · Choose a command from the hotbar</td>
-    <td width="50%"><a href="docs/assets/ingame/studio.png"><img src="docs/assets/ingame/studio.png" alt="HUD Studio" width="100%"></a><br><strong>HUD Studio</strong> · Position widgets over the world</td>
+    <td width="50%"><a href="docs/assets/ingame/nexus.jpg"><img src="docs/assets/ingame/nexus.jpg" alt="Nexus" width="100%"></a><br><strong>Nexus</strong> · Choose a command from the hotbar</td>
+    <td width="50%"><a href="docs/assets/ingame/studio.jpg"><img src="docs/assets/ingame/studio.jpg" alt="HUD Studio" width="100%"></a><br><strong>HUD Studio</strong> · Position widgets over the world</td>
   </tr>
 </table>
 
@@ -84,11 +84,11 @@ Real in-game captures, cropped and framed in pairs.
 
 ![Absorption and poison on the left, critical health at five HP on the right](docs/assets/readme/health.jpg)
 
-**Health** · [Absorption and poison](docs/assets/ingame/absorption-poison.png) beside [critical health](docs/assets/ingame/critical-health.png).
+**Health** · [Absorption and poison](docs/assets/ingame/absorption-poison.jpg) beside [critical health](docs/assets/ingame/critical-health.jpg).
 
 ![Plain grass on the left and a checkerboard grass texture on the right](docs/assets/readme/blocks.jpg)
 
-**Prism** · [Default blocks](docs/assets/ingame/prism-world-default-blocks.png) beside [Meadow blocks](docs/assets/ingame/prism-world-meadow.png). Both use Softline items.
+**Prism** · [Default blocks](docs/assets/ingame/prism-world-default-blocks.jpg) beside [Meadow blocks](docs/assets/ingame/prism-world-meadow.jpg). Both use Softline items.
 
 </details>
 

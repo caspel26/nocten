@@ -679,10 +679,10 @@ public final class PrismScreen extends Canvas {
 		} else if (PrismRuntime.lastError != null) Ui.text(g, PrismRuntime.lastError, left, sy + 13, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
 	}
 
-	/** The four marker states, small, right-aligned. */
+	/** The three marker states, small, right-aligned (an empty cell has no marker and needs no key). */
 	private void legend(GuiGraphicsExtractor g, Themes.Colors c, float right, float y) {
 		float x = right;
-		String[] labels = {"focus", "you see it", "has it", "nothing: no marker"};
+		String[] labels = {"focus", "in use", "available"};
 		for (int i = labels.length - 1; i >= 0; i--) {
 			float w = Ui.width(labels[i], Ui.STRONG, Ui.SMALL);
 			x -= w;
@@ -694,7 +694,7 @@ public final class PrismScreen extends Canvas {
 				case 2 -> { Ui.diamond(g, mx0, my0, 4.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.5f))); Ui.diamondRing(g, mx0, my0, 4.4f, Ui.alpha(0xE0, 0xFFFFFF)); }
 				default -> { }
 			}
-			x -= i == 3 ? 4 : 14;
+			x -= 14;
 		}
 	}
 

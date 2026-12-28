@@ -49,7 +49,7 @@ final class StatusRows {
 		// Low health: a soft red glow beats behind the hearts at 1 Hz (steady with Reduced motion), with "Red edges".
 		if (HudExtras.critical(p) && p.isAlive() && Fx.lights() && NoctenState.settings().active().features().criticalBorders()) {
 			double beat = reduced ? 0.5 : dev.caspel.nocten.core.Ease.heartbeat(now / 1000.0, 1);
-			float gx = (float) (HotbarLayout.heartX(0) + HotbarLayout.heartX(hearts - 1)) / 2f, gy = (float) lay.rowY(gx);
+			float gx = (float) (lay.heartX(0) + lay.heartX(hearts - 1)) / 2f, gy = (float) lay.rowY(gx);
 			g.pose().pushMatrix();
 			g.pose().translate(cx, 0);
 			g.pose().scale((float) u, (float) u);
@@ -58,7 +58,7 @@ final class StatusRows {
 		}
 		int healed0 = (int) Math.floor(healFrom / unit), healed1 = (int) Math.ceil(healTo / unit) - 1;
 		for (int i = 0; i < hearts; i++) {
-			double x = HotbarLayout.heartX(i), y = lay.rowY(x);
+			double x = lay.heartX(i), y = lay.rowY(x);
 			if (shake) y += Math.round(Math.sin(i * 7 + t * 18)) * 0.7;
 			double v = hp / unit - i, gv = ghost / unit - i;
 			String s = v >= 1 ? "heart_" + kind : v >= 0.5 ? "heart_" + kind + "_half" : "heart_empty";
@@ -73,24 +73,24 @@ final class StatusRows {
 			for (int i = 0; i < 10; i++) {
 				double a = abs / aUnit - i;
 				if (a < 0.5) break;
-				double x = HotbarLayout.heartX(i);
+				double x = lay.heartX(i);
 				sprite(g, a >= 1 ? "heart_gold" : "heart_gold_half", cx, x, lay.rowY(x) - 8, u, Ui.WHITE, true);
 			}
 			if (abs > 20) {
 				String n = "+" + fmt(abs);
-				NoctenHud.text(g, n, cx / u - 100 - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(-96) - 8 - 3.6, 0.86f, Ui.solid(0xFFD86B), u);
+				NoctenHud.text(g, n, cx / u + lay.heartsLeft() - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(lay.slotX(1)) - 8 - 3.6, 0.86f, Ui.solid(0xFFD86B), u);
 			}
 		}
 		if (compact && !HudExtras.critical(p)) {
 			String n = fmt(shownHp) + " / " + fmt(max);
-			NoctenHud.text(g, n, cx / u - 100 - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(-96) - 3.6, 0.86f, Ui.WHITE, u);
+			NoctenHud.text(g, n, cx / u + lay.heartsLeft() - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(lay.slotX(1)) - 3.6, 0.86f, Ui.WHITE, u);
 		}
 		// Food, emptied from the left like vanilla. A ridden animal shows its own health instead (vanilla row, lifted).
 		if (!(p.getVehicle() instanceof LivingEntity)) {
 			int food = p.getFoodData().getFoodLevel();
 			String f = p.hasEffect(MobEffects.HUNGER) ? "food_low" : "food_full";
 			for (int i = 0; i < 10; i++) {
-				double x = HotbarLayout.foodX(i), v = food / 2.0 - (9 - i);
+				double x = lay.foodX(i), v = food / 2.0 - (9 - i);
 				sprite(g, v >= 1 ? f : v >= 0.5 ? f + "_half" : "food_empty", cx, x, lay.rowY(x), u, Ui.WHITE, true);
 			}
 		}

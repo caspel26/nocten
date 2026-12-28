@@ -90,7 +90,8 @@ final class HudExtras {
 	private static void offhand(GuiGraphicsExtractor g, Player p, HotbarLayout lay, int cx, double u) {
 		ItemStack st = p.getOffhandItem();
 		if (st.isEmpty()) return;
-		item(g, Minecraft.getInstance(), st, cx + (int) Math.round((-166 - 8) * u), (int) Math.round((lay.base(-166) - 14.5 - 8) * u), u);
+		double ox = lay.offhandX();
+		item(g, Minecraft.getInstance(), st, cx + (int) Math.round((ox - 8) * u), (int) Math.round((lay.base(ox) - 14.5 - 8) * u), u);
 	}
 
 	private static void equipment(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Features f, HotbarLayout lay, Themes.Colors c,
@@ -112,7 +113,7 @@ final class HudExtras {
 			int level = st.isDamageableItem() ? Durability.level(left) : Durability.OK;
 			boolean crit = level != Durability.OK;
 			if (!(crit || timed || f.fullEquipmentSet())) continue;
-			double gx = (f.fullEquipmentSet() ? -252 : -214) - slot * 34;
+			double gx = lay.equipmentX(f.fullEquipmentSet()) - slot * 34;
 			slot++;
 			int x = cx + (int) Math.round((gx - 8) * u), y = (int) Math.round((lay.base(gx) - 14.5 - 8) * u);
 			item(g, mc, st, x, y, u);
@@ -137,7 +138,7 @@ final class HudExtras {
 	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, boolean bottom) {
 		Collection<MobEffectInstance> list = p.getActiveEffects();
 		if (bottom) trackLongest(list);
-		double W = g.guiWidth() / u, row = 0, gx = 104;
+		double W = g.guiWidth() / u, row = 0, gx = lay.foodRight();
 		long now = Fx.millis();
 		boolean reduced = NoctenState.settings().active().reducedMotion();
 		g.pose().pushMatrix();
@@ -154,7 +155,7 @@ final class HudExtras {
 			double ring = EffectPills.ring(e.getDuration(), max == null ? 0 : max, inf);
 			float x, y;
 			// level with the end of the food row, continuing it to the right
-			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(HotbarLayout.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
+			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(lay.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
 			else { x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8); Minimap.topPills = (int) row; }
 			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, c, EffectPills.breath(now / 1000.0, reduced));
 		}
@@ -293,7 +294,7 @@ final class HudExtras {
 
 	private static void criticalNumber(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {
 		String hpText = Integer.toString((int) Math.ceil(p.getHealth()));
-		NoctenHud.text(g, hpText, cx / u - 101 - Ui.width(hpText, Ui.NAMES, 1.7f), lay.rowY(-96) - 7, 1.7f, 0xFF000000 | c.dangerText(), u, Ui.NAMES);
+		NoctenHud.text(g, hpText, cx / u + lay.heartsLeft() - 1 - Ui.width(hpText, Ui.NAMES, 1.7f), lay.rowY(lay.slotX(1)) - 7, 1.7f, 0xFF000000 | c.dangerText(), u, Ui.NAMES);
 	}
 
 	/**
@@ -500,7 +501,7 @@ final class HudExtras {
 	}
 
 	/**
-	 * Settings > HUD > Waypoints in the world: a diamond floating 1.2 blocks over each visible waypoint, with its name
+	 * Settings > Map > Waypoints in the world: a diamond floating 1.2 blocks over each visible waypoint, with its name
 	 * and distance, smaller when far (core MapMath.markerScale), held at the screen's sides when it is off to the side,
 	 * hidden when it is behind you, fading out within 6 blocks. Reduced motion: no bob. High contrast: no halo.
 	 */

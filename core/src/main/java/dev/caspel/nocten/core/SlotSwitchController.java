@@ -23,7 +23,7 @@ public final class SlotSwitchController {
 
     public SlotSwitchController(int initialSlot, LoreModel.DurationPolicy duration, SeenItems seen,
                                 boolean reducedMotion) {
-        node = new Spring(HotbarLayout.slotX(initialSlot), 30);
+        node = new Spring(HotbarLayout.nominalX(initialSlot), 30);
         selected = initialSlot;
         this.duration = Objects.requireNonNull(duration);
         this.seen = Objects.requireNonNull(seen);
@@ -47,7 +47,7 @@ public final class SlotSwitchController {
     public void select(int slot, long nowMs) {
         LoreModel item = item(slot);
         selected = slot;
-        node.to = HotbarLayout.slotX(slot);
+        node.to = HotbarLayout.nominalX(slot);
         if (reducedMotion) settle();
         begin(item, nowMs);
     }

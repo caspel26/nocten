@@ -1,10 +1,10 @@
 Nocten changelog, shown by Pulse in game. One "## version" heading per release, newest first, "- " for each line.
 
 ## 0.1.0
-- The thread hotbar with the diamond selection, drawn on the 360 unit grid at any window size.
-- Hearts, absorption and food drawn by Nocten, with the damage flash and a shake at low health.
-- Item lore on a pennant above the slot: compact, expanded, original, structured or off.
-- Shift switches between Exploration and Combat by itself, stays 8 s after a fight, or keeps your choice.
-- The pause menu as the Nocten rail, with Social and Other mods grouped so every vanilla action stays reachable.
-- Settings with HUD, Item lore, Keys, Accessibility and Server, searchable, for one profile or all of them.
-- Items whose lore you have read are remembered between sessions, on this computer only.
+- A thread hotbar whose diamond glides to your slot, crisp at any window size, with the spacing you like.
+- Hearts, absorption and food drawn by Nocten, with clear warnings at low health.
+- Item lore on a small pennant above the slot: short at a glance, in full when you hold a key.
+- Shift turns to Combat while you fight and back 8 s later, or keeps the profile you pick.
+- Five themes and a live theme editor that checks contrast on real scenes.
+- Prism mixes resource packs by kind, and a minimap with waypoints shows only what your game has loaded.
+- The pause rail keeps every vanilla button in reach. Nothing leaves your computer.

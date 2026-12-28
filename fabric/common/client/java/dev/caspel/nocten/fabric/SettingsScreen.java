@@ -48,7 +48,7 @@ public final class SettingsScreen extends Canvas {
 		Row withKeywords(String k) { return new Row(cat, label, help, def, type, on, t, setT, value, opts, chosen, step, key, keywords + " " + k, searchOnly); }
 	}
 
-	private static final String[] CATS = {"HUD", "Item lore", "Keys", "Accessibility", "Server", "Nexus"};
+	private static final String[] CATS = {"HUD", "Map", "Item lore", "Keys", "Accessibility", "Server", "Nexus"};
 	/** Focus zones, in Tab order. */
 	private static final int SEARCH = 0, SCOPE = 1, CATEGORIES = 2, ROWS = 3, BACK = 4, ZONES = 5;
 	/** Words players use for a setting that its label does not contain (audit #23). */
@@ -60,6 +60,7 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Status effects", "potions potion effects buffs timers"),
 		Map.entry("Compass", "coords coordinates xyz direction heading north"),
 		Map.entry("Size", "scale gui bigger smaller zoom"),
+		Map.entry("Hotbar spacing", "gap gaps space room slots distance wide wider compact comfortable airy spread padding"),
 		Map.entry("Lore style", "tooltip description item name"),
 		Map.entry("Reduced motion", "animation motion dizzy springs"),
 		Map.entry("High contrast", "contrast readability vision low vision"),
@@ -80,6 +81,8 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Waypoints", "waypoint map list death home"),
 		Map.entry("Add a waypoint", "waypoint map mark home"),
 		Map.entry("Minimap zoom", "map minimap zoom"));
+
+	private static final String[] SPACINGS = java.util.Arrays.stream(dev.caspel.nocten.core.HotbarLayout.Spacing.values()).map(v -> v.label).toArray(String[]::new);
 
 	/** Profile the changes apply to; null means every profile (the default, as in ui/08). */
 	private static String target;
@@ -108,7 +111,7 @@ public final class SettingsScreen extends Canvas {
 		// HUD: exactly the rows of ui/08.
 		toggle("HUD", "Compass", "Heading and coordinates at the top centre. Hidden while you fight.", "On",
 			() -> f().compass(), v -> feat(x -> x.withCompass(v)));
-		toggle("HUD", "Status effects", "Icon and time in the top right, no frame. Under 10 seconds they move beside the food row.", "On",
+		toggle("HUD", "Status effects", "Small pills with icon and time in the top right. Under 10 seconds they move beside the food row.", "On",
 			() -> f().effects(), v -> feat(x -> x.withEffects(v)));
 		toggle("HUD", "Performance", "Frames per second and, on a server, your ping, in the top left.", "Off",
 			() -> f().performance(), v -> feat(x -> x.withPerformance(v)));
@@ -118,34 +121,37 @@ public final class SettingsScreen extends Canvas {
 		choice("HUD", "Size", "Auto fits the HUD to the window height. 2×, 3× and 4× keep it at that many pixels per unit.", "Auto",
 			new String[] {"Auto", "2×", "3×", "4×"}, () -> Math.max(0, f().size() - 1),
 			i -> feat(x -> x.withSize(i == 0 ? 0 : i + 1)));
-		slider("HUD", "Hotbar curve", "At 0% the hotbar is straight. A curve set in HUD Studio wins over this one.", "100%",
+		slider("HUD", "Hotbar curve", "At 0% the hotbar is a straight line; 100% is the gentle arc of the design.", "100%",
 			() -> p().curvature() / 1.6, t -> live(x -> x.withCurvature(Math.round(t * 16) / 10.0)), () -> Math.round(p().curvature() * 100) + "%");
-		toggle("HUD", "Strong selection", "A bolder ring and a lit inside on the selected slot. Combat turns it on.", "Off",
+		choice("HUD", "Hotbar spacing", "Room between the nine slots. Comfortable gives each item a little more air; Airy the most. "
+				+ "On a narrow window it closes up as far as it has to.", "Comfortable",
+			SPACINGS, () -> f().spacing().ordinal(), i -> feat(x -> x.withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.values()[i])));
+		toggle("HUD", "Strong selection", "A bolder ring and a lit inside on the selected slot.", "Off",
 			() -> f().strongSelection(), v -> feat(x -> x.withStrongSelection(v)));
 		toggle("HUD", "Follow the world", "The accent leans a little warmer at dawn and dusk, cooler at night, greyer in rain, warmer in the Nether "
 				+ "and more violet in the End. Never more than a tint; off with High contrast.", "On",
 			() -> f().followWorld(), v -> feat(x -> x.withFollowWorld(v)));
 		toggle("HUD", "Damage direction", "A short arc on the edge of the screen toward whatever hit you. With Reduced motion, a brief tint on that side.", "On",
 			() -> f().damageDirection(), v -> feat(x -> x.withDamageDirection(v)));
-		// Minimap and waypoints: small, local, nothing sent anywhere.
-		toggle("HUD", "Minimap", "A small map of the ground around you in the top right, under the effects. It is drawn only from what your game "
-				+ "has already loaded; nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",
+		// Map: the minimap and waypoints, small and local; nothing is sent anywhere.
+		toggle("Map", "Minimap", "A small map of the ground around you, top right. Drawn only from what your game has loaded; "
+				+ "nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",
 			() -> m().shown(), v -> map(x -> x.withShown(v)));
-		choice("HUD", "Map shape", "A circle, or a square with rounded corners.", "Round",
+		choice("Map", "Map shape", "A circle, or a square with rounded corners.", "Round",
 			new String[] {"Round", "Square"}, () -> m().square() ? 1 : 0, i -> map(x -> x.withSquare(i == 1)));
-		toggle("HUD", "Keep north up", "Off: the map turns with you, so what is ahead is always up. On: north stays at the top and the arrow turns.", "Off",
+		toggle("Map", "Keep north up", "Off: the map turns with you, so what is ahead is always up. On: north stays at the top and the arrow turns.", "Off",
 			() -> m().northUp(), v -> map(x -> x.withNorthUp(v)));
-		choice("HUD", "Map zoom", "1× shows the most ground (136 blocks across), 4× the most detail. The Minimap zoom key steps through them.", "2×",
+		choice("Map", "Map zoom", "1× shows the most ground (136 blocks across), 4× the most detail. The Minimap zoom key steps through them.", "2×",
 			new String[] {"1×", "2×", "4×"}, () -> m().zoomIndex(), i -> map(x -> x.withZoom(dev.caspel.nocten.core.MapOptions.ZOOMS[i])));
-		toggle("HUD", "Waypoints in the world", "A diamond over each waypoint you can see, with its name and distance. It hides when the waypoint "
+		toggle("Map", "Waypoints in the world", "A diamond over each waypoint you can see, with its name and distance. It hides when the waypoint "
 				+ "is behind you and fades out as you arrive. The minimap and the compass show waypoints either way.", "On",
 			() -> m().worldMarkers(), v -> map(x -> x.withWorldMarkers(v)));
-		toggle("HUD", "Show mobs and players", "Some servers forbid radar. Off by default. When on: small dots on the minimap, hostile mobs in coral, "
+		toggle("Map", "Show mobs and players", "Some servers forbid radar. Off by default. When on: small dots on the minimap, hostile mobs in coral, "
 				+ "other creatures muted, players in the theme's light colour.", "Off",
 			() -> m().radar(), v -> map(x -> x.withRadar(v)));
-		all.add(new Row("HUD", "Waypoints", () -> "The waypoints of this world: show or hide, rename, recolour, delete. The Add a waypoint key "
+		all.add(new Row("Map", "Waypoints", () -> "The waypoints of this world: show or hide, rename, recolour, delete. The Add a waypoint key "
 			+ "marks where you stand; your last death is kept as one.", null, Type.LINK, null, null, null,
-			() -> Minecraft.getInstance().player == null ? "In a world" : Waypoints.count() + "", null, null,
+			() -> Minecraft.getInstance().player == null ? "Only in a world" : Waypoints.count() == 0 ? "None yet" : Waypoints.count() + "", null, null,
 			d -> { if (Minecraft.getInstance().player != null) open(new WaypointsScreen(this)); }, null));
 		// Item lore.
 		choice("Item lore", "Lore style", "Compact: name and the first line. Expanded: every line. Original: the game font. "
@@ -159,7 +165,7 @@ public final class SettingsScreen extends Canvas {
 				return x.withLoreDuration(new LoreModel.DurationPolicy(base, ld.perCharacterMs(), Math.max(base, ld.maxMs())));
 			}), () -> String.format(Locale.ROOT, "%.1f s", p().loreDuration().baseMs() / 1000.0));
 		toggle("Item lore", "Show seen items once", "Full lore the first time you see an item, only its name afterwards. "
-				+ "Remembered between sessions on this computer (config/nocten-seen.properties, content hashes only).", "Off",
+				+ "Remembered on this computer only.", "Off",
 			() -> p().trackSeen(), v -> set(x -> x.withTrackSeen(v)));
 		all.add(new Row("Item lore", "Forget seen items", () -> "Every item shows its full lore again the next time you hold it.",
 			null, Type.LINK, null, null, null, () -> NoctenState.seenCount() == 0 ? "Forget" : "Forget " + NoctenState.seenCount(),
@@ -180,7 +186,7 @@ public final class SettingsScreen extends Canvas {
 		toggle("Accessibility", "Red edges at low health", "A soft red vignette at 3 hearts or fewer, strongest in the corners and slowly breathing (still with Reduced motion, "
 				+ "thin borders with High contrast), plus a red left thread and a large number. Off keeps the number.", "On",
 			() -> f().criticalBorders(), v -> feat(x -> x.withCriticalBorders(v)));
-		all.add(new Row("Accessibility", "Theme", () -> "Colours for the thread, selection and pennant. Measured contrast for every theme is in docs/accessibility.md.",
+		all.add(new Row("Accessibility", "Theme", () -> "Colours for the thread, selection and pennant. Every theme keeps text, selection and danger readable.",
 			"Lilac Nights", Type.CYCLE, null, null, null, () -> p().style().displayName(), null, null,
 			d -> set(x -> x.withTheme(Themes.values()[Math.floorMod(p().theme().ordinal() + (d == 0 ? 1 : d), Themes.values().length)])), null));
 		all.add(new Row("Accessibility", "Theme editor", () -> "Browse the five themes on your live HUD, with contrast checked on day, snow, night and combat scenes.",
@@ -439,7 +445,7 @@ public final class SettingsScreen extends Canvas {
 	// ---- layout ----
 	/** Horizontal offset of the centred 640-gu composition on wide windows. */
 	private float ox;
-	private static final float NAV = 88, GAP = 12, COL = 290, MARGIN = 16, ROW_H = 22, TOP = 37;
+	private static final float NAV = 88, GAP = 12, COL = 290, MARGIN = 16, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
 
 	private float rowsX() { return MARGIN + NAV + GAP; }
 	private float rowsRight() { return rowsX() + COL; }
@@ -556,7 +562,8 @@ public final class SettingsScreen extends Canvas {
 			Ui.paragraph(g, "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates. Esc clears the search.",
 				rowsX + 8, TOP + 19, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
-		int visible = (int) ((H - TOP - 26) / ROW_H);
+		// the list ends above the HUD (pennant, hearts and hotbar stay visible and untouched under the veil)
+		int visible = (int) ((LIST_BOTTOM - TOP) / ROW_H);
 		if (selected < scroll) scroll = selected;
 		if (selected >= scroll + visible) scroll = selected - visible + 1;
 		scroll = Math.clamp(scroll, 0, Math.max(0, shown.size() - visible));
@@ -650,11 +657,11 @@ public final class SettingsScreen extends Canvas {
 			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
+				// one line: the value, then the default only when it differs ("Now: Off · default On")
 				float vw = Ui.text(g, "Now: ", helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
-				Ui.text(g, v + scopeNote(), helpX + vw, y + 4, Ui.BODY, Ui.WHITE, Ui.STRONG);
-				y += 11;
-			}
-			if (r.def() != null) Ui.text(g, r.def().equals(v) ? "Default." : "Default: " + r.def() + ".", helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
+				vw += Ui.text(g, v + scopeNote(), helpX + vw, y + 4, Ui.BODY, Ui.WHITE, Ui.STRONG);
+				if (r.def() != null) Ui.text(g, r.def().equals(v) ? " · default" : " · default " + r.def(), helpX + vw, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
+			} else if (r.def() != null) Ui.text(g, "Default: " + r.def(), helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
 			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
 			Fx.restore(sp);
 		}

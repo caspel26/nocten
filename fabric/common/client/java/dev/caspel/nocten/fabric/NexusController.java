@@ -163,7 +163,7 @@ final class NexusController {
 		int command = cmd(cursor);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		float w = 231, h = labels ? 56 : 38, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
+		float w = 231 + 2 * (float) lay.spread(), h = labels ? 56 : 38, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
 		Ui.glass(g, x, y, w, h, 0xE0);
 		if (labels) { // every command's name, over its own slot (first uses, or always: Settings > Nexus)
 			float cxg = (float) (cx / u);
@@ -171,7 +171,7 @@ final class NexusController {
 			for (int s = 1; s <= 9; s++) {
 				int cs = cmd(s - 1);
 				boolean on = s - 1 == cursor;
-				float lx = cxg + (float) HotbarLayout.slotX(s), ly = y + 38.5f + (s % 2 == 0 ? 8 : 0);
+				float lx = cxg + (float) lay.slotX(s), ly = y + 38.5f + (s % 2 == 0 ? 8 : 0);
 				Ui.textCenter(g, NAMES[cs], lx, ly, 0.62f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			}
 		}
@@ -186,7 +186,8 @@ final class NexusController {
 		Ui.text(g, HELP[command], x + 8, y + 23.5f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		String keys = slotKeys() + " · ← → · " + keyName(NoctenClient.openNexus) + " close";
 		Ui.textRight(g, keys, x + w - 8, y + 23.5f, Ui.SMALL, Ui.faint(), Ui.STRONG);
-		Ui.rect(g, x + w / 2 - 6.5f, y + h - 1.3f, 13, 1.3f, Ui.solid(c.structure()));
+		// the stem points at the command under the cursor, like the pennant's stem over its slot
+		Ui.rect(g, (float) (cx / u + lay.slotX(cursor + 1)) - 6.5f, y + h - 1.3f, 13, 1.3f, Ui.solid(c.structure()));
 		g.pose().popMatrix();
 	}
 }

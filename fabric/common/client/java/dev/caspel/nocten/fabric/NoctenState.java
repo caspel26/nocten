@@ -110,6 +110,9 @@ public final class NoctenState {
 
 	public static void echoClear() { echo.clear(); saveEcho(); }
 
+	/** Puts a cleared history back (Echo's Undo). */
+	static void echoRestore(List<EchoSessions.Session> sessions) { echo.clear(); echo.addAll(sessions); saveEcho(); }
+
 	/** Bad entries are dropped by core {@link EchoStore}; an unreadable file means an empty history. */
 	private static void loadEcho() {
 		echo.clear();

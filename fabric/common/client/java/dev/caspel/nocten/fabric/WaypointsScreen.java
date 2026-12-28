@@ -51,9 +51,9 @@ public final class WaypointsScreen extends Canvas {
 		selected = Math.clamp(selected, 0, Math.max(0, idx.size() - 1));
 		float left = Math.max(16, W / 2 - COL / 2 - 40), right = left + COL;
 		float tw = Ui.text(g, "Waypoints", left, 30, Ui.H1, Ui.WHITE, Ui.TITLE);
-		String sub = idx.isEmpty() ? "None in this world yet" : idx.size() + (idx.size() == 1 ? " in this world" : " in this world");
+		String sub = idx.isEmpty() ? "None in this world yet" : idx.size() + (idx.size() == 1 ? " waypoint in this world" : " waypoints in this world");
 		Ui.text(g, sub, left + tw + 10, 32.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.textRight(g, "Kept on this computer only", right, 32.4f, Ui.BODY, Ui.faint(), Ui.STRONG);
+		Ui.textRight(g, "Kept on this computer only", right, 32.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		Ui.hairline(g, left, 48, COL);
 		rows.clear();
 		if (idx.isEmpty()) {

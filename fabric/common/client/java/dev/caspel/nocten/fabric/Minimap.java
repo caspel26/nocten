@@ -14,7 +14,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * The minimap (Settings > HUD > Minimap): a 68-gu circle or rounded square in the top right, under the effect pills,
+ * The minimap (Settings > Map > Minimap): a 68-gu circle or rounded square in the top right, under the effect pills,
  * movable in HUD Studio. Soft glass with a thin ring in the theme's structure colour, the ground the client has
  * loaded ({@link MapTerrain}), a diamond for north on the ring, the player as a small arrow in the centre, waypoint
  * diamonds (held on the ring with a tick when they are further away), and, only when the player opts in, dots for
@@ -141,7 +141,7 @@ final class Minimap {
 		return w.death() ? Ui.mix(c.dangerText(), 0xFFFFFF, 0.2f) : MapShade.waypointColour(w.colour(), c);
 	}
 
-	/** Opt-in (Settings > HUD > Show mobs and players): hostile mobs coral, other creatures muted, players in the selection colour. */
+	/** Opt-in (Settings > Map > Show mobs and players): hostile mobs coral, other creatures muted, players in the selection colour. */
 	private static void radar(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, float cx, float cy, float R,
 			double px, double pz, double yaw, boolean north, double bpg, boolean sq) {
 		double reach = (R - 3) * bpg;

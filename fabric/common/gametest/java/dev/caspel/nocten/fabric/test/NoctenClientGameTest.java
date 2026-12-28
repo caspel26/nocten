@@ -36,10 +36,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(6);
 		context.takeScreenshot("res-" + tag + "-pause");
 		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().focus(5));
-		context.waitTicks(4);
+		context.waitTicks(16); // past the staggered entrance (about 700 ms)
 		context.takeScreenshot("res-" + tag + "-settings");
 		context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(null));
-		context.waitTicks(4);
+		context.waitTicks(16);
 		context.takeScreenshot("res-" + tag + "-hub");
 		context.setScreen(() -> null);
 	}
@@ -131,7 +131,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		float[] lowRow = context.computeOnClient(c -> ss.rowPoint(low));
 		point(context, lowRow);
 		check(context.computeOnClient(c -> ss.selectedRow()) == low, "hovering the lowest HUD row focuses it");
-		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // Item lore: fewer rows
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // Map: fewer rows
 		context.getInput().setCursorPos(lowRow[0] * k(context) + 3, lowRow[1] * k(context) + 1);
 		context.waitTicks(4);
 		check(context.computeOnClient(c -> ss.selectedRow() < ss.rowCount()), "the focus stays on a row of the new list");
@@ -153,7 +153,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		click(context, context.computeOnClient(c -> hud.choicePoint(4, 0)));
 		check(hudSize(context) == 0, "back to Auto");
 		// Accessibility > Theme: Enter steps to the next theme; the Theme editor link ignores Left and Right.
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(3).focus(2));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(4).focus(2));
 		context.waitTicks(4);
 		var theme = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
 		context.getInput().pressKey(InputConstants.KEY_RETURN);
@@ -491,7 +491,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		dblClick(context, context.computeOnClient(c -> sk.controlPoint(5)));
 		check(Math.abs(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) - 1.0) < 1e-9, "a double click restores the default curve");
 		// High contrast (Settings > Accessibility).
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(3).focus(4));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(4).focus(4));
 		context.waitTicks(4);
 		context.getInput().pressKey(InputConstants.KEY_RETURN);
 		context.waitTicks(4);
@@ -845,6 +845,60 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	// ---- Quality-of-life signals: world accent, durability ring, vignette, effect pills, recording, death marker,
 	// damage direction, rare item glint. Frame sequences use the frozen animation clock like the motion showcase. ----
+	private static dev.caspel.nocten.core.HotbarLayout.Spacing spacingNow(ClientGameTestContext context) {
+		return context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().spacing());
+	}
+
+	/**
+	 * Hotbar spacing: Settings > HUD > Hotbar spacing picks Compact / Comfortable / Airy by mouse, search finds it, and
+	 * each spacing is captured with lore, absorption, a short effect pill beside the food row and the offhand at the
+	 * resolutions of the matrix (and a 4:3 window, where Airy closes up).
+	 */
+	private static void spacing(ClientGameTestContext context, TestSingleplayerContext sp) {
+		size(context, 1920, 1080, 3);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(4);
+		var hud = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		check("Hotbar spacing".equals(context.computeOnClient(c -> hud.rowLabel(6))), "HUD row 7 is Hotbar spacing");
+		check(spacingNow(context) == dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE, "Comfortable is the default spacing");
+		click(context, context.computeOnClient(c -> hud.choicePoint(6, 2)));
+		check(spacingNow(context) == dev.caspel.nocten.core.HotbarLayout.Spacing.AIRY, "clicking Airy picks Airy, got " + spacingNow(context));
+		click(context, context.computeOnClient(c -> hud.choicePoint(6, 0)));
+		check(spacingNow(context) == dev.caspel.nocten.core.HotbarLayout.Spacing.COMPACT, "clicking Compact picks Compact");
+		context.getInput().typeChars("gap");
+		context.waitTicks(3);
+		check("Hotbar spacing".equals(context.computeOnClient(c -> hud.rowLabel(0))), "search 'gap' finds Hotbar spacing, got " + context.computeOnClient(c -> hud.rowLabel(0)));
+		context.setScreen(() -> null);
+		cmd(sp, "effect give @p minecraft:absorption 60 1");
+		int[][] res = {{1280, 720, 2}, {1920, 1080, 3}, {2560, 1440, 4}, {3440, 1440, 3}, {854, 480, 2}, {1024, 768, 2}};
+		for (var sv : dev.caspel.nocten.core.HotbarLayout.Spacing.values()) {
+			prof(context, p -> p.withFeatures(p.features().withSpacing(sv)));
+			for (int[] r : res) {
+				size(context, r[0], r[1], r[2]);
+				cmd(sp, "effect give @p minecraft:haste 8 0");
+				lore(context);
+				context.takeScreenshot("spacing-" + sv.name().toLowerCase(java.util.Locale.ROOT) + "-" + r[0] + "x" + r[1] + "-s" + r[2]);
+			}
+		}
+		// Nexus and HUD Studio follow the spacing
+		size(context, 1920, 1080, 3);
+		prof(context, p -> p.withFeatures(p.features().withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.AIRY)));
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+		context.waitTicks(4);
+		context.takeScreenshot("spacing-airy-nexus");
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+		context.waitTicks(3);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen(null));
+		context.waitTicks(5);
+		context.takeScreenshot("spacing-airy-studio");
+		context.setScreen(() -> null);
+		prof(context, p -> p.withFeatures(p.features().withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.DEFAULT)));
+		cmd(sp, "effect clear @p minecraft:absorption");
+		cmd(sp, "effect clear @p minecraft:haste");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		context.waitTicks(25); // full health and no absorption left for the next scenarios
+	}
+
 	private static void cmd(TestSingleplayerContext sp, String c) { sp.getServer().runCommand(c); }
 
 	private static void prof(ClientGameTestContext context, java.util.function.UnaryOperator<dev.caspel.nocten.core.Settings.Profile> f) {
@@ -955,7 +1009,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		freeze(context);
 		cmd(sp, "damage @p 6 minecraft:magic");
-		until(context, c -> c.player.getHealth() <= 14.5f, 40, "the hit");
+		until(context, c -> c.player.getHealth() <= 14.5f || c.player.hurtTime > 0, 40, "the hit (health " + context.computeOnClient(c -> c.player.getHealth() + " + " + c.player.getAbsorptionAmount()) + ")");
 		frames(context, "hit", 0, 40, 80, 140, 200, 280, 380, 520);
 		release(context);
 		cmd(sp, "effect give @p minecraft:instant_health 1 5");
@@ -1431,6 +1485,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				minimap(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-spacing-only"))) { // quick iteration on the hotbar spacing
+				spacing(context, sp);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-motion-only"))) { // quick iteration on the showcase
 				motion(context, sp);
 				motionSizes(context);
@@ -1482,32 +1540,35 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			});
 			// Settings, every category of ui/08.
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().focus(5));
-			context.waitTicks(5);
+			context.waitTicks(16);
 			context.takeScreenshot("settings");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(1));
-			context.waitTicks(3);
-			context.takeScreenshot("settings-lore");
+			context.waitTicks(14);
+			context.takeScreenshot("settings-map");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(2));
-			context.waitTicks(3);
+			context.waitTicks(14);
+			context.takeScreenshot("settings-lore");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(3));
+			context.waitTicks(14);
 			context.getInput().pressKey(InputConstants.KEY_RETURN);
 			context.waitTicks(3);
 			context.takeScreenshot("settings-keys-listening");
 			context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			context.waitTicks(3);
 			context.takeScreenshot("settings-keys");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(3));
-			context.waitTicks(3);
-			context.takeScreenshot("settings-accessibility");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(4));
-			context.waitTicks(3);
+			context.waitTicks(14);
+			context.takeScreenshot("settings-accessibility");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(5));
+			context.waitTicks(14);
 			context.takeScreenshot("settings-server");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen());
-			context.waitTicks(3);
+			context.waitTicks(14);
 			context.getInput().typeChars("motion");
 			context.waitTicks(3);
 			context.takeScreenshot("settings-search");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(null));
-			context.waitTicks(5);
+			context.waitTicks(16);
 			context.takeScreenshot("hub");
 			mouse(context);
 			settingsInput(context);
@@ -1589,6 +1650,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			matrix(context, 2560, 1440, 3);
 			matrix(context, 3440, 1440, 3);
 			matrix(context, 854, 480, 2);
+			spacing(context, sp);
 			size(context, 1920, 1080, 3);
 			longLore(context, sp);
 			signals(context, sp);

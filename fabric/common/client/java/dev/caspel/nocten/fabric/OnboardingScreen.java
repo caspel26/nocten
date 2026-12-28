@@ -2,6 +2,7 @@ package dev.caspel.nocten.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.caspel.nocten.core.Ease;
+import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
@@ -30,8 +31,8 @@ public final class OnboardingScreen extends Canvas {
 	private static final int STEPS = 4;
 	private static final String[] TITLES = {"Choose a layout", "Slots and lore", "Nexus", "Theme, size and motion"};
 	private static final String[] LAYOUTS = {"Compact", "Balanced", "Detailed"};
-	private static final String[] LAYOUT_HELP = {"Hotbar, hearts and lore. No compass.", "Adds the compass and coordinates. The default.",
-		"Adds frames and ping, full lore and a bolder selection."};
+	private static final String[] LAYOUT_HELP = {"Hotbar, hearts and lore, a little closer. No compass or map.", "Adds the compass and the minimap. The default.",
+		"Adds FPS and ping, full lore and a bolder selection."};
 	private static final String[] SIZES = {"Auto", "2×", "3×", "4×"};
 
 	private final Settings orig;
@@ -88,9 +89,12 @@ public final class OnboardingScreen extends Canvas {
 		profiles.replaceAll((id, p) -> {
 			var f = p.features();
 			f = switch (layout) {
-				case 0 -> f.withCompass(false).withPerformance(false).withStrongSelection(false);
-				case 2 -> f.withCompass(true).withPerformance(true).withStrongSelection(true);
-				default -> f.withCompass(true).withPerformance(false).withStrongSelection(false);
+				case 0 -> f.withCompass(false).withPerformance(false).withStrongSelection(false)
+					.withMap(f.map().withShown(false)).withSpacing(HotbarLayout.Spacing.COMPACT);
+				case 2 -> f.withCompass(true).withPerformance(true).withStrongSelection(true)
+					.withMap(f.map().withShown(true)).withSpacing(HotbarLayout.Spacing.DEFAULT);
+				default -> f.withCompass(true).withPerformance(false).withStrongSelection(false)
+					.withMap(f.map().withShown(true)).withSpacing(HotbarLayout.Spacing.DEFAULT);
 			};
 			f = f.withSize(size == 0 ? 0 : size + 1);
 			Settings.Profile q = p.withFeatures(f).withReducedMotion(reduced);
@@ -279,7 +283,7 @@ public final class OnboardingScreen extends Canvas {
 	private String body() {
 		String key = NexusController.keyName(NoctenClient.openNexus);
 		return switch (step) {
-			case 0 -> "How much should the HUD show? The HUD below changes as you choose; everything can change later in Settings.";
+			case 0 -> "How much should the HUD show? The HUD below follows your choice, and Settings can change it later.";
 			case 1 -> "The diamond is your slot. Press " + NexusController.slotKeys() + " or scroll to switch, and its lore rises above it. Try it now.";
 			case 2 -> key + " turns the hotbar into nine commands. Press " + key + " here, pick one with ← → and press Enter. Nothing runs yet.";
 			default -> "Every theme keeps text, selection and danger readable.";

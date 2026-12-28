@@ -33,7 +33,7 @@ public final class PulseScreen extends Canvas {
 		float tw = Ui.text(g, "What's new", left, 43, Ui.H1, Ui.WHITE, Ui.TITLE);
 		float x = left + tw + 10;
 		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.WHITE, Ui.STRONG) + 10;
-		Ui.textRight(g, "From the mod itself, nothing is fetched", right, 45, 1f, Ui.dim(), Ui.STRONG);
+		Ui.textRight(g, "Read from the mod, never online", right, 45, 1f, Ui.dim(), Ui.STRONG);
 
 		// The thread: one peak per release, oldest on the left; the running release is the tall lit one.
 		float base = 123, top = 64;

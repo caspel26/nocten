@@ -54,6 +54,15 @@ final class NoctenHud {
 	/** Vertical shift (GUI units) that keeps bottom-anchored HUD parts on the bottom edge when the size is fixed. */
 	static float bottomShift(GuiGraphicsExtractor g, double u) { return (float) (g.guiHeight() - 360 * u); }
 
+	/** The hotbar layout for this frame: the profile's curve and spacing, narrowed when the screen is too narrow. */
+	static HotbarLayout layout(GuiGraphicsExtractor g, Settings.Profile prof) {
+		return layout(g.guiHeight(), g.guiWidth() / unit(g), prof);
+	}
+
+	static HotbarLayout layout(int guiHeight, double widthGu, Settings.Profile prof) {
+		return HotbarLayout.fitted(guiHeight, prof.curvature(), prof.features().spacing(), widthGu);
+	}
+
 	/** Counts HUD frames (the minimap and waypoints gather and paint once per frame), and the last frame's length. */
 	static long frame;
 	static double frameDt;
@@ -125,7 +134,7 @@ final class NoctenHud {
 	private static void draw(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, ThemeStyle style, Themes.Colors c,
 			float wt, int w, int h, int cx, int sel, long now, boolean combat, SlotSwitchController ctl, double dt) {
 
-		HotbarLayout lay = new HotbarLayout(h, prof.curvature());
+		HotbarLayout lay = layout(g, prof);
 		double u = unit(g);
 		float dy = bottomShift(g, u);
 		sync(mc, p, ctl, sel, now);
@@ -139,9 +148,9 @@ final class NoctenHud {
 		boolean strong = prof.features().strongSelection();
 		// Thread (DESIGN_SPEC): dark under-stroke 3.4 gu, white 1 gu at 62%, experience 2 gu in the structure colour,
 		// and the node: a diamond of half-diagonal 15 gu, deep inside, which the thread itself rises into (the knot).
-		double nodeX = NexusController.open() ? HotbarLayout.slotX(NexusController.cursor() + 1) : ctl.nodeX();
+		double nodeX = NexusController.open() ? lay.slotX(NexusController.cursor() + 1) : lay.fromNominal(ctl.nodeX());
 		boolean redLeft = crit && prof.features().criticalBorders();
-		float xp = p.experienceProgress, xpEnd = -106 + 212 * xp;
+		float xp = p.experienceProgress, xe = (float) lay.xpExtent(), xpEnd = -xe + 2 * xe * xp;
 		boolean square = style.shape().slot() == ThemeStyle.Node.SQUARE;
 		boolean lights = Fx.lights(), travel = Fx.travel() && !prof.reducedMotion();
 		trail.follow(nodeX, travel ? dt * style.motion().scale() : 0);
@@ -151,13 +160,14 @@ final class NoctenHud {
 		float cxg = (float) (cx / u), step = (float) (1 / u);
 		float gap = square ? 0 : (float) Knot.breakDistance(HALF);
 		if (lights) threadLight(g, lay, cxg, c, xp > 0 ? xpEnd : -999, now, travel);
-		for (float gx = -HotbarLayout.THREAD_EXTENT; gx <= HotbarLayout.THREAD_EXTENT; gx += step) {
+		float ext = (float) lay.threadExtent();
+		for (float gx = -ext; gx <= ext; gx += step) {
 			if (gap > 0 && Math.abs(gx + step / 2 - nodeX) < gap) continue; // the knot draws the thread here
 			float y = (float) lay.base(gx);
-			float fade = (float) Math.min(1, (HotbarLayout.THREAD_EXTENT - Math.abs(gx)) / 40);
+			float fade = (float) Math.min(1, (ext - Math.abs(gx)) / 40);
 			Ui.rect(g, cxg + gx, y + 0.5f - 1.7f * wt, step, 3.4f * wt, alpha(Ui.shade(0.42f) * fade, c.shadow()));
 			boolean red = redLeft && gx < -18;
-			if (gx >= -106 && gx <= xpEnd && xp > 0 && !red) Ui.rect(g, cxg + gx, y + 0.5f - wt, step, 2 * wt, alpha(fade, c.structure()));
+			if (gx >= -xe && gx <= xpEnd && xp > 0 && !red) Ui.rect(g, cxg + gx, y + 0.5f - wt, step, 2 * wt, alpha(fade, c.structure()));
 			else Ui.rect(g, cxg + gx, y + 0.5f - 0.5f * wt, step, wt, alpha((red ? 1f : 0.62f) * fade, red ? c.danger() : 0xFFFFFF));
 		}
 		comet(g, lay, cxg, c, nodeX, lights);
@@ -194,16 +204,16 @@ final class NoctenHud {
 		boolean nexus = NexusController.open();
 		for (int s = 1; s <= 9; s++) {
 			ItemStack st = p.getInventory().getItem(s - 1);
-			if (nexus) { NexusController.slotIcon(g, s, cx + HotbarLayout.slotX(s) * u, lay.slotY(s) * u, u, c); continue; }
+			if (nexus) { NexusController.slotIcon(g, s, cx + lay.slotX(s) * u, lay.slotY(s) * u, u, c); continue; }
 			float breathe = (float) Ease.swell(breaths[s - 1].progress(now));
 			if (breathe > 0 && lights) {
 				g.pose().pushMatrix();
 				g.pose().scale((float) u, (float) u);
-				Fx.glow(g, cxg + HotbarLayout.slotX(s), (float) lay.slotY(s), 30, 30, alpha(0.45f * breathe, c.structure()));
+				Fx.glow(g, cxg + (float) lay.slotX(s), (float) lay.slotY(s), 30, 30, alpha(0.45f * breathe, c.structure()));
 				g.pose().popMatrix();
 			}
 			double grow = travel ? 1 + 0.14 * breathe : 1;
-			int ix = cx + (int) Math.round((HotbarLayout.slotX(s) - 8 * grow) * u);
+			int ix = cx + (int) Math.round((lay.slotX(s) - 8 * grow) * u);
 			int iy = (int) Math.round((lay.slotY(s) - 8 * grow) * u);
 			item(g, mc, st, ix, iy, u * grow);
 		}
@@ -243,11 +253,11 @@ final class NoctenHud {
 	 * seconds a slow travelling shimmer (not with Reduced motion).
 	 */
 	private static void threadLight(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, float xpEnd, long now, boolean travel) {
-		float e = HotbarLayout.THREAD_EXTENT, seg = 15;
+		float e = (float) lay.threadExtent(), seg = 15, xe = (float) lay.xpExtent();
 		for (float x = -e + 10; x < e - 10; x += seg) {
 			float x1 = Math.min(x + seg, e - 10), mid = (x + x1) / 2;
 			float fade = (float) Math.min(1, (e - Math.abs(mid)) / 50);
-			boolean lit = mid >= -106 && mid <= xpEnd;
+			boolean lit = mid >= -xe && mid <= xpEnd;
 			Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, lit ? 7 : 6,
 				alpha((lit ? 0.20f : 0.07f) * fade, c.structure()));
 		}
@@ -282,7 +292,7 @@ final class NoctenHud {
 	private static void levelSweep(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, long now, boolean travel) {
 		if (!levelUp.active(now)) return;
 		double p = levelUp.progress(now);
-		float e = HotbarLayout.THREAD_EXTENT;
+		float e = (float) lay.threadExtent();
 		if (!travel) {
 			float a = (float) (1 - p) * 0.35f;
 			for (float x = -e + 10; x < e - 10; x += 20)
@@ -571,7 +581,7 @@ final class NoctenHud {
 			// while the lines are still on their way (the 110 ms dwell) the count waits with them
 			lHidden = rows.isEmpty() && !ctl.nameOnly() ? 0 : v.hiddenLines() + (lExpanded ? 0 : Math.max(0, rows.size() - 1));
 			lOriginal = v.originalFont();
-			lSlotCx = (float) (cx / u + HotbarLayout.slotX(slot));
+			lSlotCx = (float) (cx / u + lay.slotX(slot));
 			lBottom = (float) (base - 5);
 			pennantShown = (float) Math.min(1, pennantShown + dt * 1000 / (travel ? 180 : 120));
 			if (fresh) pennantW = -1;

@@ -71,4 +71,24 @@ class SettingsTest {
 		org.junit.jupiter.api.Assertions.assertFalse(back.active().features().compass());
 		org.junit.jupiter.api.Assertions.assertTrue(back.active().features().effects());
 	}
+
+	@org.junit.jupiter.api.Test
+	void hotbarSpacingIsPerProfileAndPersisted(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		Settings d = Settings.defaults();
+		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.COMFORTABLE, d.active().features().spacing());
+		java.util.Map<String, Settings.Profile> m = new java.util.HashMap<>(d.profiles());
+		m.put(Settings.EXPLORATION, d.profiles().get(Settings.EXPLORATION).withFeatures(Settings.Features.DEFAULT.withSpacing(HotbarLayout.Spacing.AIRY).withCompass(false)));
+		m.put(Settings.COMBAT, d.profiles().get(Settings.COMBAT).withFeatures(Settings.Features.DEFAULT.withSpacing(HotbarLayout.Spacing.COMPACT)));
+		java.nio.file.Path f = dir.resolve("s.properties");
+		new Settings(Settings.EXPLORATION, m).save(f);
+		Settings back = Settings.load(f);
+		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.AIRY, back.profiles().get(Settings.EXPLORATION).features().spacing());
+		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.COMPACT, back.profiles().get(Settings.COMBAT).features().spacing());
+		// other withers keep the spacing
+		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.AIRY, back.active().features().withCompass(true).withMap(MapOptions.DEFAULT).spacing());
+		// an unknown or missing value falls back to the default
+		String text = java.nio.file.Files.readString(f).replace("hotbarSpacing=AIRY", "hotbarSpacing=HUGE");
+		java.nio.file.Files.writeString(f, text);
+		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.COMFORTABLE, Settings.load(f).profiles().get(Settings.EXPLORATION).features().spacing());
+	}
 }

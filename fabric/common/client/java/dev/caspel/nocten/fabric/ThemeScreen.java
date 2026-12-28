@@ -42,7 +42,7 @@ public final class ThemeScreen extends Canvas {
 	private static final String[] SCENES = {"Day", "Snow", "Night", "Combat"};
 	/** Average colour of each scene thumbnail (printed by tools/gen_sprites.py); used until the scene is sampled. */
 	private static final int[] SCENE_AVG = {0x7B9A7F, 0xBBC3CD, 0x423C27, 0x71605E};
-	private static final String[] CHANNELS = {"Hue", "Color", "Light"};
+	private static final String[] CHANNELS = {"Hue", "Colour", "Light"};
 	private static final int TABZ = 0, PANEL = 1, ROLES = 2, INSPECTOR = 3, BUTTONS = 4, SCENEZ = 5, ZONES = 6;
 
 	/** A row of the panel: a slider (value 0..1 with a label) or a choice that cycles; reset gives its default back. */
@@ -575,8 +575,10 @@ public final class ThemeScreen extends Canvas {
 				x + 5, ny + 13.4f, Ui.SMALL, w - 10, 8, Ui.dim(), Ui.STRONG);
 			ny += 33;
 		}
+		// the caption never runs past the thumbnails' column (it used to be clipped by the screen edge)
+		String note = "≈ contrast behind the pennant";
 		Ui.protect(g, x, ny + 1, w, 7);
-		Ui.text(g, "≈ estimate behind the pennant text", x + 1, ny + 1.5f, Ui.SMALL * 0.9f, Ui.dim(), Ui.STRONG);
+		Ui.text(g, note, x + w - Ui.width(note, Ui.STRONG, Ui.SMALL * 0.9f), ny + 1.5f, Ui.SMALL * 0.9f, Ui.dim(), Ui.STRONG);
 	}
 
 	/**
@@ -603,10 +605,10 @@ public final class ThemeScreen extends Canvas {
 			if (m != null) {
 				LoreModel.View v = m.view(sel + 1, LoreModel.Mode.COMPACT, false, false, false, 0);
 				if (v.visible()) {
-					HotbarLayout lay = new HotbarLayout(360, NoctenState.settings().active().curvature());
+					HotbarLayout lay = NoctenHud.layout(360, W, NoctenState.settings().active());
 					double base = lay.pennantBase(sel + 1, p.getAbsorptionAmount() > 0, false, false);
 					int hidden = v.hiddenLines() + Math.max(0, v.rows().size() - 1);
-					NoctenHud.drawPennant(g, v.name(), v.rows(), false, hidden, v.originalFont(), (float) (W / 2 + HotbarLayout.slotX(sel + 1)), (float) (base - 5), W, NoctenState.colors());
+					NoctenHud.drawPennant(g, v.name(), v.rows(), false, hidden, v.originalFont(), (float) (W / 2 + lay.slotX(sel + 1)), (float) (base - 5), W, NoctenState.colors());
 				}
 			}
 		}

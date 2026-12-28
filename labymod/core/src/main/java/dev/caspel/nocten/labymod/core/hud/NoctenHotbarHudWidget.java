@@ -169,7 +169,7 @@ public final class NoctenHotbarHudWidget extends SimpleHudWidget<HudWidgetConfig
       Themes.Colors colors
   ) {
     for (int slot = 1; slot <= HotbarLayout.SLOT_COUNT; slot++) {
-      float sx = (float) (HotbarLayout.slotX(slot) * GU_TO_PX);
+      float sx = (float) (HotbarLayout.nominalX(slot) * GU_TO_PX);
       float cx = CENTER_X + sx;
       float cy = this.slotCenterY(layout, baselineY, sx);
       boolean selected = slot == selectedSlot;
