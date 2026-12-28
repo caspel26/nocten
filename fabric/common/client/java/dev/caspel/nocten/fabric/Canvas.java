@@ -177,12 +177,17 @@ abstract class Canvas extends NoctenScreen {
 		var c = Ui.colors();
 		double t = Fx.travel() ? Fx.millis() / 1000.0 : 0;
 		float a = 0.16f * strength;
+		// Follow the world: the aurora leans with the HUD accent (the tint is off in the Theme editor and with High contrast)
+		boolean world = !(this instanceof ThemeScreen);
+		int sec = world ? HudSignals.accent(c.secondary(), c.background()) : c.secondary();
+		int str = world ? HudSignals.accent(c.structure(), c.background()) : c.structure();
+		int hil = world ? HudSignals.accent(c.highlight(), c.background()) : c.highlight();
 		Fx.glow(g, x + w * (0.25f + 0.10f * (float) Math.sin(t * 0.21)), y + h * (0.30f + 0.08f * (float) Math.sin(t * 0.17 + 1)),
-			w * 0.9f, h * 0.75f, Ui.alpha(a, c.secondary()));
+			w * 0.9f, h * 0.75f, Ui.alpha(a, sec));
 		Fx.glow(g, x + w * (0.65f + 0.12f * (float) Math.sin(t * 0.13 + 2)), y + h * (0.62f + 0.10f * (float) Math.cos(t * 0.19)),
-			w * 0.8f, h * 0.7f, Ui.alpha(a * 0.8f, c.structure()));
+			w * 0.8f, h * 0.7f, Ui.alpha(a * 0.8f, str));
 		Fx.glow(g, x + w * (0.45f + 0.15f * (float) Math.cos(t * 0.11 + 4)), y + h * (0.85f + 0.05f * (float) Math.sin(t * 0.23)),
-			w * 0.7f, h * 0.45f, Ui.alpha(a * 0.6f, c.highlight()));
+			w * 0.7f, h * 0.45f, Ui.alpha(a * 0.6f, hil));
 	}
 
 	/** Remembers this screen for the exit when it is replaced; the HUD then plays {@link #paintExit} if the game shows. */

@@ -65,7 +65,7 @@ Fabric-only pieces are replaced by LabyMod code in `labymod/game-runner/src/v26_
 
 | Fabric | LabyMod 26.3 |
 | --- | --- |
-| `NoctenClient` (entry point, Fabric API events, key mappings) | `client/NoctenLaby` (tick, join/leave, Echo, Shift, onboarding), `client/NoctenClient` (the same four `KeyMapping`s), `mixins/MixinOptions` (adds them to `Options.keyMappings`, like Fabric API's `KeyMappingHelper`), core listeners (`GameTickEvent`, `ShutdownEvent`) |
+| `NoctenClient` (entry point, Fabric API events, key mappings) | `client/NoctenLaby` (tick, join/leave, Echo, Shift, onboarding), `client/NoctenClient` (the same five `KeyMapping`s), `mixins/MixinOptions` (adds them to `Options.keyMappings`, like Fabric API's `KeyMappingHelper`), core listeners (`GameTickEvent`, `ShutdownEvent`) |
 | `v26_3/HudBridge` (Fabric `HudElementRegistry`) | `client/HudBridge` (same plain-Minecraft helpers) + `mixins/MixinHud` |
 | `mixin/GuiMixin` (pause menu becomes the Nocten rail) | `mixins/MixinGui` (same, but only while Nocten is enabled) |
 | `FabricLoader` (config dir, mod list, version) | `client/LabyLoader` (`labymod-neo/configs/nocten`, LabyMod add-ons, add-on version) |
@@ -130,8 +130,9 @@ LabyMod's add-on settings (`NoctenConfiguration`): **Enabled**, **Nocten menu** 
 **LabyMod widgets Nocten replaces** (button), and a *HUD widgets (other Minecraft versions)* section (curvature,
 lore mode, lore duration, reduced motion) used only by the fallback widgets. On 26.3 every Nocten option is in
 Nocten's own Settings / Theme / Studio screens and stored in `labymod-neo/configs/nocten/` (`nocten.properties`,
-`nocten-layout.properties`, `nocten-echo.properties`, `nocten-client.properties`, `nocten-onboarded`). The four
-keys (`key.nocten.settings` N, `key.nocten.nexus` V, `key.nocten.expand` Left Alt, `key.nocten.shift` unbound)
+`nocten-layout.properties`, `nocten-echo.properties`, `nocten-client.properties`, `nocten-onboarded`). The five
+keys (`key.nocten.settings` N, `key.nocten.nexus` V, `key.nocten.expand` Left Alt, `key.nocten.shift` unbound,
+`key.nocten.record` unbound)
 are vanilla key mappings: Controls and Nocten's Settings > Keys, saved in `options.txt`.
 
 ## Fallback HUD widgets (versions other than 26.3)

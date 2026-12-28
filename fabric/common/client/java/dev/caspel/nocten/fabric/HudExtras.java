@@ -1,8 +1,12 @@
 package dev.caspel.nocten.fabric;
 
+import dev.caspel.nocten.core.Durability;
+import dev.caspel.nocten.core.EffectPills;
+import dev.caspel.nocten.core.HitFeedback;
 import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
+import dev.caspel.nocten.core.WorldMarker;
 import java.util.Collection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -13,7 +17,10 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
-/** Side modules of the HUD: offhand, equipment, effects, compass, biome title, critical health. */
+/**
+ * Side modules of the HUD: offhand, equipment, effect pills, compass (with the death marker), biome title, the
+ * low-health vignette, the damage direction arc and the death marker in the world.
+ */
 final class HudExtras {
 	private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 	private static final int[] armorHash = new int[4];
@@ -51,7 +58,9 @@ final class HudExtras {
 		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
 		if (f.biomeTitle()) at(g, "biome", u, () -> biome(g, mc, p, c, cx, u, now));
 		if (f.performance() && chrome) performance(g, mc, p, u);
-		if (critical(p)) criticalBorders(g, f, prof, c, now);
+		if (chrome) deathMarker(g, mc, p, prof, c, u, now);
+		if (critical(p)) criticalBorders(g, f, prof, c, u, now);
+		if (f.damageDirection()) damageArc(g, p, prof, c, u, now);
 	}
 
 	/** FPS and ping, top left, off by default (DESIGN_SPEC "Laterali"). Ping only on a server. */
@@ -87,8 +96,10 @@ final class HudExtras {
 		for (int i = 0; i < 4; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
 			if (st.isEmpty()) continue;
-			double left = st.getMaxDamage() > 0 ? 1 - st.getDamageValue() / (double) st.getMaxDamage() : 1;
-			boolean crit = left <= 0.2;
+			// the same thresholds as the selected slot's durability ring (core Durability)
+			double left = Durability.left(st.getDamageValue(), st.getMaxDamage());
+			int level = st.isDamageableItem() ? Durability.level(left) : Durability.OK;
+			boolean crit = level != Durability.OK;
 			if (!(crit || timed || f.fullEquipmentSet())) continue;
 			double gx = (f.fullEquipmentSet() ? -252 : -214) - slot * 34;
 			slot++;
@@ -96,41 +107,123 @@ final class HudExtras {
 			item(g, mc, st, x, y, u);
 			if (crit || f.fullEquipmentSet()) {
 				String t = Math.round(left * 100) + "%";
-				NoctenHud.text(g, t, x / u + 18, y / u + 4.4, 0.95f, 0xFF000000 | (crit ? c.dangerText() : c.structure()), u);
+				int rgb = level == Durability.CRIT ? c.dangerText() : crit ? c.durabilityLow() : c.structure();
+				float a = crit ? (float) (0.72 + 0.28 * Durability.pulse(level, now / 1000.0, NoctenState.settings().active().reducedMotion())) : 1f;
+				NoctenHud.text(g, t, x / u + 18, y / u + 4.4, 0.95f, Ui.alpha(a, rgb), u);
 			}
 		}
 	}
 
+	/** The longest duration seen for each active effect, so a pill's ring can show how much is left. */
+	private static final java.util.Map<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, Integer> longest = new java.util.HashMap<>();
+	private static final String[] TIMES = new String[3600], SECONDS = new String[11];
+
+	/**
+	 * Status effects as glass pills (icon, time, the level as a small numeral, a thin ring around the icon that
+	 * empties): a tidy stack in the top right, 4 gu apart. Under 10 s a pill moves beside the food row and breathes.
+	 * {@code bottom} picks which of the two groups this call draws (they sit in different anchors).
+	 */
 	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, boolean bottom) {
 		Collection<MobEffectInstance> list = p.getActiveEffects();
-		int w = g.guiWidth(), longRow = 0, shortRow = 0;
+		if (bottom) trackLongest(list);
+		double W = g.guiWidth() / u, row = 0, gx = 104;
+		long now = Fx.millis();
+		boolean reduced = NoctenState.settings().active().reducedMotion();
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
 		for (MobEffectInstance e : list) {
 			if (!e.isVisible()) continue;
-			String path = e.getEffect().getRegisteredName();
-			Identifier id = Identifier.parse(path);
-			Identifier sprite = Identifier.fromNamespaceAndPath(id.getNamespace(), "mob_effect/" + id.getPath());
-			boolean shortLeft = !e.isInfiniteDuration() && e.getDuration() <= 200;
-			String t = e.isInfiniteDuration() ? "∞" : time(e.getDuration());
-			int size = (int) Math.round(11 * u);
+			boolean inf = e.isInfiniteDuration(), shortLeft = EffectPills.runningOut(e.getDuration(), inf);
 			if (shortLeft != bottom) continue;
-			if (shortLeft) {
-				double gx = 112 + shortRow * 30;
-				int x = cx + (int) Math.round(gx * u), y = (int) Math.round((lay.rowY(gx) - 5.5) * u);
-				HudBridge.blit(g, sprite, x, y, size, size);
-				NoctenHud.text(g, (e.getDuration() / 20) + "s", x / u + 12.5, y / u + 1.6, 0.95f, 0xFF000000 | c.dangerText(), u);
-				shortRow++;
-			} else {
-				int y = (int) Math.round((8 + longRow * 13) * u), x = w - (int) Math.round(9 * u) - size;
-				HudBridge.blit(g, sprite, x, y, size, size);
-				NoctenHud.text(g, t, x / u - 3 - Ui.width(t, Ui.STRONG, 0.95f), y / u + 1.6, 0.95f, 0xFFFFFFFF, u);
-				longRow++;
-			}
+			String t = inf ? "\u221E" : shortLeft ? seconds(e.getDuration()) : time(e.getDuration());
+			String num = EffectPills.roman(e.getAmplifier());
+			float tw = Ui.width(t, Ui.STRONG, 0.86f), nw = num.isEmpty() ? 0 : Ui.width(num, Ui.STRONG, 0.62f);
+			float pw = (float) EffectPills.width(tw, nw), ph = (float) EffectPills.HEIGHT;
+			Integer max = longest.get(e.getEffect());
+			double ring = EffectPills.ring(e.getDuration(), max == null ? 0 : max, inf);
+			float x, y;
+			// level with the end of the food row, continuing it to the right
+			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(HotbarLayout.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
+			else { x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8); }
+			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, c, EffectPills.breath(now / 1000.0, reduced));
 		}
+		g.pose().popMatrix();
+	}
+
+	private static void trackLongest(Collection<MobEffectInstance> list) {
+		int seen = 0;
+		for (MobEffectInstance e : list) {
+			seen++;
+			Integer was = longest.get(e.getEffect());
+			if (was == null || e.getDuration() > was) longest.put(e.getEffect(), e.getDuration());
+		}
+		if (longest.size() > seen) longest.keySet().removeIf(k -> list.stream().noneMatch(e -> e.getEffect().equals(k)));
+	}
+
+	private static final java.util.Map<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, Identifier> sprites = new java.util.HashMap<>();
+
+	private static Identifier sprite(MobEffectInstance e) {
+		Identifier s = sprites.get(e.getEffect());
+		if (s == null) {
+			Identifier id = Identifier.parse(e.getEffect().getRegisteredName());
+			sprites.put(e.getEffect(), s = Identifier.fromNamespaceAndPath(id.getNamespace(), "mob_effect/" + id.getPath()));
+		}
+		return s;
+	}
+
+	/** One pill in gu: glass body, icon with its ring on the left cap, time, numeral. */
+	private static void pill(GuiGraphicsExtractor g, MobEffectInstance e, float x, float y, float w, float h, String t, float tw, String num,
+			double ring, boolean shortLeft, Themes.Colors c, double breath) {
+		boolean hc = Ui.highContrast();
+		int fill = Ui.alpha(hc ? 0xF0 : Ui.tinted(0xC4), Ui.mix(c.background(), c.deep(), 0.4f));
+		int edge = Ui.alpha(hc ? 0x90 : Ui.edge(0x1C), 0xFFFFFF);
+		if (shortLeft && Fx.lights() && breath > 0) Fx.glow(g, x + w / 2, y + h / 2, w + 18, h + 14, Ui.alpha((float) (0.28 * breath), c.danger()));
+		Ui.spriteN(g, "pill", x, y, w, h, fill);
+		Ui.spriteN(g, "pill_ring", x, y, w, h, shortLeft ? Ui.alpha(0.35f + 0.35f * (float) breath, c.dangerText()) : edge);
+		float icx = x + 4 + 6.5f, icy = y + h / 2;
+		g.pose().pushMatrix();
+		g.pose().translate(icx - 4.5f, icy - 4.5f);
+		g.pose().scale(9 / 18f, 9 / 18f);
+		int tint = Fx.apply(0xFFFFFFFF); // fades with the HUD (recording mode)
+		if ((tint >>> 24) != 0) HudBridge.blit(g, sprite(e), 0, 0, 18, 18, tint);
+		g.pose().popMatrix();
+		int ringRgb = shortLeft ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.5f);
+		circle(g, icx, icy, 6.2f, 1, 0.9f, Ui.alpha(hc ? 0.45f : 0.18f, 0xFFFFFF));
+		circle(g, icx, icy, 6.2f, ring, 1.1f, Ui.alpha(0.95f, ringRgb));
+		float tx = x + 4 + 13 + 3;
+		Ui.text(g, t, tx, y + 4.1f, 0.86f, Ui.solid(shortLeft ? c.dangerText() : 0xFFFFFF), Ui.STRONG, true);
+		if (!num.isEmpty()) Ui.text(g, num, tx + tw + 3, y + 5.4f, 0.62f, hc ? Ui.WHITE : Ui.alpha(0xD0, Ui.mix(c.structure(), 0xFFFFFF, 0.5f)), Ui.STRONG, true);
+	}
+
+	private static final int CIRCLE = 20;
+	private static final float[] CX = new float[CIRCLE + 1], CY = new float[CIRCLE + 1];
+	static {
+		for (int i = 0; i <= CIRCLE; i++) { double a = 2 * Math.PI * i / CIRCLE; CX[i] = (float) Math.sin(a); CY[i] = (float) -Math.cos(a); }
+	}
+
+	/** A ring from the top, clockwise, for {@code share} of the way round. */
+	private static void circle(GuiGraphicsExtractor g, float cx, float cy, float r, double share, float th, int argb) {
+		double end = Math.clamp(share, 0, 1) * CIRCLE;
+		int whole = (int) end;
+		for (int i = 0; i < whole; i++) Ui.line(g, cx + CX[i] * r, cy + CY[i] * r, cx + CX[i + 1] * r, cy + CY[i + 1] * r, th, argb);
+		double rest = end - whole;
+		if (rest > 0.02 && whole < CIRCLE) {
+			double a = 2 * Math.PI * end / CIRCLE;
+			Ui.line(g, cx + CX[whole] * r, cy + CY[whole] * r, cx + (float) Math.sin(a) * r, cy - (float) Math.cos(a) * r, th, argb);
+		}
+	}
+
+	private static String seconds(int ticks) {
+		int s = Math.clamp((ticks + 19) / 20, 0, 10);
+		String v = SECONDS[s];
+		return v != null ? v : (SECONDS[s] = s + "s");
 	}
 
 	private static String time(int ticks) {
 		int s = ticks / 20;
-		return s >= 3600 ? (s / 3600) + "h" : (s / 60) + ":" + String.format("%02d", s % 60);
+		if (s >= 3600) return (s / 3600) + "h";
+		String v = TIMES[s];
+		return v != null ? v : (TIMES[s] = (s / 60) + ":" + String.format("%02d", s % 60));
 	}
 
 	private static final String[] DIR = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
@@ -139,11 +232,13 @@ final class HudExtras {
 	private static void compass(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, int cx, double u) {
 		double yaw = ((p.getYRot() % 360) + 540) % 360; // 0 = north (-Z), clockwise
 		double cxg = cx / u, span = 62, px = 1.35;
+		double mark = compassMarkerX(mc, p, cxg, yaw, span, px);
 		for (int a = 0; a < 360; a += 15) {
 			double d = ((a - yaw + 540) % 360) - 180;
 			if (Math.abs(d) > span) continue;
 			double x = cxg + d * px;
 			float fade = (float) Math.min(1, (1 - Math.abs(d) / span) * 1.8);
+			if (!Double.isNaN(mark)) fade *= (float) Math.clamp((Math.abs(x - mark) - 3.5) / 4, 0, 1); // make room for the marker
 			if (a % 45 == 0) {
 				String t = DIR[a / 45];
 				float k = t.length() > 1 ? 0.78f : 0.98f;
@@ -162,6 +257,7 @@ final class HudExtras {
 		Ui.spriteF(g, "caret", (float) cxg - 3.6f, 2.2f, 7.2f, 7.2f, Ui.alpha(0x99, c.shadow()));
 		Ui.spriteF(g, "caret", (float) cxg - 2.8f, 2.8f, 5.6f, 5.6f, Ui.solid(c.highlight()));
 		g.pose().popMatrix();
+		if (!Double.isNaN(mark)) compassMarker(g, p, c, mark, u);
 		String xyz = p.blockPosition().getX() + "   " + p.blockPosition().getY() + "   " + p.blockPosition().getZ();
 		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
 	}
@@ -189,15 +285,156 @@ final class HudExtras {
 		NoctenHud.text(g, hpText, cx / u - 101 - Ui.width(hpText, Ui.NAMES, 1.7f), lay.rowY(-96) - 7, 1.7f, 0xFF000000 | c.dangerText(), u, Ui.NAMES);
 	}
 
-	private static void criticalBorders(GuiGraphicsExtractor g, Settings.Features f, Settings.Profile prof, Themes.Colors c, long now) {
+	/**
+	 * Low health ("Red edges at low health"): a soft red vignette reaching 28 gu in from every edge, 12..18% at the
+	 * middle of the edges and up to 32% in the corners, breathing slowly (steady with Reduced motion). High contrast
+	 * draws no soft light: thin crisp borders instead, as before.
+	 */
+	private static void criticalBorders(GuiGraphicsExtractor g, Settings.Features f, Settings.Profile prof, Themes.Colors c, double u, long now) {
 		if (!f.criticalBorders()) return;
-		double pulse = prof.reducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(now / 1000.0 * Math.PI * 2);
-		int a = (int) (60 + 70 * pulse);
-		int col = (a << 24) | c.danger();
-		int w = g.guiWidth(), h = g.guiHeight(), t = Math.max(2, (int) Math.round(3 * h / 360.0));
-		g.fill(0, 0, w, t, col);
-		g.fill(0, h - t, w, h, col);
-		g.fill(0, t, t, h - t, col);
-		g.fill(w - t, t, w, h - t, col);
+		int w = g.guiWidth(), h = g.guiHeight();
+		if (!Fx.lights()) {
+			double pulse = prof.reducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(now / 1000.0 * Math.PI * 2);
+			int col = Ui.alpha((int) (60 + 70 * pulse), c.danger()), t = Math.max(2, (int) Math.round(3 * h / 360.0));
+			g.fill(0, 0, w, t, col);
+			g.fill(0, h - t, w, h, col);
+			g.fill(0, t, t, h - t, col);
+			g.fill(w - t, t, w, h - t, col);
+			return;
+		}
+		double s = now / 1000.0;
+		float edge = (float) HitFeedback.vignetteEdge(s, prof.reducedMotion());
+		float corner = (float) HitFeedback.cornerExtra(edge, HitFeedback.vignetteCorner(s, prof.reducedMotion()));
+		// the glow_line profile has faded to about 5% at 0.62 of its half width: the band is wide enough to reach depth d
+		float d = (float) (HitFeedback.VIGNETTE_DEPTH * u), band = 3.2f * d;
+		int col = Ui.alpha(edge, c.danger());
+		Fx.glowLine(g, 0, 0, w, 0, band, col);
+		Fx.glowLine(g, 0, h, w, h, band, col);
+		Fx.glowLine(g, 0, 0, 0, h, band, col);
+		Fx.glowLine(g, w, 0, w, h, band, col);
+		if (corner > 0) {
+			int cc = Ui.alpha(corner, c.danger());
+			float k = 3.2f * d;
+			Fx.glow(g, 0, 0, k, k, cc);
+			Fx.glow(g, w, 0, k, k, cc);
+			Fx.glow(g, 0, h, k, k, cc);
+			Fx.glow(g, w, h, k, k, cc);
+		}
+	}
+
+	// ---- damage direction ----
+	private static final double[] AP = new double[2], AQ = new double[2];
+
+	/**
+	 * A short thin arc on the screen edge toward the last thing that hurt the player, fading over 250 ms. It follows the
+	 * view while it fades (turning toward the attacker moves it to the top). Reduced motion: a brief soft tint on that
+	 * side of the screen instead. High contrast: the crisp arc without its glow.
+	 */
+	private static void damageArc(GuiGraphicsExtractor g, Player p, Settings.Profile prof, Themes.Colors c, double u, long now) {
+		if (!HudSignals.hasSource() || !HudSignals.hit.active(now)) return;
+		double ms = HudSignals.hit.progress(now) * HitFeedback.ARC_MS;
+		float a = (float) HitFeedback.arcAlpha(ms);
+		if (a <= 0.01f) return;
+		double ang = HitFeedback.relativeAngle(HudSignals.sourceX() - p.getX(), HudSignals.sourceZ() - p.getZ(), p.getYRot());
+		float W = (float) (g.guiWidth() / u), H = (float) (g.guiHeight() / u), mx = W / 2, my = H / 2;
+		int rgb = Ui.mix(c.danger(), 0xFFFFFF, 0.2f);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		if (prof.reducedMotion()) {
+			// the side it came from, softly tinted: top for ahead, bottom (above the hotbar) for behind
+			float k = (float) (0.22 * (1 - ms / HitFeedback.ARC_MS));
+			double abs = Math.abs(ang);
+			if (abs <= 45) Fx.glowLine(g, 0, 0, W, 0, 70, Ui.alpha(k, c.danger()));
+			else if (abs >= 135) Fx.glowLine(g, 0, H, W, H, 70, Ui.alpha(k, c.danger()));
+			else if (ang > 0) Fx.glowLine(g, W, 0, W, H, 70, Ui.alpha(k, c.danger()));
+			else Fx.glowLine(g, 0, 0, 0, H, 70, Ui.alpha(k, c.danger()));
+			g.pose().popMatrix();
+			return;
+		}
+		double rx = mx - 26, top = my - 26, bottom = Math.min(my - 26, 92);
+		int n = 8;
+		double span = 13;
+		for (int i = 0; i < n; i++) {
+			HitFeedback.arcPoint(ang - span + 2 * span * i / n, rx, top, bottom, AP);
+			HitFeedback.arcPoint(ang - span + 2 * span * (i + 1) / n, rx, top, bottom, AQ);
+			float win = (float) Math.sin(Math.PI * (i + 0.5) / n);
+			float x0 = mx + (float) AP[0], y0 = my + (float) AP[1], x1 = mx + (float) AQ[0], y1 = my + (float) AQ[1];
+			if (Fx.lights()) Fx.glowLine(g, x0, y0, x1, y1, 10, Ui.alpha(0.45f * a * win, c.danger()));
+			Ui.line(g, x0, y0, x1, y1, 1.6f + 0.8f * win, Ui.alpha(a * (0.35f + 0.65f * win), rgb));
+		}
+		g.pose().popMatrix();
+	}
+
+	// ---- death marker ----
+	private static final double[] MP = new double[3];
+	private static int lastMetres = -1;
+	private static String metres = "";
+
+	private static String metres(double d) {
+		int m = (int) Math.round(d);
+		if (m != lastMetres) { lastMetres = m; metres = m + " m"; }
+		return metres;
+	}
+
+	/**
+	 * After a respawn, where the player died: a faint diamond floating over the spot (clamped to the screen edges,
+	 * above the hotbar, when it is off screen or behind), with the distance under it. It fades out within 6 blocks.
+	 */
+	private static void deathMarker(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, Themes.Colors c, double u, long now) {
+		WorldMarker m = HudSignals.death;
+		if (mc.level == null || !m.active(p.getX(), p.getY(), p.getZ(), HudSignals.dimension(mc.level), now)) return;
+		double dist = m.distance(p.getX(), p.getY(), p.getZ());
+		float fade = (float) WorldMarker.fade(dist);
+		if (fade <= 0.01f) return;
+		var cam = mc.gameRenderer.mainCamera();
+		var at = cam.position();
+		float fov = cam.getFov();
+		if (!(fov > 1)) fov = mc.options.fov().get();
+		double bob = Fx.travel() ? 0.12 * Math.sin(now / 1000.0 * 1.6) : 0;
+		float W = (float) (g.guiWidth() / u), H = (float) (g.guiHeight() / u);
+		WorldMarker.project(m.x() - at.x, m.y() + 1.3 + bob - at.y, m.z() - at.z, cam.yRot(), cam.xRot(), fov, W, H, 18, 44, 112, MP);
+		boolean onScreen = MP[2] > 0;
+		float x = (float) MP[0], y = (float) MP[1], a = fade * (onScreen ? 0.85f : 0.7f);
+		int rgb = Ui.mix(c.dangerText(), 0xFFFFFF, 0.35f);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		float size = onScreen ? 12 : 9;
+		if (Fx.lights()) Fx.glowDiamond(g, x, y, size * 2.6f, Ui.alpha(0.30f * a, c.danger()));
+		Ui.diamond(g, x, y, size + 2.4f, Ui.alpha(Ui.shade(0.55f) * a, c.shadow()));
+		Ui.diamondRing(g, x, y, size, Ui.alpha(a, rgb));
+		Ui.diamond(g, x, y, size * 0.36f, Ui.alpha(a, rgb));
+		String t = metres(dist);
+		float tw = Ui.width(t, Ui.STRONG, 0.78f);
+		float tx = Math.clamp(x - tw / 2, 4, W - 4 - tw);
+		Ui.text(g, t, tx, y + size / 2 + 3.5f, 0.78f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG, true);
+		g.pose().popMatrix();
+	}
+
+	/** Where the death marker sits on the compass strip, in gu (held at the edge when outside it), or NaN for none. */
+	private static double compassMarkerX(Minecraft mc, Player p, double cxg, double yaw, double span, double px) {
+		WorldMarker m = HudSignals.death;
+		if (mc.level == null || !m.active(p.getX(), p.getY(), p.getZ(), HudSignals.dimension(mc.level), Fx.millis())) return Double.NaN;
+		if (WorldMarker.fade(m.distance(p.getX(), p.getY(), p.getZ())) <= 0.01) return Double.NaN;
+		double d = HitFeedback.wrap(WorldMarker.compassBearing(m.x() - p.getX(), m.z() - p.getZ()) - yaw);
+		return cxg + Math.clamp(d, -(span - 4), span - 4) * px;
+	}
+
+	/** The death marker on the compass strip: a small diamond, with the distance under the coordinates when in view. */
+	private static void compassMarker(GuiGraphicsExtractor g, Player p, Themes.Colors c, double x, double u) {
+		WorldMarker m = HudSignals.death;
+		double dist = m.distance(p.getX(), p.getY(), p.getZ());
+		double cxg = g.guiWidth() / u / 2;
+		boolean inside = Math.abs(x - cxg) < (62 - 4) * 1.35 - 0.01;
+		float a = (float) WorldMarker.fade(dist) * (inside ? 1f : 0.6f);
+		int rgb = Ui.mix(c.dangerText(), 0xFFFFFF, 0.35f);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		Ui.diamond(g, (float) x, 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
+		Ui.diamond(g, (float) x, 13.5f, 6.2f, Ui.alpha(a, rgb));
+		g.pose().popMatrix();
+		if (inside) {
+			String t = metres(dist);
+			NoctenHud.text(g, t, x - Ui.width(t, Ui.STRONG, 0.74f) / 2, 32.2, 0.74f, Ui.alpha(0.9f * a, rgb), u);
+		}
 	}
 }

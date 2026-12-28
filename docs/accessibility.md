@@ -71,7 +71,7 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
 - The palette was **not changed**: the colour values are part of the approved design (DESIGN_SPEC, ui/09) and the Theme
   editor owns them. The Theme editor's scene thumbnails now measure the weakest text role against 12 colours sampled
   from the scene right behind the pennant text and label the figure as an estimate (`≈`).
-- Settings > Accessibility offers Reduced motion, the low-health red edges and High contrast; the critical-health number
+- Settings > Accessibility offers Reduced motion, the low-health red edges (a soft vignette; static with Reduced motion, crisp borders with High contrast) and High contrast; the critical-health number
   is always shown. Keyboard: every Nocten menu can be used without a mouse (Tab between areas, arrows inside, Enter or
   Space to act, Esc to go back), with a 1-gu focus outline 2 gu outside the focused control; Minecraft's narrator reads
   the focused control when it is on.

@@ -11,14 +11,15 @@ import net.minecraft.world.entity.player.Player;
 /**
  * Hearts, absorption and food drawn by Nocten (DESIGN_SPEC "Vita, livello, fame", prototype hud.js): 9x9 sprites from
  * the approved prototype on the row 35.5 gu above the thread, hearts from x = -92 and food from x = 20 with a step of 8,
- * a 1 gu dark drop shadow, lost hearts held white for 350 ms then drained at 22 HP/s, absorption one row (8 gu) higher,
+ * a 1 gu dark drop shadow, lost hearts held solid white for 140 ms then drained as a translucent ghost over 380 ms
+ * (audit #16/#17, core HitFeedback), absorption one row (8 gu) higher,
  * more than 20 HP compacted to ten hearts with "hp / max" on the left, and a shake at 4 HP or less. Poison, wither and
  * frost swap or tint the heart sprite; the Hunger effect uses the pale food sprite. The armour points row is not drawn:
  * the prototype shows armour only as the critical piece on the left (HudExtras), see docs/status.md.
  */
 final class StatusRows {
-	private static float ghost = -1, lastHp = -1, shownHp = -1;
-	private static long holdUntil, lastNanos, healAt = Long.MIN_VALUE / 2;
+	private static float ghost = -1, ghostFrom, lastHp = -1, shownHp = -1;
+	private static long hitAt = Long.MIN_VALUE / 2, lastNanos, healAt = Long.MIN_VALUE / 2;
 	private static float healFrom, healTo;
 
 	private StatusRows() {}
@@ -28,13 +29,14 @@ final class StatusRows {
 		long nanos = Fx.nanos();
 		double dt = lastNanos == 0 ? 0 : Math.min(0.1, (nanos - lastNanos) / 1e9);
 		lastNanos = nanos;
-		// Damage: the lost part stays white for 350 ms, then drains at 22 HP/s (MOTION.md).
+		// Damage: the lost part stays solid white for 140 ms, then drains as a translucent ghost over 380 ms.
 		if (lastHp < 0 || ghost < 0) ghost = hp;
-		if (hp < lastHp) { ghost = Math.max(ghost, lastHp); holdUntil = now + 350; }
+		if (hp < lastHp) { ghostFrom = Math.max(ghost, lastHp); hitAt = now; }
 		if (lastHp >= 0 && hp > lastHp + 0.01f) { healFrom = lastHp; healTo = hp; healAt = now; } // the healed hearts pop once
 		shownHp = shownHp < 0 || reduced ? hp : (float) dev.caspel.nocten.core.Ease.approach(shownHp, hp, 10, dt, 0.05);
-		if (hp >= ghost || reduced) ghost = hp;
-		else if (now >= holdUntil) ghost = (float) Math.max(hp, ghost - 22 * dt);
+		long since = now - hitAt;
+		ghost = reduced || hp >= ghostFrom ? hp : (float) Math.max(hp, dev.caspel.nocten.core.HitFeedback.ghost(ghostFrom, hp, since));
+		int ghostA = Math.round(255 * (float) dev.caspel.nocten.core.HitFeedback.ghostAlpha(since));
 		lastHp = hp;
 
 		boolean compact = max > 20;
@@ -64,7 +66,7 @@ final class StatusRows {
 			if (pop > 0 && !reduced) sprite(g, s, cx, x, y, u, 1 + 0.3 * pop, tint, true);
 			else sprite(g, s, cx, x, y, u, tint, true);
 			if (pop > 0 && reduced) sprite(g, "heart_flash", cx, x, y, u, Ui.alpha((float) (0.5 * pop), 0xFFFFFF), false);
-			if (v < 0.99 && gv > v + 0.01 && gv >= 0.5) sprite(g, "heart_flash", cx, x, y, u, Ui.alpha(0xE6, 0xFFFFFF), false);
+			if (ghostA > 0 && v < 0.99 && gv > v + 0.01 && gv >= 0.5) sprite(g, "heart_flash", cx, x, y, u, Ui.alpha(ghostA, 0xFFFFFF), false);
 		}
 		if (abs > 0) {
 			float aUnit = abs > 20 ? abs / 10f : 2f;

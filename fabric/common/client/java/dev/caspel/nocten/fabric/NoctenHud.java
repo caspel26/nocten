@@ -2,7 +2,9 @@ package dev.caspel.nocten.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.caspel.nocten.core.Burst;
+import dev.caspel.nocten.core.Durability;
 import dev.caspel.nocten.core.Ease;
+import dev.caspel.nocten.core.HitFeedback;
 import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.Knot;
 import dev.caspel.nocten.core.LoreModel;
@@ -60,7 +62,9 @@ final class NoctenHud {
 		Ui.sync();
 		PrismRuntime.tick();
 		ThemeStyle style = NoctenState.style();
-		Themes.Colors c = NoctenState.shownColors();
+		// Follow the world: the accent leans toward the time of day, the weather and the dimension (never in the Theme editor)
+		if (mc.gui.screen() instanceof ThemeScreen) HudSignals.tint().off(); else HudSignals.updateTint(mc, prof.features());
+		Themes.Colors c = HudSignals.hud(NoctenState.shownColors());
 		float wt = (float) style.shape().weightScale();
 		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, sel = p.getInventory().getSelectedSlot();
 		long now = Fx.millis();
@@ -69,6 +73,51 @@ final class NoctenHud {
 		SlotSwitchController ctl = NoctenState.controller(sel);
 		double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) / 1000.0, 0, 0.1);
 		lastFrame = now;
+		shimmerLag += dt * 1000 * (1 - HudSignals.tint().shimmer()); // rain and thunder slow the shimmer down
+		float hp = p.getHealth();
+		if (lastHp >= 0 && hp < lastHp - 0.01f) hurtAt = now;
+		lastHp = hp;
+		// Recording mode: the whole Nocten HUD fades out over 200 ms (the hand and the crosshair are the game's)
+		float rec = HudSignals.recordingOpacity(dt);
+		hideItems = rec < 0.5f;
+		float recPrev = Fx.fade(rec);
+		try {
+			if (rec > 0.001f) draw(g, mc, p, prof, style, c, wt, w, h, cx, sel, now, combat, ctl, dt);
+			else { sync(mc, p, ctl, sel, now); ctl.step(dt * style.motion().scale()); pennantShown = 0; }
+		} finally {
+			Fx.restore(recPrev);
+			hideItems = false;
+		}
+		recordingToast(g, c, cx, unit(g), now);
+	}
+
+	private static float lastHp = -1;
+	private static long hurtAt = Long.MIN_VALUE / 2;
+	private static double shimmerLag;
+	/** True while recording mode fades the HUD: item models cannot fade, so they leave at half opacity. */
+	private static boolean hideItems;
+
+	/** "HUD hidden" the first time recording mode is used in a session, with the key that brings it back. */
+	private static void recordingToast(GuiGraphicsExtractor g, Themes.Colors c, int cx, double u, long now) {
+		long age = HudSignals.toastAge(now);
+		if (age < 0) return;
+		float a = (float) Math.min(Ease.clamp01(age / 180.0), Ease.clamp01((HudSignals.TOAST_MS - age) / 400.0));
+		String key = NoctenClient.recordHud == null || NoctenClient.recordHud.isUnbound() ? "the same key"
+			: NoctenClient.recordHud.getTranslatedKeyMessage().getString();
+		String t = "HUD hidden for recording. Press " + key + " to bring it back.";
+		float k = 0.9f, tw = Ui.width(t, Ui.STRONG, k), bw = tw + 22, x = (float) (cx / u - bw / 2), y = 18;
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		float prev = Fx.fade(a);
+		Ui.glassShape(g, x, y, bw, 15, Ui.alpha(Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f)), Ui.alpha(Ui.edge(0x18), 0xFFFFFF));
+		Ui.diamond(g, x + 8, y + 7.5f, 3.6f, Ui.solid(c.selection()));
+		Ui.text(g, t, x + 14, y + 4, k, Ui.WHITE, Ui.STRONG);
+		Fx.restore(prev);
+		g.pose().popMatrix();
+	}
+
+	private static void draw(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, ThemeStyle style, Themes.Colors c,
+			float wt, int w, int h, int cx, int sel, long now, boolean combat, SlotSwitchController ctl, double dt) {
 
 		HotbarLayout lay = new HotbarLayout(h, prof.curvature());
 		double u = unit(g);
@@ -77,7 +126,9 @@ final class NoctenHud {
 		ctl.step(dt * style.motion().scale()); // critically damped: a stiffer spring is the same curve, faster
 
 		g.pose().pushMatrix();
-		g.pose().translate(0, dy);
+		// a hit makes the thread (and what hangs on it) shiver for 200 ms; not with Reduced motion
+		float shiver = prof.reducedMotion() ? 0 : (float) (HitFeedback.shiver(now - hurtAt) * u);
+		g.pose().translate(0, dy + shiver);
 		boolean crit = HudExtras.critical(p);
 		boolean strong = prof.features().strongSelection();
 		// Thread (DESIGN_SPEC): dark under-stroke 3.4 gu, white 1 gu at 62%, experience 2 gu in the structure colour,
@@ -126,6 +177,12 @@ final class NoctenHud {
 			Ui.diamondRing(g, nx, ny, 30, Ui.solid(c.selection()));
 			g.pose().popMatrix();
 		} else knot(g, lay, cxg, (float) nodeX, ny, c, wt, strong);
+		if (!NexusController.open()) {
+			ItemStack held = p.getInventory().getItem(sel);
+			if (Durability.shown(held.isDamageableItem(), held.getDamageValue(), held.getMaxDamage()))
+				durabilityRing(g, nx, ny, Durability.left(held.getDamageValue(), held.getMaxDamage()), c, now, prof.reducedMotion(), square);
+			rareSweep(g, nx, ny, now);
+		}
 		g.pose().popMatrix();
 
 		boolean nexus = NexusController.open();
@@ -189,7 +246,7 @@ final class NoctenHud {
 				alpha((lit ? 0.20f : 0.07f) * fade, c.structure()));
 		}
 		if (!travel) return;
-		long ph = Math.floorMod(now, (long) SHIMMER_PERIOD);
+		long ph = Math.floorMod(now - (long) shimmerLag, (long) SHIMMER_PERIOD);
 		if (ph >= SHIMMER_RUN) return;
 		double t = Ease.inOutSine(ph / (double) SHIMMER_RUN);
 		float sx = (float) (-e + 2 * e * t);
@@ -249,6 +306,101 @@ final class NoctenHud {
 		if (Fx.lights()) Fx.glowDiamond(g, nx, ny, size * 1.6f, alpha(a * 0.35f, c.selection()));
 	}
 
+	// ---- durability ring: the diamond's own upper edges become a gauge for the held item's durability ----
+	private static final double[] RP = new double[2], RQ = new double[2];
+	/** The gauge runs inside the knot's stroke (half-diagonal 15): no new geometry next to the hearts and food rows. */
+	private static final double RING = HALF;
+
+	/**
+	 * The durability left, inlaid in the knot's upper edges (from its left vertex over the top to its right one),
+	 * centred on the top vertex and shrinking toward it, so what is left stays where the eye looks. A white rim of the
+	 * knot stays around the inlay. At 15% left the inlay turns amber and a soft light breathes along the edges; at 5%
+	 * it turns to the danger colour and pulses faster (steady with Reduced motion; no light with High contrast).
+	 * Shares its thresholds with the equipment module (core Durability).
+	 */
+	private static void durabilityRing(GuiGraphicsExtractor g, float nx, float ny, double left, Themes.Colors c, long now, boolean reduced, boolean square) {
+		int level = Durability.level(left);
+		double pulse = Durability.pulse(level, now / 1000.0, reduced);
+		int rgb = level == Durability.CRIT ? c.danger() : level == Durability.LOW ? c.durabilityLow() : c.structure();
+		if (square) {
+			g.pose().pushMatrix();
+			g.pose().translate(nx, ny);
+			g.pose().rotate((float) (Math.PI / 4));
+			g.pose().scale(0.9f, 0.9f);
+			g.pose().translate(-nx, -ny);
+		}
+		if (level != Durability.OK && Fx.lights()) {
+			ringGlow(g, nx, ny, 0, 1, Ui.alpha((float) (0.22 + 0.38 * pulse), rgb));
+			Fx.glowDiamond(g, nx, ny - (float) RING, 14 + 8 * (float) pulse, Ui.alpha((float) (0.4 * pulse), rgb));
+		}
+		double f0 = 0.5 - left / 2, f1 = 0.5 + left / 2;
+		// the depleted part of the edges dims a little, so the gauge reads at a glance even when it is long
+		if (left < 0.999) { ringPath(g, nx, ny, 0, f0, 1.3f, Ui.alpha(0.6f, c.deep())); ringPath(g, nx, ny, f1, 1, 1.3f, Ui.alpha(0.6f, c.deep())); }
+		ringPath(g, nx, ny, f0, f1, 1.3f, Ui.alpha(level == Durability.OK ? 1f : (float) (0.8 + 0.2 * pulse), rgb));
+		if (square) g.pose().popMatrix();
+	}
+
+	/** The ring from {@code f0} to {@code f1} (0 left vertex, 0.5 top, 1 right vertex) as at most two straight strokes. */
+	private static void ringPath(GuiGraphicsExtractor g, float nx, float ny, double f0, double f1, float th, int argb) {
+		if (f1 <= f0) return;
+		double mid = Math.min(f1, 0.5);
+		if (f0 < 0.5) {
+			Durability.ringPoint(f0, RING, RP); Durability.ringPoint(mid, RING, RQ);
+			Ui.line(g, nx + (float) RP[0], ny + (float) RP[1], nx + (float) RQ[0], ny + (float) RQ[1], th, argb);
+		}
+		if (f1 > 0.5) {
+			Durability.ringPoint(Math.max(f0, 0.5), RING, RP); Durability.ringPoint(f1, RING, RQ);
+			Ui.line(g, nx + (float) RP[0], ny + (float) RP[1], nx + (float) RQ[0], ny + (float) RQ[1], th, argb);
+		}
+	}
+
+	private static void ringGlow(GuiGraphicsExtractor g, float nx, float ny, double f0, double f1, int argb) {
+		Durability.ringPoint(f0, RING, RP); Durability.ringPoint(Math.min(f1, 0.5), RING, RQ);
+		Fx.glowLine(g, nx + (float) RP[0], ny + (float) RP[1], nx + (float) RQ[0], ny + (float) RQ[1], 7, argb);
+		if (f1 > 0.5) {
+			Durability.ringPoint(0.5, RING, RP); Durability.ringPoint(f1, RING, RQ);
+			Fx.glowLine(g, nx + (float) RP[0], ny + (float) RP[1], nx + (float) RQ[0], ny + (float) RQ[1], 7, argb);
+		}
+	}
+
+	// ---- rare item shimmer: a sparkle runs over the diamond, then across the pennant's first line ----
+	private static final Burst rare = new Burst(250), rareLine = new Burst(250);
+	private static boolean rarePending;
+	private static long rareAt = -1;
+
+	/** Enchanted, or carries lore: worth a glint when it is selected. */
+	private static boolean rare(ItemStack st) {
+		if (st.isEmpty()) return false;
+		if (st.isEnchanted()) return true;
+		var lore = st.get(net.minecraft.core.component.DataComponents.LORE);
+		return lore != null && !lore.lines().isEmpty();
+	}
+
+	/**
+	 * A light that sweeps once across the inside of the diamond, left to right (each slice exactly as tall as the
+	 * diamond is there), with a soft halo and a small star that flares on the top vertex as it passes.
+	 */
+	private static void rareSweep(GuiGraphicsExtractor g, float nx, float ny, long now) {
+		if (!rare.active(now)) return;
+		double p = rare.progress(now), t = Ease.inOutSine(p);
+		float a = (float) Math.sin(Math.PI * p), inner = (float) HALF - 2.2f;
+		float sx = (float) (-inner + 2 * inner * t);
+		for (int i = -2; i <= 2; i++) {
+			float x = sx + i * 1.6f, hh = inner - Math.abs(x);
+			if (hh <= 0.5f) continue;
+			float k = 1 - Math.abs(i) / 3f;
+			Fx.streak(g, nx + x, ny - hh, nx + x, ny + hh, 2.6f, Ui.alpha(0.42f * a * k, 0xFFFFFF));
+		}
+		Fx.glowDiamond(g, nx, ny, 46, Ui.alpha(0.2f * a, 0xFFFFFF));
+		float star = (float) Math.max(0, 1 - Math.abs(sx) / 6) * a, r = 5.5f * star;
+		if (star > 0.02f) {
+			float sy = ny - (float) HALF;
+			Fx.glow(g, nx, sy, 9 * star, 9 * star, Ui.alpha(0.8f * star, 0xFFFFFF));
+			Fx.streak(g, nx - r, sy, nx + r, sy, 1.4f, Ui.alpha(star, 0xFFFFFF));
+			Fx.streak(g, nx, sy - r, nx, sy + r, 1.4f, Ui.alpha(star, 0xFFFFFF));
+		}
+	}
+
 	/**
 	 * The knot (audit #12): one stroke that leaves the thread on the left, turns up into the diamond, runs round it and
 	 * comes back down into the thread on the right; a dark keyline under a 1.8-gu Selection stroke.
@@ -266,7 +418,7 @@ final class NoctenHud {
 
 	/** Item at 16 gu with Nocten's count (Plex, bottom right) and vanilla's durability bar and cooldown. */
 	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) {
-		if (st.isEmpty()) return;
+		if (st.isEmpty() || hideItems) return;
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale((float) u, (float) u);
@@ -322,7 +474,15 @@ final class NoctenHud {
 			}
 		}
 		if (sel != lastSelected) {
-			if (lastSelected >= 0) { ctl.select(sel + 1, now); pulse.fire(now); }
+			if (lastSelected >= 0) {
+				ctl.select(sel + 1, now);
+				pulse.fire(now);
+				boolean glint = Fx.travel() && Fx.lights() && rare(p.getInventory().getItem(sel));
+				rare.cancel(); rareLine.cancel();
+				rarePending = glint;
+				rareAt = -1;
+				if (glint) rare.fire(now);
+			}
 			lastSelected = sel;
 		}
 		if (lastLevel >= 0 && p.experienceLevel > lastLevel) levelUp.fire(now);
@@ -373,6 +533,19 @@ final class NoctenHud {
 	private static float animOpen = 1, animW = -1, lastNaturalW;
 	private static long animLines = Long.MAX_VALUE / 4;
 	private static boolean animTravel;
+	/** The rare item glint across the pennant's first line, 0..1, or -1 for none. */
+	private static float animSweep = -1;
+
+	/** A soft diagonal light crossing the first line of the pennant (x..x+w, y..y+h), clipped to it. */
+	private static void sweep(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+		if (animSweep < 0) return;
+		float t = (float) Ease.inOutSine(animSweep), a = (float) Math.sin(Math.PI * animSweep);
+		float sx = x - 10 + (w + 20) * t;
+		Fx.clip(g, x + 1, y + 1, x + w - 1, y + h - 1);
+		Fx.streak(g, sx - 5, y + h + 3, sx + 5, y - 3, 18, Ui.alpha(0.32f * a, 0xFFFFFF));
+		Fx.streak(g, sx - 3, y + h + 3, sx + 3, y - 3, 4.5f, Ui.alpha(0.85f * a, 0xFFFFFF));
+		Fx.unclip(g);
+	}
 
 	private static void pennant(GuiGraphicsExtractor g, Minecraft mc, SlotSwitchController ctl, HotbarLayout lay, Themes.Colors c,
 			Settings.Profile prof, int slot, int cx, double u, boolean combat, long now, double dt, boolean travel) {
@@ -403,6 +576,12 @@ final class NoctenHud {
 			if (pennantShown <= 0) { lName = null; return; }
 		}
 		boolean opening = penItem != null;
+		// the pennant's glint waits until it has unfurled and its first line has arrived (its width settles)
+		if (opening && rarePending && pennantShown >= 1) {
+			if (rareAt < 0) rareAt = now + 160;
+			else if (now >= rareAt) { rarePending = false; rareAt = -1; rareLine.fire(now); }
+		}
+		animSweep = rareLine.active(now) ? (float) rareLine.progress(now) : -1;
 		animOpen = (float) (opening ? Ease.outCubic(pennantShown) : 1 - Ease.inCubic(1 - pennantShown));
 		animTravel = travel;
 		animLines = opening ? (linesSince < 0 ? -1 : now - linesSince) : Long.MAX_VALUE / 4;
@@ -416,7 +595,7 @@ final class NoctenHud {
 		} finally {
 			g.pose().popMatrix();
 			if (snap) pennantW = lastNaturalW; // first frame: the natural width becomes the start
-			animOpen = 1; animW = -1; animLines = Long.MAX_VALUE / 4; animTravel = false;
+			animOpen = 1; animW = -1; animLines = Long.MAX_VALUE / 4; animTravel = false; animSweep = -1;
 		}
 	}
 
@@ -516,6 +695,7 @@ final class NoctenHud {
 			}
 			if (more != null) Ui.text(g, more, tx + 8, y + 4.2f, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
 			Fx.restore(rp);
+			sweep(g, x, y, bw, h);
 			if (grow) Fx.unclip(g);
 			stem(g, slotCx, x, bw, bottom, nameRgb);
 			furled(g, prev);
@@ -541,6 +721,7 @@ final class NoctenHud {
 		Ui.diamond(g, x + 10, y + 12, 4.4f, nameRgb);
 		Ui.text(g, title, x + 16, y + 7, nk * 1.08f, nameRgb, nameFace);
 		if (more != null) Ui.textRight(g, more, x + w - 8, y + 8, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
+		sweep(g, x, y, w, 20);
 		float ty = y + 21;
 		for (int i = 0; i < rows.size(); i++) {
 			LoreModel.Line l = lines.get(i);

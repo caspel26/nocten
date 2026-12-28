@@ -841,6 +841,247 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		size(context, 1920, 1080, 3);
 	}
 
+
+	// ---- Quality-of-life signals: world accent, durability ring, vignette, effect pills, recording, death marker,
+	// damage direction, rare item glint. Frame sequences use the frozen animation clock like the motion showcase. ----
+	private static void cmd(TestSingleplayerContext sp, String c) { sp.getServer().runCommand(c); }
+
+	private static void prof(ClientGameTestContext context, java.util.function.UnaryOperator<dev.caspel.nocten.core.Settings.Profile> f) {
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.update(null, f));
+		context.waitTicks(2);
+	}
+
+	private static void look(TestSingleplayerContext sp, ClientGameTestContext context, float yaw, float pitch) {
+		cmd(sp, String.format(java.util.Locale.ROOT, "tp @p ~ ~ ~ %.1f %.1f", yaw, pitch));
+		context.waitTicks(3);
+	}
+
+	private static String tint(ClientGameTestContext context) {
+		return context.computeOnClient(c -> dev.caspel.nocten.fabric.HudSignals.tintInfo());
+	}
+
+	private static void signals(ClientGameTestContext context, TestSingleplayerContext sp) {
+		context.setScreen(() -> null);
+		size(context, 1920, 1080, 3);
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "weather clear");
+		cmd(sp, "effect clear @p");
+		cmd(sp, "attribute @p minecraft:max_health base set 20");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		look(sp, context, 0, 0);
+		context.waitTicks(10);
+		// 1. Follow the world: the same HUD at clear noon, dawn, dusk, midnight, in rain and thunder.
+		String[][] times = {{"noon", "time set 6000", "weather clear"}, {"dawn", "time set 0", "weather clear"}, {"dusk", "time set 12000", "weather clear"},
+			{"midnight", "time set 18000", "weather clear"}, {"rain", "time set 6000", "weather rain"}, {"thunder", "time set 6000", "weather thunder"}};
+		for (String[] t : times) {
+			cmd(sp, t[1]);
+			cmd(sp, t[2]);
+			context.waitTicks(t[0].equals("rain") || t[0].equals("thunder") ? 140 : 10); // rain fades in over a few seconds
+			lore(context);
+			System.out.println("[nocten-test] world tint " + t[0] + ": " + tint(context));
+			context.takeScreenshot("signal-world-" + t[0]);
+		}
+		check(tint(context).contains("shimmer 0.6"), "a thunderstorm slows the shimmer: " + tint(context));
+		prof(context, p -> p.withFeatures(p.features().withFollowWorld(false)));
+		cmd(sp, "time set 18000");
+		cmd(sp, "weather clear");
+		context.waitTicks(10);
+		lore(context);
+		check(tint(context).contains("@0.000"), "Follow the world off: no tint, got " + tint(context));
+		context.takeScreenshot("signal-world-midnight-off");
+		prof(context, p -> p.withFeatures(p.features().withFollowWorld(true)));
+		context.waitTicks(3);
+		check(!tint(context).contains("@0.000"), "Follow the world on: midnight is tinted, got " + tint(context));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		check(tint(context).contains("@0.000"), "High contrast: no tint, got " + tint(context));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		cmd(sp, "time set 6000");
+		// the Nether roof and the End island, safely (no fall or fire damage while there)
+		var home = context.computeOnClient(c -> c.player.position());
+		cmd(sp, "effect give @p minecraft:resistance 60 4 true");
+		cmd(sp, "effect give @p minecraft:fire_resistance 60 0 true");
+		cmd(sp, "execute in minecraft:the_nether run tp @p 0.5 128 0.5 0 0");
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.NETHER, 200, "the Nether");
+		context.waitTicks(60);
+		lore(context);
+		System.out.println("[nocten-test] world tint nether: " + tint(context));
+		context.takeScreenshot("signal-world-nether");
+		cmd(sp, "execute in minecraft:the_end run tp @p 0.5 75 0.5 0 0");
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.END, 200, "the End");
+		context.waitTicks(80);
+		lore(context);
+		System.out.println("[nocten-test] world tint end: " + tint(context));
+		context.takeScreenshot("signal-world-end");
+		cmd(sp, String.format(java.util.Locale.ROOT, "execute in minecraft:overworld run tp @p %.2f %.2f %.2f 0 0", home.x, home.y, home.z));
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.OVERWORLD, 200, "the Overworld");
+		context.waitTicks(40);
+		sp.getConnection().waitForChunksRender();
+		cmd(sp, "effect clear @p");
+		look(sp, context, 0, 0);
+
+		// 2. Durability ring: a pickaxe at 60%, 12% (soft pulse) and 4% (stronger pulse); none for a fresh one.
+		give(sp, 2, "minecraft:iron_pickaxe[damage=100]");
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(2));
+		context.waitTicks(30);
+		context.takeScreenshot("signal-durability-60");
+		give(sp, 2, "minecraft:iron_pickaxe[damage=220]");
+		context.waitTicks(4);
+		freeze(context);
+		frames(context, "durability-low", 0, 300, 600, 900);
+		release(context);
+		give(sp, 2, "minecraft:iron_pickaxe[damage=240]");
+		context.waitTicks(4);
+		freeze(context);
+		frames(context, "durability-critical", 0, 150, 300, 450);
+		release(context);
+		prof(context, p -> p.withReducedMotion(true));
+		context.takeScreenshot("signal-durability-critical-reduced");
+		prof(context, p -> p.withReducedMotion(false));
+		give(sp, 2, "minecraft:iron_pickaxe");
+		context.waitTicks(4);
+		context.takeScreenshot("signal-durability-fresh");
+
+		// 3. Rare item glint: selecting the Haunted Scythe (it has lore) sends a sparkle over the diamond, then across the pennant.
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(3));
+		context.waitTicks(20);
+		freeze(context);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		frames(context, "rare", 0, 40, 80, 120, 160, 200, 250, 360, 420, 480, 540, 620);
+		release(context);
+
+		// 4. Hit: the thread shivers, the hearts hold white 140 ms and drain as a ghost over 380 ms; low health: the vignette.
+		context.waitTicks(10);
+		freeze(context);
+		cmd(sp, "damage @p 6 minecraft:magic");
+		until(context, c -> c.player.getHealth() <= 14.5f, 40, "the hit");
+		frames(context, "hit", 0, 40, 80, 140, 200, 280, 380, 520);
+		release(context);
+		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		context.waitTicks(25); // full again, and past the hit's invulnerability window
+		freeze(context);
+		cmd(sp, "damage @p 16 minecraft:magic");
+		until(context, c -> c.player.getHealth() <= 6, 40, "low health");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(700)); // past the hit's own feedback
+		frames(context, "vignette", 0, 450, 900, 1350);
+		prof(context, p -> p.withReducedMotion(true));
+		frames(context, "vignette-reduced", 0);
+		prof(context, p -> p.withReducedMotion(false));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		frames(context, "vignette-contrast", 0);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		release(context);
+		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		context.waitTicks(10);
+
+		// 5. Damage direction: facing south (yaw 0), hits from the east (left), the west (right), behind and ahead.
+		look(sp, context, 0, 0);
+		String[][] dirs = {{"left", "~6 ~1 ~"}, {"right", "~-6 ~1 ~"}, {"behind", "~ ~1 ~-6"}, {"ahead", "~2 ~1 ~6"}};
+		for (String[] d : dirs) {
+			cmd(sp, "effect give @p minecraft:instant_health 1 5");
+			context.waitTicks(30);
+			freeze(context);
+			cmd(sp, "damage @p 1 minecraft:generic at " + d[1]);
+			until(context, c -> c.player.hurtTime > 0, 40, "the hit from " + d[0]);
+			if (d[0].equals("left")) frames(context, "direction-left", 0, 30, 80, 140, 200, 250);
+			else frames(context, "direction-" + d[0], 40);
+			release(context);
+		}
+		prof(context, p -> p.withReducedMotion(true));
+		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		context.waitTicks(30);
+		freeze(context);
+		cmd(sp, "damage @p 1 minecraft:generic at ~6 ~1 ~");
+		until(context, c -> c.player.hurtTime > 0, 40, "the reduced-motion hit");
+		frames(context, "direction-reduced", 40);
+		release(context);
+		prof(context, p -> p.withReducedMotion(false));
+		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		context.waitTicks(200); // Shift returns to Exploration
+
+		// 6. Effect pills: a stack in the top right (numerals, rings at different levels), short ones beside the food row.
+		cmd(sp, "effect give @p minecraft:strength 40 1");
+		cmd(sp, "effect give @p minecraft:speed 600 0");
+		cmd(sp, "effect give @p minecraft:haste infinite 2");
+		cmd(sp, "effect give @p minecraft:night_vision 20 0");
+		context.waitTicks(200);
+		cmd(sp, "effect give @p minecraft:regeneration 9 0");
+		cmd(sp, "effect give @p minecraft:jump_boost 7 1");
+		context.waitTicks(10);
+		freeze(context);
+		frames(context, "pills", 0, 250, 500);
+		release(context);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.offsets().set("effects", -40, 30, 0));
+		context.waitTicks(3);
+		context.takeScreenshot("signal-pills-studio-offset");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.offsets().reset("effects"));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		context.takeScreenshot("signal-pills-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		size(context, 1280, 720, 2);
+		context.takeScreenshot("signal-pills-1280x720");
+		size(context, 1920, 1080, 3);
+
+		// 7. Recording mode: the whole Nocten HUD fades out over 200 ms, with a toast the first time; then back.
+		freeze(context);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.HudSignals.toggleRecordingForTest());
+		frames(context, "record-out", 0, 50, 100, 150, 200, 1200);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.HudSignals.recording()), "recording mode on");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.HudSignals.toggleRecordingForTest());
+		frames(context, "record-in", 0, 100, 200);
+		release(context);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.HudSignals.recording()), "recording mode off");
+
+		// 8. Death marker: die 14 blocks from the spawn, respawn, and the spot shows on the compass and in the world.
+		cmd(sp, "effect clear @p");
+		cmd(sp, "gamerule keep_inventory true");
+		cmd(sp, "gamerule immediate_respawn true");
+		cmd(sp, "gamerule respawn_radius 0");
+		var spawn = context.computeOnClient(c -> c.player.position());
+		cmd(sp, String.format(java.util.Locale.ROOT, "spreadplayers %.2f %.2f 0 1 false @p", spawn.x + 12, spawn.z + 7));
+		context.waitTicks(10);
+		cmd(sp, "kill @p");
+		until(context, c -> dev.caspel.nocten.fabric.HudSignals.deathMarker().waiting() || (c.player != null && c.player.isDeadOrDying()), 60, "the death");
+		for (int i = 0; i < 100 && context.computeOnClient(c -> c.player == null || c.player.isDeadOrDying() || c.gui.screen() != null); i++) {
+			context.runOnClient(c -> { if (c.player != null && c.player.isDeadOrDying()) c.player.respawn(); });
+			if (context.computeOnClient(c -> c.gui.screen() != null)) context.setScreen(() -> null);
+			context.waitTicks(5);
+		}
+		sp.getConnection().waitForChunksRender();
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.waitTicks(200); // Shift returns to Exploration after the death (the compass hides while you fight)
+		var dm = context.computeOnClient(c -> new double[] {dev.caspel.nocten.fabric.HudSignals.deathMarker().x(),
+			dev.caspel.nocten.fabric.HudSignals.deathMarker().y(), dev.caspel.nocten.fabric.HudSignals.deathMarker().z(),
+			dev.caspel.nocten.fabric.HudSignals.deathMarker().distance(c.player.getX(), c.player.getY(), c.player.getZ())});
+		System.out.println("[nocten-test] death marker at " + dm[0] + " " + dm[1] + " " + dm[2] + ", " + dm[3] + " blocks away");
+		check(dm[3] > 6, "respawned away from the death spot (" + dm[3] + " blocks)");
+		cmd(sp, String.format(java.util.Locale.ROOT, "tp @p ~ ~ ~ facing %.2f %.2f %.2f", dm[0], dm[1] + 1.3, dm[2]));
+		context.waitTicks(5);
+		context.takeScreenshot("signal-death-ahead");
+		cmd(sp, "tp @p ~ ~ ~ ~70 ~");
+		context.waitTicks(5);
+		context.takeScreenshot("signal-death-side");
+		cmd(sp, "tp @p ~ ~ ~ ~110 ~");
+		context.waitTicks(5);
+		context.takeScreenshot("signal-death-behind");
+		cmd(sp, String.format(java.util.Locale.ROOT, "tp @p %.2f %.2f %.2f facing %.2f %.2f %.2f", dm[0] - 4, dm[1], dm[2] - 1, dm[0], dm[1] + 1.3, dm[2]));
+		context.waitTicks(10);
+		context.takeScreenshot("signal-death-near");
+		size(context, 1280, 720, 2);
+		cmd(sp, String.format(java.util.Locale.ROOT, "tp @p %.2f %.2f %.2f facing %.2f %.2f %.2f", dm[0] - 10, dm[1] + 1, dm[2] - 6, dm[0], dm[1] + 1.3, dm[2]));
+		context.waitTicks(10);
+		context.takeScreenshot("signal-death-1280x720");
+		size(context, 1920, 1080, 3);
+		cmd(sp, String.format(java.util.Locale.ROOT, "tp @p %.2f %.2f %.2f", dm[0], dm[1], dm[2]));
+		context.waitTicks(5);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.HudSignals.deathMarker().active(c.player.getX(), c.player.getY(), c.player.getZ(),
+			c.level.dimension().identifier().toString(), dev.caspel.nocten.fabric.Fx.millis())), "arriving dismisses the marker");
+		cmd(sp, "gamerule immediate_respawn false");
+		context.setScreen(() -> null);
+		context.waitTicks(5);
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		dev.caspel.nocten.fabric.NoctenState.markOnboarded();
@@ -889,6 +1130,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("effect give @p minecraft:speed 32 1");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
 			context.waitTicks(320); // let the advancement and recipe toasts pass
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-signals-only"))) { // quick iteration on the signals
+				signals(context, sp);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-motion-only"))) { // quick iteration on the showcase
 				motion(context, sp);
 				motionSizes(context);
@@ -1049,6 +1294,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			matrix(context, 854, 480, 2);
 			size(context, 1920, 1080, 3);
 			longLore(context, sp);
+			signals(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

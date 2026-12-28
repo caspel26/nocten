@@ -5,7 +5,7 @@ import java.util.Arrays;
 import net.minecraft.client.KeyMapping;
 
 /**
- * LabyMod counterpart of the Fabric build's NoctenClient: the same four vanilla key mappings (same ids, defaults and
+ * LabyMod counterpart of the Fabric build's NoctenClient: the same five vanilla key mappings (same ids, defaults and
  * category), so they show in Controls, are saved in options.txt, and can be rebound in Nocten's Settings screen.
  * Fabric adds them to Options through Fabric API; here {@code mixins.MixinOptions} does it.
  * Minecraft 26.3 reads keys through SDL, so the defaults use vanilla's InputConstants (SDL scancodes) rather than
@@ -21,11 +21,14 @@ public final class NoctenClient {
 	public static final KeyMapping shiftProfile =
 		new KeyMapping("key.nocten.shift", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC);
 
+	public static final KeyMapping recordHud =
+		new KeyMapping("key.nocten.record", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC);
+
 	private NoctenClient() {}
 
 	/** Vanilla's key mappings plus Nocten's, once. */
 	public static KeyMapping[] withNocten(KeyMapping[] vanilla) {
-		KeyMapping[] ours = {openSettings, openNexus, expandLore, shiftProfile};
+		KeyMapping[] ours = {openSettings, openNexus, expandLore, shiftProfile, recordHud};
 		for (KeyMapping k : vanilla) if (k == openSettings) return vanilla;
 		KeyMapping[] out = Arrays.copyOf(vanilla, vanilla.length + ours.length);
 		System.arraycopy(ours, 0, out, vanilla.length, ours.length);

@@ -23,6 +23,11 @@ CROPS = {
     "rail-in": LEFT, "rail-move": ((0.0, 0.0, 0.32, 0.6), 360), "rail-out": LEFT, "theme": LEFT, "theme-base": LEFT,
     "theme-back": LEFT, "settings-in": FULL, "toggle": ((0.15, 0.06, 0.68, 0.36), 520), "toggle-back": ((0.15, 0.06, 0.68, 0.36), 520),
     "intro": FULL, "intro-out": FULL,
+    # quality-of-life signals (NoctenClientGameTest.signals)
+    "durability-low": ((0.38, 0.80, 0.52, 0.97), 300), "durability-critical": ((0.38, 0.80, 0.52, 0.97), 300),
+    "rare": ((0.25, 0.76, 0.75, 0.99), 560), "hit": HUD, "vignette": FULL, "vignette-reduced": FULL, "vignette-contrast": FULL,
+    "direction-left": FULL, "direction-right": FULL, "direction-behind": FULL, "direction-ahead": FULL, "direction-reduced": FULL,
+    "pills": ((0.30, 0.0, 1.0, 1.0), 560), "record-out": FULL, "record-in": FULL,
 }
 NAME = re.compile(r"^\d+_motion-(?P<seq>.+)-(?P<ms>\d{4})\.png$")
 

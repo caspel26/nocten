@@ -102,3 +102,22 @@ crops and tiles them.
 
 Hero candidates for the README (single frames): `docs/assets/ingame/hero-hud.png` (knot, lore, light on the thread),
 `docs/assets/ingame/hero-rail.png` (the pause rail settled), `docs/assets/ingame/hero-intro.png` (the opening).
+
+## `docs/assets/ingame/signals/` (quality-of-life signals, JPEG)
+
+Real captures from `NoctenClientGameTest.signals` (26.4.1, 1920x1080, GUI scale 3 unless named; 26.3 was run with the
+same scenario and passes). It runs at the end of the full test; `touch fabric/v26_4/build/nocten-signals-only` runs it
+alone. Sequences use the frozen animation clock (tile labels are milliseconds after the event) and are tiled by
+`uv run tools/contact_sheet.py`.
+
+| File | What to look for |
+|---|---|
+| `world-accent.jpg` | Follow the world: the same HUD at noon (no tint), dawn and dusk (warmer), midnight (cooler) next to midnight with the switch off, rain and thunder (greyer, slower shimmer), the Nether roof and the End. Deliberately subtle: at most 12% blend, contrast kept. The test logs the tint (`FFA45C@0.120` at dawn, `6F9DFF@0.102` at midnight, `9BA1AB@0.096 shimmer 0.60` in thunder) and asserts it is off with the switch off and with High contrast |
+| `durability-60.jpg`, `durability-low.jpg`, `durability-critical.jpg`, `durability-critical-reduced.jpg` | The knot's upper edges as a gauge: 60% left (lilac inlay centred on the top vertex), 12% (amber, soft breath), 4% (danger colour, faster pulse), the same steady with Reduced motion. Boots at 11% on the left use the same thresholds (amber percentage) |
+| `rare.jpg` | Selecting the Haunted Scythe (it has lore): light sweeping through the diamond (80 to 160 ms), then one sheen across the pennant's first line (200 to 360 ms) |
+| `hit.jpg` | 6 damage: hearts solid white until 140 ms, then a translucent ghost draining until about 520 ms; the 200-ms shiver is 1.2 gu and barely visible in stills |
+| `vignette.jpg`, `vignette-reduced.jpg`, `vignette-contrast.jpg` | Low health: the soft vignette breathing (strongest in the corners), static with Reduced motion, crisp borders with High contrast |
+| `direction-left.jpg`, `direction-right.jpg`, `direction-behind.jpg`, `direction-reduced.jpg` | `/damage ... at` a point to the east (left), west (right) and behind while facing south: the arc on that edge (behind: above the hotbar), fading in 250 ms; Reduced motion: a brief tint on that side |
+| `pills.jpg`, `pills-contrast.jpg`, `pills-studio-offset.jpg`, `pills-1280x720.jpg` | Effect pills: Strength II with a part-empty ring, Speed, Haste III (∞, full ring) top right 4 gu apart; Regeneration, Night vision and Jump boost II under 10 s beside the food row, breathing; High contrast; the Effects Studio offset (-40, 30) moving the stack; 1280x720 GUI scale 2 |
+| `record-out.jpg`, `record-in.jpg` | Recording mode: the whole Nocten HUD fading out over 200 ms with the first-use toast (crosshair and hand stay), and back |
+| `death-ahead.jpg`, `death-side.jpg`, `death-near.jpg`, `death-1280x720.jpg` | Death marker after a respawn 13 blocks away: on the compass (ticks make room) with the distance, the floating diamond over the spot, clamped to the left edge when looking away, faded at 4 blocks, and at 1280x720 |

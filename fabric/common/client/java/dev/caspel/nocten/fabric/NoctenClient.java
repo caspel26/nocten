@@ -11,7 +11,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.TitleScreen;
 
 public final class NoctenClient implements ClientModInitializer {
-	public static KeyMapping openSettings, openNexus, expandLore, shiftProfile;
+	public static KeyMapping openSettings, openNexus, expandLore, shiftProfile, recordHud;
 
 	@Override
 	public void onInitializeClient() {
@@ -28,10 +28,14 @@ public final class NoctenClient implements ClientModInitializer {
 			new KeyMapping("key.nocten.expand", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, KeyMapping.Category.MISC));
 		shiftProfile = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.nocten.shift", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC));
+		recordHud = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.nocten.record", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC));
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			while (openSettings.consumeClick()) if (mc.gui.screen() == null) HudBridge.show(mc, new HubScreen(null));
 			while (openNexus.consumeClick()) if (mc.gui.screen() == null && mc.player != null) NexusController.toggle(mc);
 			while (shiftProfile.consumeClick()) ShiftController.cycle();
+			while (recordHud.consumeClick()) if (mc.gui.screen() == null) HudSignals.toggleRecording();
+			HudSignals.tick(mc);
 			NexusController.tick(mc);
 			ShiftController.tick(mc);
 		});

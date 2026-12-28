@@ -67,7 +67,10 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Theme editor", "colour color palette hex"),
 		Map.entry("Replay introduction", "tutorial intro welcome onboarding help"),
 		Map.entry("Offhand", "shield second hand"),
-		Map.entry("Move HUD widgets", "layout position drag studio"));
+		Map.entry("Move HUD widgets", "layout position drag studio"),
+		Map.entry("Follow the world", "time day night weather rain dimension nether end accent tint colour color"),
+		Map.entry("Damage direction", "hit indicator attack arrow pvp combat"),
+		Map.entry("Hide HUD (recording)", "record video screenshot clean cinematic f1 hide"));
 
 	/** Profile the changes apply to; null means every profile (the default, as in ui/08). */
 	private static String target;
@@ -110,6 +113,11 @@ public final class SettingsScreen extends Canvas {
 			() -> p().curvature() / 1.6, t -> live(x -> x.withCurvature(Math.round(t * 16) / 10.0)), () -> Math.round(p().curvature() * 100) + "%");
 		toggle("HUD", "Strong selection", "A bolder ring and a lit inside on the selected slot. Combat turns it on.", "Off",
 			() -> f().strongSelection(), v -> feat(x -> x.withStrongSelection(v)));
+		toggle("HUD", "Follow the world", "The accent leans a little warmer at dawn and dusk, cooler at night, greyer in rain, warmer in the Nether "
+				+ "and more violet in the End. Never more than a tint; off with High contrast.", "On",
+			() -> f().followWorld(), v -> feat(x -> x.withFollowWorld(v)));
+		toggle("HUD", "Damage direction", "A short arc on the edge of the screen toward whatever hit you. With Reduced motion, a brief tint on that side.", "On",
+			() -> f().damageDirection(), v -> feat(x -> x.withDamageDirection(v)));
 		// Item lore.
 		choice("Item lore", "Lore style", "Compact: name and the first line. Expanded: every line. Original: the game font. "
 				+ "Structured: aligns key: value lines. Off: no lore.", "Compact",
@@ -132,10 +140,13 @@ public final class SettingsScreen extends Canvas {
 		keyRow("Nexus", "Turns the hotbar into nine commands. Scroll, arrows or the hotbar keys pick one, Enter runs it.", () -> NoctenClient.openNexus);
 		keyRow("Read the full lore", "Hold it to show every lore line of the item in your hand.", () -> NoctenClient.expandLore);
 		keyRow("Switch profile", "Steps Shift through Automatic, Exploration and Combat, like the Shift entry of the pause menu.", () -> NoctenClient.shiftProfile);
+		keyRow("Hide HUD (recording)", "Fades the whole Nocten HUD away for a clean shot, and back with a second press. The hand and the crosshair stay. "
+			+ "Only for this session.", () -> NoctenClient.recordHud);
 		// Accessibility. The first four rows keep their places (tests and muscle memory).
 		toggle("Accessibility", "Reduced motion", "The selection jumps to the slot and lore appears at once. Menus keep short fades only. The same information is shown.", "Off",
 			() -> p().reducedMotion(), v -> set(x -> x.withReducedMotion(v)));
-		toggle("Accessibility", "Red edges at low health", "Thin red borders at 3 hearts or fewer, plus a red left thread and a large number. Off keeps the number.", "On",
+		toggle("Accessibility", "Red edges at low health", "A soft red vignette at 3 hearts or fewer, strongest in the corners and slowly breathing (still with Reduced motion, "
+				+ "thin borders with High contrast), plus a red left thread and a large number. Off keeps the number.", "On",
 			() -> f().criticalBorders(), v -> feat(x -> x.withCriticalBorders(v)));
 		all.add(new Row("Accessibility", "Theme", () -> "Colours for the thread, selection and pennant. Measured contrast for every theme is in docs/accessibility.md.",
 			"Lilac Nights", Type.CYCLE, null, null, null, () -> p().style().displayName(), null, null,

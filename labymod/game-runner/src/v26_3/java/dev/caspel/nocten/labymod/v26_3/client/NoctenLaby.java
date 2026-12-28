@@ -63,6 +63,8 @@ public final class NoctenLaby {
 		while (NoctenClient.openSettings.consumeClick()) if (mc.gui.screen() == null) HudBridge.show(mc, new HubScreen(null));
 		while (NoctenClient.openNexus.consumeClick()) if (mc.gui.screen() == null && mc.player != null) NexusController.toggle(mc);
 		while (NoctenClient.shiftProfile.consumeClick()) ShiftController.cycle();
+		while (NoctenClient.recordHud.consumeClick()) if (mc.gui.screen() == null) HudSignals.toggleRecording();
+		HudSignals.tick(mc);
 		NexusController.tick(mc);
 		ShiftController.tick(mc);
 	}
