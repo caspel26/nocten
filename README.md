@@ -68,7 +68,7 @@ Each row is a design target. Implementation state per module lives in [docs/stat
 |---|---|---|
 | Fabric | 26.4.1 | builds, HUD slice implemented, not yet verified in game |
 | Fabric | 26.3 | builds, HUD slice implemented, not yet verified in game |
-| LabyMod 4 | up to 26.3 | in progress; the official addon template does not list 26.4 yet |
+| LabyMod 4 | up to 26.3 | builds and packages, not verified in a client; the official addon template does not list 26.4 yet |
 
 Version sources and the one API difference between 26.3 and 26.4 are in [docs/compatibility.md](docs/compatibility.md).
 

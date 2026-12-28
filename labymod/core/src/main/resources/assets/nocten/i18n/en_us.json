@@ -1,0 +1,50 @@
+{
+  "nocten": {
+    "settings": {
+      "name": "Nocten",
+      "enabled": {
+        "name": "Enabled",
+        "description": "Enable or disable Nocten HUD widgets."
+      },
+      "curvature": {
+        "name": "Curvature",
+        "description": "Curvature of the hotbar thread (0.0 flat to 1.6 arched)."
+      },
+      "loreMode": {
+        "name": "Lore Mode",
+        "description": "Controls how item lore lines are presented in the Item Lore widget.",
+        "entries": {
+          "compact": "Compact",
+          "expanded": "Expanded",
+          "original": "Original",
+          "structured": "Structured",
+          "disabled": "Disabled"
+        }
+      },
+      "loreDurationMs": {
+        "name": "Lore Duration (ms)",
+        "description": "Maximum duration in milliseconds that the item lore preview stays visible."
+      },
+      "reducedMotion": {
+        "name": "Reduced Motion",
+        "description": "Snaps the selection diamond immediately and removes lore dwell and fade."
+      }
+    },
+    "hudWidgetCategory": {
+      "nocten": {
+        "name": "Nocten",
+        "description": "Curved hotbar thread and timed item-lore widgets."
+      }
+    },
+    "hudWidget": {
+      "nocten_hotbar": {
+        "name": "Nocten Hotbar",
+        "description": "Curved hotbar thread with nine slots and a spring selection diamond."
+      },
+      "nocten_lore": {
+        "name": "Nocten Item Lore",
+        "description": "Timed item-lore pennant card for the selected hotbar slot."
+      }
+    }
+  }
+}
