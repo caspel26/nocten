@@ -49,9 +49,17 @@ public final class PrismScreen extends Canvas {
 	private Set<String> locked = Set.of();
 	private final List<Col> cols = new ArrayList<>();
 	private final List<String[]> unused = new ArrayList<>(); // id, label, note
+	// Pack facts, read off the render thread (scanAsync) and kept until the next resource reload. Only touched on the
+	// render thread: background scans hand their results back through Minecraft.execute.
 	private static final Map<String, Set<Kind>> brings = new HashMap<>();
 	private static final Map<String, String> resolution = new HashMap<>();
-	private static final Map<String, Tex> textures = new HashMap<>();
+	private static final Map<String, java.util.Optional<String>> compat = new HashMap<>();
+	private static final Map<String, java.util.Optional<Tex>> textures = new HashMap<>();
+	/** Pack ids being scanned now, the cache generation (a reload starts a new one), and how many scans ran. */
+	private static final Set<String> pending = new HashSet<>();
+	private static int generation, scans;
+	private record Facts(String id, Set<Kind> kinds, int resolution, String compat, Map<String, Tex> textures) {}
+	private boolean built;
 
 	private int column, row;
 	/** "Try": the diamond under the mouse, shown as if chosen (row, column), or -1. */
@@ -65,11 +73,16 @@ public final class PrismScreen extends Canvas {
 
 	public PrismScreen(Screen parent) { super("Nocten Prism", parent); }
 
+	/** Built once when the screen opens; a resize (which runs init again) keeps the columns and never rescans. */
 	@Override
 	protected void init() {
 		super.init();
-		rebuild();
+		if (!built) { built = true; rebuild(); }
 	}
+
+	/** Test hooks: true while packs are being read in the background, and how many background scans have run. */
+	public static boolean scanning() { return !pending.isEmpty(); }
+	public static int scans() { return scans; }
 
 	/** Re-reads the repository and the mix (on open, after a reload, after every change). */
 	private void rebuild() {
@@ -82,61 +95,110 @@ public final class PrismScreen extends Canvas {
 		String focusId = column >= 0 && column < cols.size() ? cols.get(column).id() : null;
 		cols.clear();
 		Pack server = null;
+		java.util.LinkedHashMap<String, Pack> need = new java.util.LinkedHashMap<>();
 		for (String id : inUse) {
 			Pack p = repo.getPack(id);
 			if (p == null) continue;
-			if (!PrismRuntime.isMod(p)) scan(p); // mod resources add their own assets; they are not a pack you pick
+			// mod resources add their own assets; they are not a pack you pick
+			if (!PrismRuntime.isMod(p) && (!brings.containsKey(id) || !compat.containsKey(id))) need.put(id, p);
 			if (PrismRuntime.isServer(p)) { if (server == null) server = p; continue; }
 			if (PrismRuntime.isMod(p)) continue;
 			boolean game = "vanilla".equals(id);
-			String compat = game ? null : compatibility(p);
-			cols.add(new Col(id, game ? "Default" : p.getTitle().getString(), game ? "Game" : compat != null ? compat : sub(id), compat != null, false));
+			String note = game ? null : cachedCompat(id);
+			cols.add(new Col(id, game ? "Default" : p.getTitle().getString(), game ? "Game" : note != null ? note : sub(id), note != null, false));
 		}
 		cols.add(new Col(server == null ? null : server.getId(), "Server pack", "Locked", false, true));
 		unused.clear();
 		for (Pack p : repo.getAvailablePacks()) {
 			if (inUse.contains(p.getId()) || PrismRuntime.locked(p)) continue;
-			String note = compatibility(p);
+			if (!compat.containsKey(p.getId())) need.put(p.getId(), p);
+			String note = cachedCompat(p.getId());
 			unused.add(new String[] {p.getId(), p.getTitle().getString(), note});
 		}
 		column = 0;
 		for (int i = 0; i < cols.size(); i++) if (cols.get(i).id() != null && cols.get(i).id().equals(focusId)) column = i;
 		if (focusId == null) column = Math.max(0, cols.size() - 2);
+		scanAsync(need.values());
 	}
 
-	// ---- pack facts (cached until the next reload) ----
-	private static void scan(Pack p) {
-		if (brings.containsKey(p.getId())) return;
+	private static String cachedCompat(String id) { return compat.getOrDefault(id, java.util.Optional.empty()).orElse(null); }
+
+	/**
+	 * Reads what each pack brings, its resolution, its format range and the preview textures on the IO pool, never on
+	 * the render thread, and only for packs not read since the last reload. The screen shows "Scanning packs" meanwhile
+	 * and rebuilds when the results are in.
+	 */
+	private static void scanAsync(java.util.Collection<Pack> packs) {
+		List<Pack> todo = new ArrayList<>();
+		for (Pack p : packs) if (pending.add(p.getId())) todo.add(p);
+		if (todo.isEmpty()) return;
+		scans++;
+		int gen = generation;
+		Minecraft mc = Minecraft.getInstance();
+		java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+			List<Facts> out = new ArrayList<>();
+			for (Pack p : todo) out.add(facts(p));
+			return out;
+		}, net.minecraft.util.Util.ioPool()).whenComplete((facts, error) -> mc.execute(() -> {
+			if (gen != generation) return; // a reload cleared the caches meanwhile; that scan is stale
+			for (Pack p : todo) pending.remove(p.getId());
+			if (facts != null) for (Facts f : facts) {
+				brings.put(f.id(), f.kinds());
+				if (f.resolution() > 0) resolution.put(f.id(), f.resolution() + "×");
+				compat.put(f.id(), java.util.Optional.ofNullable(f.compat()));
+				for (String path : allThumbs()) textures.put(f.id() + "|" + path, java.util.Optional.ofNullable(f.textures().get(path)));
+			} else for (Pack p : todo) { // the scan itself failed: show the packs as bringing nothing rather than rescanning
+				brings.putIfAbsent(p.getId(), EnumSet.noneOf(Kind.class));
+				compat.putIfAbsent(p.getId(), java.util.Optional.empty());
+			}
+			if (mc.gui.screen() instanceof PrismScreen ps) ps.rebuild();
+		}));
+	}
+
+	private static List<String> allThumbs() {
+		List<String> out = new ArrayList<>();
+		for (String[] t : THUMBS) out.addAll(List.of(t));
+		return out;
+	}
+
+	/** Background thread: everything Prism shows about one pack. */
+	private static Facts facts(Pack p) {
 		Set<Kind> k = EnumSet.noneOf(Kind.class);
-		if ("vanilla".equals(p.getId())) { k.addAll(List.of(KINDS)); brings.put(p.getId(), k); return; }
 		int[] res = {0};
-		try (var stream = p.open()) {
-			for (PackResources r : stream.toList()) {
-				try (r) {
-					for (String ns : r.getNamespaces(PackType.CLIENT_RESOURCES)) {
-						for (Kind kind : KINDS) {
-							if (k.contains(kind) && (res[0] != 0 || (kind != Kind.BLOCKS && kind != Kind.ITEMS))) continue;
-							if (kind == Kind.SOUNDS && r.getResource(PackType.CLIENT_RESOURCES, Identifier.fromNamespaceAndPath(ns, "sounds.json")) != null) k.add(kind);
-							for (String root : kind.roots()) {
-								r.listResources(PackType.CLIENT_RESOURCES, ns, root, (id, sup) -> {
-									k.add(kind);
-									if (res[0] == 0 && id.getPath().endsWith(".png") && (kind == Kind.BLOCKS || kind == Kind.ITEMS)) {
-										try (InputStream in = sup.get(); NativeImage img = NativeImage.read(in)) { res[0] = img.getWidth(); }
-										catch (Exception ignored) { /* no resolution shown */ }
-									}
-								});
-							}
+		if ("vanilla".equals(p.getId())) k.addAll(List.of(KINDS));
+		else if (!PrismRuntime.isMod(p)) scan(p, k, res);
+		String c = "vanilla".equals(p.getId()) ? null : compatibility(p);
+		Map<String, Tex> tex = new HashMap<>();
+		if (!PrismRuntime.isMod(p)) for (String path : allThumbs()) { Tex t = readTexture(p, path); if (t != null) tex.put(path, t); }
+		return new Facts(p.getId(), k, res[0], c, tex);
+	}
+
+	// ---- pack facts (read in the background, cached until the next reload) ----
+	private static void scan(Pack p, Set<Kind> k, int[] res) {
+		try {
+			PrismRuntime.eachResource(p, r -> {
+				for (String ns : r.getNamespaces(PackType.CLIENT_RESOURCES)) {
+					for (Kind kind : KINDS) {
+						if (k.contains(kind) && (res[0] != 0 || (kind != Kind.BLOCKS && kind != Kind.ITEMS))) continue;
+						if (kind == Kind.SOUNDS && r.getResource(PackType.CLIENT_RESOURCES, Identifier.fromNamespaceAndPath(ns, "sounds.json")) != null) k.add(kind);
+						for (String root : kind.roots()) {
+							r.listResources(PackType.CLIENT_RESOURCES, ns, root, (id, sup) -> {
+								k.add(kind);
+								if (res[0] == 0 && id.getPath().endsWith(".png") && (kind == Kind.BLOCKS || kind == Kind.ITEMS)) {
+									try (InputStream in = sup.get(); NativeImage img = NativeImage.read(in)) { res[0] = img.getWidth(); }
+									catch (Exception ignored) { /* no resolution shown */ }
+								}
+							});
 						}
 					}
 				}
-			}
-		} catch (Exception ignored) { /* an unreadable pack brings nothing we can show */ }
-		brings.put(p.getId(), k);
-		if (res[0] > 0) resolution.put(p.getId(), res[0] + "×");
+			});
+		} catch (RuntimeException ignored) { /* an unreadable pack brings nothing we can show */ }
 	}
 
 	private static String sub(String id) {
 		String r = resolution.get(id);
+		if (!brings.containsKey(id)) return "Scanning…";
 		Set<Kind> k = brings.getOrDefault(id, Set.of());
 		if (r != null) return r;
 		if (k.size() == 1) return k.iterator().next().label();
@@ -158,35 +220,33 @@ public final class PrismScreen extends Canvas {
 		}
 	}
 
-	/** A texture as the pack at {@code id} (or the first pack below it that has it) supplies it. */
+	/** A texture as the pack at {@code id} (or the first pack below it that has it) supplies it; null until scanned. */
 	private Tex texture(String id, String path) {
-		int from = inUse.indexOf(id);
-		for (int i = from; i >= 0; i--) {
-			String pid = inUse.get(i);
-			String key = pid + "|" + path;
-			if (textures.containsKey(key)) { Tex t = textures.get(key); if (t != null) return t; continue; }
-			Tex t = null;
-			Pack p = repo.getPack(pid);
-			if (p != null) {
-				try (var stream = p.open()) {
-					for (PackResources r : stream.toList()) {
-						try (r) {
-							var sup = r.getResource(PackType.CLIENT_RESOURCES, Identifier.withDefaultNamespace(path));
-							if (sup == null || t != null) continue;
-							try (InputStream in = sup.get(); NativeImage img = NativeImage.read(in)) {
-								int w = img.getWidth(), h = Math.min(img.getHeight(), w); // first frame of an animation
-								int[] px = new int[w * h];
-								for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) px[y * w + x] = img.getPixel(x, y);
-								t = new Tex(w, h, px);
-							}
-						}
-					}
-				} catch (Exception ignored) { /* no preview */ }
-			}
-			textures.put(key, t);
-			if (t != null) return t;
+		for (int i = inUse.indexOf(id); i >= 0; i--) {
+			var t = textures.get(inUse.get(i) + "|" + path);
+			if (t == null) { if (brings.containsKey(inUse.get(i)) || pending.contains(inUse.get(i))) return null; continue; } // mods: never scanned
+			if (t.isPresent()) return t.get();
 		}
 		return null;
+	}
+
+	/** Background thread: the first frame of a texture from one pack, or null. Every resource it opens is closed. */
+	private static Tex readTexture(Pack p, String path) {
+		Tex[] t = {null};
+		try {
+			PrismRuntime.eachResource(p, r -> {
+				if (t[0] != null) return;
+				var sup = r.getResource(PackType.CLIENT_RESOURCES, Identifier.withDefaultNamespace(path));
+				if (sup == null) return;
+				try (InputStream in = sup.get(); NativeImage img = NativeImage.read(in)) {
+					int w = img.getWidth(), h = Math.min(img.getHeight(), w); // first frame of an animation
+					int[] px = new int[w * h];
+					for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) px[y * w + x] = img.getPixel(x, y);
+					t[0] = new Tex(w, h, px);
+				} catch (Exception ignored) { /* no preview */ }
+			});
+		} catch (RuntimeException ignored) { /* no preview */ }
+		return t[0];
 	}
 
 	/** Draws a texture pixel by pixel (h gu tall), tiled across w gu; tint multiplies (grass is grey until tinted). */
@@ -383,6 +443,7 @@ public final class PrismScreen extends Canvas {
 		}
 		reloadBox = null;
 		if (reloading) Ui.textRight(g, "Reloading…", right, uy, T, Ui.dim(), Ui.STRONG);
+		else if (scanning()) Ui.textRight(g, "Scanning packs…", right, uy, T, Ui.dim(), Ui.STRONG);
 		else if (PrismRuntime.needsReload()) {
 			String s = "Reload to apply";
 			float w = Ui.width(s, Ui.STRONG, T);
@@ -442,9 +503,12 @@ public final class PrismScreen extends Canvas {
 		Minecraft mc = Minecraft.getInstance();
 		mc.reloadResourcePacks().thenRun(() -> mc.execute(() -> {
 			reloading = false;
+			generation++; // results of scans still running belong to the old resources
 			brings.clear();
 			resolution.clear();
+			compat.clear();
 			textures.clear();
+			pending.clear();
 			rebuild();
 		}));
 	}

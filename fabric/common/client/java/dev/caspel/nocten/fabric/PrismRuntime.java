@@ -118,6 +118,7 @@ public final class PrismRuntime {
 	public static List<PackResources> apply(PackRepository repo, List<PackResources> opened) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc == null || mc.getResourcePackRepository() != repo) return opened; // data packs, or too early
+		List<PackResources> extra = new ArrayList<>(); // opened here for packs the mix puts in
 		try {
 			PrismMix mix = effective();
 			if (mix.isEmpty()) { applied = null; return opened; }
@@ -140,7 +141,9 @@ public final class PrismRuntime {
 				if (rs == null) { // put in by the mix: open it from the repository
 					Pack p = repo.getPack(id);
 					if (p == null) continue;
-					rs = p.open().toList();
+					rs = new ArrayList<>();
+					try (var stream = p.open()) { stream.forEach(rs::add); }
+					extra.addAll(rs);
 				}
 				Set<PrismMix.Kind> hide = hidden.get(id);
 				for (PackResources r : rs) out.add(hide == null || hide.isEmpty() ? r : new FilteredPack(r, hide));
@@ -152,7 +155,33 @@ public final class PrismRuntime {
 		} catch (RuntimeException e) {
 			lastError = "Prism mix not applied: " + e.getMessage();
 			applied = null;
+			for (PackResources r : extra) closeQuietly(r); // the game gets its own list back; what Prism opened is closed
 			return opened;
 		}
+	}
+
+	/**
+	 * Runs {@code body} on every resource a pack opens (its main resources and its overlays) and closes each one, even
+	 * when {@code body} throws for one of them. {@link Pack#open()} opens all of them before the stream is returned, so
+	 * stopping at the first failure would leave the rest open. The first failure is rethrown once all are closed.
+	 */
+	static void eachResource(Pack p, java.util.function.Consumer<PackResources> body) {
+		RuntimeException[] failed = {null};
+		try (var stream = p.open()) {
+			stream.forEach(r -> {
+				try {
+					if (failed[0] == null) body.accept(r);
+				} catch (RuntimeException e) {
+					failed[0] = e;
+				} finally {
+					closeQuietly(r);
+				}
+			});
+		}
+		if (failed[0] != null) throw failed[0];
+	}
+
+	static void closeQuietly(PackResources r) {
+		try { r.close(); } catch (RuntimeException ignored) { /* already unusable */ }
 	}
 }

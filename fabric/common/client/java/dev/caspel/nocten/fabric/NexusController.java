@@ -58,7 +58,12 @@ final class NexusController {
 
 	static boolean open() { return NEXUS.isOpen(); }
 
-	static void close() { NEXUS.setOpen(false); }
+	/** Closes Nexus and forgets the slot to restore and the cursor (leaving a world, dying, a screen opening). */
+	static void close() {
+		NEXUS.setOpen(false);
+		restore = -1;
+		cursor = 4;
+	}
 
 	static void toggle(Minecraft mc) {
 		NEXUS.setOpen(!NEXUS.isOpen());
@@ -69,14 +74,14 @@ final class NexusController {
 	}
 
 	private static void run(int i) {
-		NEXUS.setOpen(false);
+		close();
 		ACTIONS[i].run();
 	}
 
 	/** Called every client tick. The slot keys and the wheel move the cursor; the real slot is put back. */
 	static void tick(Minecraft mc) {
-		if (!NEXUS.isOpen() || mc.player == null) return;
-		if (mc.gui.screen() != null) { NEXUS.setOpen(false); return; }
+		if (!NEXUS.isOpen()) return;
+		if (mc.player == null || mc.level == null || !mc.player.isAlive() || mc.gui.screen() != null) { close(); return; }
 		int sel = mc.player.getInventory().getSelectedSlot();
 		if (restore >= 0 && sel != restore) {
 			cursor = sel;
@@ -90,7 +95,7 @@ final class NexusController {
 		boolean enter = InputConstants.isKeyDown(InputConstants.KEY_RETURN) || InputConstants.isKeyDown(InputConstants.KEY_NUMPADENTER);
 		if (enter && !enterDown) { enterDown = true; run(cursor); return; }
 		if (!enter) enterDown = false;
-		if (InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) NEXUS.setOpen(false);
+		if (InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) close();
 	}
 
 	static int cursor() { return cursor; }

@@ -39,6 +39,7 @@ public final class NoctenLaby {
 
 	/** Shows the Nocten rail (ui/02-pause.png) wherever the game opens its pause menu. */
 	public static Screen pauseRail(Screen screen) {
+		if (active() && screen instanceof PauseScreen && HubScreen.escapeClosesNexus()) return null;
 		return active() && screen instanceof PauseScreen p && p.showsPauseMenu() ? new HubScreen(p) : screen;
 	}
 

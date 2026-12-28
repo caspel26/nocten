@@ -26,6 +26,8 @@ public final class WidgetOffsets {
     private final Map<String, Offset> offsets = new HashMap<>();
     private final ArrayDeque<Map<String, Offset>> undo = new ArrayDeque<>();
     private final ArrayDeque<Map<String, Offset>> redo = new ArrayDeque<>();
+    /** The state before the open group (a drag, a burst of nudges), or null when no group is open. */
+    private Map<String, Offset> group;
 
     public Offset get(String id) { return offsets.getOrDefault(id, Offset.ZERO); }
 
@@ -46,7 +48,28 @@ public final class WidgetOffsets {
         offsets.clear();
     }
 
+    /**
+     * Starts a group: every change until {@link #commitGroup()} becomes one undo step (one drag from press to release,
+     * one burst of arrow-key nudges). Starting a group while one is open keeps the open one.
+     */
+    public void beginGroup() {
+        if (group == null) group = copy();
+    }
+
+    /** Ends the open group: one history entry if anything changed. Returns true when an entry was recorded. */
+    public boolean commitGroup() {
+        if (group == null) return false;
+        Map<String, Offset> before = group;
+        group = null;
+        if (before.equals(offsets)) return false;
+        record(before);
+        return true;
+    }
+
+    public boolean inGroup() { return group != null; }
+
     public boolean undo() {
+        commitGroup();
         if (undo.isEmpty()) return false;
         redo.push(copy());
         replace(undo.pop());
@@ -54,6 +77,7 @@ public final class WidgetOffsets {
     }
 
     public boolean redo() {
+        commitGroup();
         if (redo.isEmpty()) return false;
         undo.push(copy());
         replace(redo.pop());
@@ -61,7 +85,11 @@ public final class WidgetOffsets {
     }
 
     private void push() {
-        undo.push(copy());
+        if (group == null) record(copy());
+    }
+
+    private void record(Map<String, Offset> before) {
+        undo.push(before);
         while (undo.size() > HISTORY) undo.removeLast();
         redo.clear();
     }

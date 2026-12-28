@@ -244,7 +244,7 @@ final class NoctenHud {
 	}
 
 	/** The Theme screen's sample: the held item's full lore (or a sample) in the browsed theme, above the hotbar. */
-	static void previewPennant(GuiGraphicsExtractor g, float cxGu) {
+	static void previewPennant(GuiGraphicsExtractor g, float cxGu, float screenW) {
 		Minecraft mc = Minecraft.getInstance();
 		LoreModel m = null;
 		if (mc.player != null && !mc.player.getMainHandItem().isEmpty()) m = model(mc, mc.player, mc.player.getMainHandItem());
@@ -254,13 +254,14 @@ final class NoctenHud {
 			List.of(new LoreModel.Segment("Cooldown: ", 0xFFFFFF, false, false), new LoreModel.Segment("None", 0x55FFFF, false, false))));
 		LoreModel.View v = m.view(5, LoreModel.Mode.EXPANDED, false, true, false, 0);
 		if (!v.visible()) return;
-		drawPennant(g, v.name(), v.rows(), true, v.hiddenLines(), false, cxGu, 296, 640, NoctenState.colors());
+		drawPennant(g, v.name(), v.rows(), true, v.hiddenLines(), false, cxGu, 296, screenW, NoctenState.colors());
 	}
 
 	/**
 	 * Pennant as drawn in ui/01, ui/04 and ui/09: a rounded glass bar centred over the slot, the name in its server colour
 	 * with a diamond, and a short stem in the name colour on the bottom edge. Compact: name, divider, first line, "+n".
-	 * Expanded: a block with every line. Fight: the name only. Coordinates in gu.
+	 * Expanded: a block with every line. Fight: the name only. Coordinates in gu. Never wider than the screen less 4 gu
+	 * on each side: the name and lines that would not fit end with "…" (core TextFit).
 	 */
 	static void drawPennant(GuiGraphicsExtractor g, LoreModel.Segment name, List<LoreModel.Row> rows, boolean expanded, int hidden,
 			boolean original, float slotCx, float bottom, float screenW, Themes.Colors c) {
@@ -269,16 +270,28 @@ final class NoctenHud {
 		String title = original || Ui.ITEM == Ui.NAMES ? name.text() : name.text().toUpperCase(java.util.Locale.ROOT);
 		int nameRgb = Ui.solid(lift(name.color(), c));
 		float nk = original ? 1f : 1.05f, lk = original ? 1f : 0.92f;
-		float nameW = Ui.width(title, nameFace, nk);
+		float maxW = Math.max(40, screenW - 8);
 		String more = hidden > 0 ? "+" + hidden : null;
+		float moreW = more == null ? 0 : Ui.width(more, face, lk);
 		int glass = Ui.alpha(Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
 		int ring = Ui.alpha(Ui.edge(0x18), 0xFFFFFF);
 		if (!expanded || rows.isEmpty()) {
 			LoreModel.Line first = rows.isEmpty() ? null : rows.get(0).line();
+			float budget = maxW - 22 - (more != null ? 8 + moreW : 0); // room for the name, the divider and the line
+			float nameW = Ui.width(title, nameFace, nk);
+			if (first != null) {
+				float lineW = lineWidth(first, face, lk);
+				if (nameW + 13 + lineW > budget) {
+					// the name keeps at least half the room; the line gets the rest
+					float nameMax = Math.max(budget / 2, budget - 13 - lineW);
+					if (nameW > nameMax) { title = clip(title, nameFace, nk, nameMax); nameW = Ui.width(title, nameFace, nk); }
+					first = clip(first, face, lk, budget - nameW - 13);
+				}
+			} else if (nameW > budget) { title = clip(title, nameFace, nk, budget); nameW = Ui.width(title, nameFace, nk); }
 			float w = 8 + 6 + nameW + 8;
 			if (first != null) w += 13 + lineWidth(first, face, lk);
-			if (more != null) w += 8 + Ui.width(more, face, lk);
-			float h = 15, x = Math.clamp(slotCx - w / 2, 4, screenW - 4 - w), y = bottom - h;
+			if (more != null) w += 8 + moreW;
+			float h = 15, x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4), y = bottom - h;
 			Ui.glassShape(g, x, y, w, h, glass, ring);
 			Ui.diamond(g, x + 9, y + h / 2, 4.2f, nameRgb);
 			float tx = x + 15;
@@ -289,29 +302,59 @@ final class NoctenHud {
 				tx += drawLine(g, first, tx, y + 4.2f, lk, face, c);
 			}
 			if (more != null) Ui.text(g, more, tx + 8, y + 4.2f, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
-			Ui.rect(g, Math.clamp(slotCx, x + 8, x + w - 8) - 6.5f, bottom - 1.3f, 13, 1.3f, nameRgb);
+			stem(g, slotCx, x, w, bottom, nameRgb);
 			return;
 		}
-		float lead = 9.6f, w = nameW + 15 + (more != null ? 10 + Ui.width(more, face, lk) : 0);
+		float lead = 9.6f, content = maxW - 16;
+		float titleMax = content - 15 - (more != null ? 10 + moreW : 0);
+		if (Ui.width(title, nameFace, nk * 1.08f) > titleMax) title = clip(title, nameFace, nk * 1.08f, titleMax);
+		float w = Ui.width(title, nameFace, nk) + 15 + (more != null ? 10 + moreW : 0);
 		float bodyH = 0;
-		for (var r : rows) { w = Math.max(w, lineWidth(r.line(), face, lk)); bodyH += r.line().blank() ? lead / 2 : lead; }
-		w += 16;
-		float h = 8 + 11 + 2 + bodyH + 5, x = Math.clamp(slotCx - w / 2, 4, screenW - 4 - w), y = bottom - h;
+		List<LoreModel.Line> lines = new ArrayList<>(rows.size());
+		for (var r : rows) {
+			LoreModel.Line l = r.line().blank() ? r.line() : clip(r.line(), face, lk, content);
+			lines.add(l);
+			if (l != null) w = Math.max(w, lineWidth(l, face, lk));
+			bodyH += r.line().blank() ? lead / 2 : lead;
+		}
+		w = Math.min(w + 16, maxW);
+		float h = 8 + 11 + 2 + bodyH + 5, x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4), y = bottom - h;
 		Ui.glassShape(g, x, y, w, h, glass, ring);
 		Ui.diamond(g, x + 10, y + 12, 4.4f, nameRgb);
 		Ui.text(g, title, x + 16, y + 7, nk * 1.08f, nameRgb, nameFace);
 		if (more != null) Ui.textRight(g, more, x + w - 8, y + 8, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
 		float ty = y + 21;
-		for (var r : rows) {
-			if (!r.line().blank()) drawLine(g, r.line(), x + 8, ty, lk, face, c);
-			ty += r.line().blank() ? lead / 2 : lead;
+		for (int i = 0; i < rows.size(); i++) {
+			LoreModel.Line l = lines.get(i);
+			boolean blank = rows.get(i).line().blank();
+			if (!blank && l != null) drawLine(g, l, x + 8, ty, lk, face, c);
+			ty += blank ? lead / 2 : lead;
 		}
-		Ui.rect(g, Math.clamp(slotCx, x + 8, x + w - 8) - 6.5f, bottom - 1.3f, 13, 1.3f, nameRgb);
+		stem(g, slotCx, x, w, bottom, nameRgb);
+	}
+
+	/** The short stem under the slot, kept on the pennant's bottom edge. */
+	private static void stem(GuiGraphicsExtractor g, float slotCx, float x, float w, float bottom, int rgb) {
+		float sx = w > 16 ? Math.max(x + 8, Math.min(x + w - 8, slotCx)) : x + w / 2;
+		Ui.rect(g, sx - 6.5f, bottom - 1.3f, 13, 1.3f, rgb);
+	}
+
+	/** The style a lore segment is drawn in (see {@link #drawLine}). */
+	private static Style segStyle(Style face, LoreModel.Segment s) {
+		return face.withBold(s.bold() && face == Style.EMPTY).withItalic(s.italic());
+	}
+
+	private static String clip(String s, Style st, float k, float maxW) {
+		return dev.caspel.nocten.core.TextFit.clip(s, maxW, t -> Ui.width(t, st, k));
+	}
+
+	private static LoreModel.Line clip(LoreModel.Line line, Style face, float k, float maxW) {
+		return dev.caspel.nocten.core.TextFit.clip(line, maxW, (seg, t) -> Ui.width(t, segStyle(face, seg), k));
 	}
 
 	private static float lineWidth(LoreModel.Line line, Style face, float k) {
 		float w = 0;
-		for (var s : line.segments()) w += Ui.width(s.text(), face, k);
+		for (var s : line.segments()) w += Ui.width(s.text(), segStyle(face, s), k);
 		return w;
 	}
 
@@ -319,8 +362,7 @@ final class NoctenHud {
 	private static float drawLine(GuiGraphicsExtractor g, LoreModel.Line line, float x, float y, float k, Style face, Themes.Colors c) {
 		float x0 = x;
 		for (var s : line.segments()) {
-			Style st = face.withBold(s.bold() && face == Style.EMPTY).withItalic(s.italic());
-			x += Ui.text(g, s.text(), x, y, k, Ui.solid(lift(s.color(), c)), st);
+			x += Ui.text(g, s.text(), x, y, k, Ui.solid(lift(s.color(), c)), segStyle(face, s));
 		}
 		return x - x0;
 	}

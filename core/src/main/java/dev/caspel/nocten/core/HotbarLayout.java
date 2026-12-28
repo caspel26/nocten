@@ -42,6 +42,16 @@ public record HotbarLayout(int height, double curvature) {
         return base(slotX(slot)) - 46 - (absorption || alt ? 8 : 0) - (actionBar ? 17 : 0);
     }
 
+    /**
+     * Left edge of a span {@code width} wide centred on {@code centre}, kept between the margins of a screen
+     * {@code screenW} wide. Never throws: a span wider than the room between the margins starts at the left margin.
+     */
+    public static double clampSpan(double centre, double width, double screenW, double margin) {
+        double left = centre - width / 2, max = screenW - margin - width;
+        if (!(max > margin) || !(left > margin)) return margin;
+        return Math.min(max, left);
+    }
+
     /** Integer sprite scale, budgeted separately from the continuous layout unit. */
     public int guiScale(int width) {
         return guiScale(width, height, 320, 344, 8);

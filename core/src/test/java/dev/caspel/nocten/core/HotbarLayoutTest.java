@@ -32,6 +32,17 @@ class HotbarLayoutTest {
         assertTrue(hud.pennantBase(1, false, false, false) < 305);
     }
 
+    @Test void clampSpanNeverThrowsAndKeepsTheMargins() {
+        assertEquals(90, HotbarLayout.clampSpan(100, 20, 640, 4));
+        assertEquals(4, HotbarLayout.clampSpan(0, 20, 640, 4));
+        assertEquals(616, HotbarLayout.clampSpan(640, 20, 640, 4));
+        // wider than the room between the margins (Math.clamp would throw here)
+        assertEquals(4, HotbarLayout.clampSpan(320, 700, 640, 4));
+        assertEquals(4, HotbarLayout.clampSpan(320, 632, 640, 4));
+        assertEquals(4, HotbarLayout.clampSpan(320, 10, 6, 4));
+        assertEquals(4, HotbarLayout.clampSpan(Double.NaN, 10, 640, 4));
+    }
+
     @Test void choosesIntegerScaleWithMarginsAtEachTargetHeight() {
         int[] heights = {720, 900, 1080, 1200, 1440};
         int[] expected = {2, 2, 3, 3, 4};

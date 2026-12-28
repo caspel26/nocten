@@ -20,6 +20,55 @@ class WidgetOffsetsTest {
 		assertEquals(WidgetOffsets.LIMIT, w.get("compass").dx());
 	}
 
+	@Test void aDragIsOneUndoStep() {
+		WidgetOffsets w = new WidgetOffsets();
+		w.set("compass", 5, 5, 0);
+		w.beginGroup();
+		for (int i = 1; i <= 200; i++) w.set("compass", 5 + i, 5 - i / 2.0, 0); // 200 drag events
+		assertTrue(w.commitGroup());
+		assertEquals(new WidgetOffsets.Offset(205, -95), w.get("compass"));
+		assertTrue(w.undo());
+		assertEquals(new WidgetOffsets.Offset(5, 5), w.get("compass"), "undo goes back to where the drag started");
+		assertTrue(w.undo());
+		assertEquals(WidgetOffsets.Offset.ZERO, w.get("compass"), "and the step before the drag is still there");
+		assertFalse(w.undo());
+		assertTrue(w.redo());
+		assertTrue(w.redo());
+		assertEquals(new WidgetOffsets.Offset(205, -95), w.get("compass"));
+	}
+
+	@Test void groupsThatChangeNothingLeaveNoEntryAndUndoClosesAnOpenGroup() {
+		WidgetOffsets w = new WidgetOffsets();
+		w.beginGroup();
+		w.set("a", 3, 0, 0);
+		w.set("a", 0, 0, 0);
+		assertFalse(w.commitGroup());
+		assertFalse(w.undo());
+		w.beginGroup();
+		w.beginGroup(); // nested: still one group
+		w.set("a", 1, 0, 0);
+		w.set("a", 2, 0, 0);
+		assertTrue(w.inGroup());
+		assertTrue(w.undo(), "undo while nudging commits the burst first, then undoes it");
+		assertFalse(w.inGroup());
+		assertEquals(WidgetOffsets.Offset.ZERO, w.get("a"));
+		assertTrue(w.redo());
+		assertEquals(new WidgetOffsets.Offset(2, 0), w.get("a"));
+	}
+
+	@Test void historyIsNotExhaustedByOneDrag() {
+		WidgetOffsets w = new WidgetOffsets();
+		for (int k = 0; k < 3; k++) {
+			w.beginGroup();
+			for (int i = 0; i < 500; i++) w.set("x", k * 10 + i * 0.01, 0, 0);
+			w.commitGroup();
+		}
+		int steps = 0;
+		while (w.undo()) steps++;
+		assertEquals(3, steps);
+		assertEquals(WidgetOffsets.Offset.ZERO, w.get("x"));
+	}
+
 	@Test void noOpDoesNotPolluteHistory() {
 		WidgetOffsets w = new WidgetOffsets();
 		assertFalse(w.set("a", 0, 0, 0));

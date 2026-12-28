@@ -123,8 +123,25 @@ abstract class Canvas extends NoctenScreen {
 	}
 	protected boolean typed(String s) { return false; }
 
+	/**
+	 * Modifiers as {@link #key} receives them: 1 Shift, 2 Control (Cmd on macOS), 4 Alt. Minecraft 26.x reports SDL
+	 * modifier bits (Shift 0x3, Control 0xC0, Alt 0x300), which {@link #legacyMods} translates; a raw {@code mods & 2}
+	 * test would see the right Shift key, not Control.
+	 */
 	protected static boolean shift(int mods) { return (mods & 1) != 0; }
 	protected static boolean ctrl(int mods) { return (mods & 2) != 0; }
+
+	static int legacyMods(net.minecraft.client.input.InputWithModifiers e) {
+		boolean shift = e.hasShiftDown() || down(InputConstants.KEY_LSHIFT) || down(InputConstants.KEY_RSHIFT);
+		boolean ctrl = e.hasControlDownWithQuirk() || down(InputConstants.KEY_LCONTROL) || down(InputConstants.KEY_RCONTROL);
+		boolean alt = e.hasAltDown() || down(InputConstants.KEY_LALT) || down(InputConstants.KEY_RALT);
+		return (shift ? 1 : 0) | (ctrl ? 2 : 0) | (alt ? 4 : 0);
+	}
+
+	/** Live key state as well as the event's modifier bits (synthetic key events, such as the game test's, carry none). */
+	private static boolean down(int key) {
+		try { return InputConstants.isKeyDown(key); } catch (RuntimeException e) { return false; }
+	}
 	protected static boolean activate(int key) { return key == 257 || key == 335 || key == 32; }
 
 	@Override
@@ -151,7 +168,7 @@ abstract class Canvas extends NoctenScreen {
 	@Override
 	public boolean keyPressed(KeyEvent e) {
 		rawKey = e.key();
-		return key(legacy(e.key()), e.modifiers()) || super.keyPressed(e);
+		return key(legacy(e.key()), legacyMods(e)) || super.keyPressed(e);
 	}
 
 	@Override

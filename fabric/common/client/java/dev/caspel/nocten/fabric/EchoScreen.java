@@ -1,5 +1,6 @@
 package dev.caspel.nocten.fabric;
 
+import dev.caspel.nocten.core.EchoSessions;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -24,11 +25,11 @@ public final class EchoScreen extends Canvas {
 
 	public EchoScreen(Screen parent) { super("Nocten Echo", parent); }
 
-	private static long start(String[] e) { return Long.parseLong(e[1]); }
-	private static long end(String[] e) { return Long.parseLong(e[2]); }
+	private static long start(EchoSessions.Session e) { return e.startedAt(); }
+	private static long end(EchoSessions.Session e) { return e.endedAt(); }
 
-	private static String duration(String[] e) {
-		long min = Math.max(0, (end(e) - start(e)) / 60000);
+	private static String duration(EchoSessions.Session e) {
+		long min = Math.max(0, e.durationMs() / 60000);
 		return min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
 	}
 
@@ -36,7 +37,7 @@ public final class EchoScreen extends Canvas {
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
 		Ui.veil(g, W, H, 0xA0);
-		List<String[]> list = NoctenState.echo();
+		List<EchoSessions.Session> list = NoctenState.echo();
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
 		float left = 35, right = W - 35;
@@ -57,7 +58,7 @@ public final class EchoScreen extends Canvas {
 		for (int i = 0; i < n; i++) longest = Math.max(longest, end(list.get(i)) - start(list.get(i)));
 		float[] px = new float[n], py = new float[n];
 		for (int i = 0; i < n; i++) {
-			String[] e = list.get(i);
+			EchoSessions.Session e = list.get(i);
 			px[i] = left + (right - left) * (float) ((start(e) + end(e)) / 2 - t0) / span;
 			py[i] = base - (base - top) * (0.35f + 0.65f * (float) (end(e) - start(e)) / longest);
 		}
@@ -94,9 +95,9 @@ public final class EchoScreen extends Canvas {
 		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
 		if (n == 0) Ui.text(g, "Sessions appear here after you leave a world or server.", left + 40, fy, 1f, Ui.WHITE, Ui.STRONG);
 		else {
-			String[] e = list.get(focus);
+			EchoSessions.Session e = list.get(focus);
 			float fx = left + 40;
-			fx += Ui.text(g, e[0], fx, fy - 1.8f, Ui.H1, Ui.WHITE, Ui.TITLE) + 8;
+			fx += Ui.text(g, e.label(), fx, fy - 1.8f, Ui.H1, Ui.WHITE, Ui.TITLE) + 8;
 			fx += Ui.text(g, duration(e), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
 			Ui.text(g, WHEN.format(Instant.ofEpochMilli(start(e))), fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
@@ -105,14 +106,14 @@ public final class EchoScreen extends Canvas {
 		// The list, two columns.
 		float colW = (right - left - 20) / 2;
 		for (int i = 0; i < Math.min(n, 8); i++) {
-			String[] e = list.get(i);
+			EchoSessions.Session e = list.get(i);
 			float cx = left + (i % 2) * (colW + 20), cy = fy + 27 + (i / 2) * 18;
 			boolean on = i == focus;
-			Ui.text(g, e[0], cx, cy, 1f, on ? Ui.WHITE : Ui.alpha(0xF0, 0xFFFFFF), Ui.STRONG);
+			Ui.text(g, e.label(), cx, cy, 1f, on ? Ui.WHITE : Ui.alpha(0xF0, 0xFFFFFF), Ui.STRONG);
 			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
 			Ui.textRight(g, d, cx + colW, cy, 1f, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
 			Ui.textRight(g, when, cx + colW - Ui.width(d, Ui.STRONG) - 12, cy, 1f, Ui.dim(), Ui.STRONG);
-			if (on) Ui.rect(g, cx, cy + 10.4f, Ui.width(e[0], Ui.STRONG), 1, Ui.solid(c.structure()));
+			if (on) Ui.rect(g, cx, cy + 10.4f, Ui.width(e.label(), Ui.STRONG), 1, Ui.solid(c.structure()));
 		}
 		float by = fy + 27 + 4 * 18 + 6;
 		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);

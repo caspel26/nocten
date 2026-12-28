@@ -62,7 +62,24 @@ public final class ThemeScreen extends Canvas {
 	}
 
 	/** Test hooks: open on a tab, a role. */
-	public ThemeScreen tab(int i) { tab = Math.floorMod(i, TABS.length); focus = 0; return this; }
+	public ThemeScreen tab(int i) { setTab(i); return this; }
+
+	/** Switches tab. The row boxes drawn for the previous tab are dropped: its rows are not this tab's rows. */
+	private void setTab(int i) {
+		tab = Math.floorMod(i, TABS.length);
+		focus = 0;
+		dragging = -1;
+		rowBoxes.clear();
+		sliderBoxes.clear();
+	}
+
+	/** Test hooks: the focused row, and the gu centre of a panel row's label after the first frame. */
+	public int focus() { return focus; }
+	public float[] rowPoint(int row) {
+		if (row >= rowBoxes.size()) return null;
+		Ui.Rect b = rowBoxes.get(row);
+		return new float[] {b.x() + 14, b.y() + b.h() / 2};
+	}
 	public ThemeScreen role(int i) { role = Math.floorMod(i, Role.values().length); return this; }
 
 	/** Gu position of a panel slider at value t (for the game test's real mouse drag). */
@@ -157,7 +174,7 @@ public final class ThemeScreen extends Canvas {
 		thread(g, c, l, r);
 		inspector(g, c, (l + r) / 2 - 81, 66.6f);
 		thumbnails(g, c);
-		NoctenHud.previewPennant(g, W / 2f);
+		NoctenHud.previewPennant(g, W / 2f, W);
 		menu(g, c);
 	}
 
@@ -401,7 +418,8 @@ public final class ThemeScreen extends Canvas {
 	private void hover() {
 		if (mx == lastMx && my == lastMy) return;
 		lastMx = mx; lastMy = my;
-		for (int i = 0; i < rowBoxes.size(); i++) if (rowBoxes.get(i).hit(mx, my)) { focus = i; return; }
+		int n = rows().size();
+		for (int i = 0; i < Math.min(rowBoxes.size(), n); i++) if (rowBoxes.get(i).hit(mx, my)) { focus = i; return; }
 	}
 
 	@Override
@@ -421,7 +439,7 @@ public final class ThemeScreen extends Canvas {
 		switch (key) {
 			case 256 -> { NoctenState.cancelDraft(); super.onClose(); }
 			case 257, 335 -> { save(); super.onClose(); }
-			case 258 -> { tab = Math.floorMod(tab + (shift(mods) ? -1 : 1), TABS.length); focus = 0; }
+			case 258 -> setTab(tab + (shift(mods) ? -1 : 1));
 			case 265 -> focus = Math.floorMod(focus - 1, n);
 			case 264 -> focus = Math.floorMod(focus + 1, n);
 			case 263, 262 -> {
@@ -454,7 +472,7 @@ public final class ThemeScreen extends Canvas {
 			return true;
 		}
 		if (button != LEFT && button != RIGHT) return false;
-		for (int i = 0; i < TABS.length; i++) if (tabBoxes[i] != null && tabBoxes[i].hit(x, y)) { tab = i; focus = 0; return true; }
+		for (int i = 0; i < TABS.length; i++) if (tabBoxes[i] != null && tabBoxes[i].hit(x, y)) { setTab(i); return true; }
 		for (int i = 0; i < roleBoxes.length; i++) if (roleBoxes[i] != null && roleBoxes[i].hit(x, y)) { role = i; return true; }
 		for (int i = 0; i < 3; i++) if (channelBoxes[i] != null && channelBoxes[i].hit(x, y)) {
 			focus = rows().size() + i; dragging = 100 + i; slideChannel(x); return true;
@@ -464,10 +482,11 @@ public final class ThemeScreen extends Canvas {
 		if (scopeBox != null && scopeBox.hit(x, y)) { open = 2; return true; }
 		if (resetBox != null && resetBox.hit(x, y)) { setStyle(style().reset()); return true; }
 		if (backBox != null && backBox.hit(x, y)) { save(); super.onClose(); return true; }
-		for (int i = 0; i < rowBoxes.size(); i++) {
+		List<Row> current = rows();
+		for (int i = 0; i < Math.min(rowBoxes.size(), current.size()); i++) {
 			if (!rowBoxes.get(i).hit(x, y)) continue;
 			focus = i;
-			Row r = rows().get(i);
+			Row r = current.get(i);
 			Ui.Rect sb = i < sliderBoxes.size() ? sliderBoxes.get(i) : null;
 			if (r.slider() && sb != null && sb.hit(x, y)) { dragging = i; slideRow(x); }
 			else if (!r.slider()) r.step().accept(button == RIGHT ? -1 : 1);
@@ -477,8 +496,10 @@ public final class ThemeScreen extends Canvas {
 	}
 
 	private void slideRow(double x) {
+		List<Row> current = rows();
+		if (dragging < 0 || dragging >= Math.min(sliderBoxes.size(), current.size())) return;
 		Ui.Rect sb = sliderBoxes.get(dragging);
-		if (sb != null) rows().get(dragging).set().accept(Math.clamp((x - sb.x() - 5) / (sb.w() - 10), 0, 1));
+		if (sb != null && current.get(dragging).slider()) current.get(dragging).set().accept(Math.clamp((x - sb.x() - 5) / (sb.w() - 10), 0, 1));
 	}
 
 	private void slideChannel(double x) {

@@ -38,11 +38,12 @@ public final class NoctenClient implements ClientModInitializer {
 		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> NoctenState.saveSeen());
 		// First world: a one-time welcome.
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
+			NexusController.close(); // never carry Nexus (or its slot to restore) into another world
 			NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer");
 			ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 			if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
 		});
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> { NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); });
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> { NexusController.close(); NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); });
 		// Branded entry on the title screen. In game, the pause menu itself becomes the Nocten rail (GuiMixin).
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (screen instanceof TitleScreen)

@@ -7,9 +7,10 @@ import dev.caspel.nocten.core.SlotSwitchController;
 import java.io.IOException;
 import java.nio.file.Path;
 import dev.caspel.nocten.core.WidgetOffsets;
+import dev.caspel.nocten.core.EchoSessions;
+import dev.caspel.nocten.core.EchoStore;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Properties;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** Process-wide Nocten state: settings (persisted atomically) and the slot controller. */
@@ -17,14 +18,15 @@ public final class NoctenState {
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nocten.properties");
 	private static Settings settings = Settings.defaults();
 	private static SlotSwitchController controller;
-	private static String lastError;
+	/** One error per concern, so a good save of one file never hides the failure of another. */
+	private static String settingsError, layoutError, seenError;
 	private static final Path LAYOUT = FabricLoader.getInstance().getConfigDir().resolve("nocten-layout.properties");
 	private static final Path ECHO = FabricLoader.getInstance().getConfigDir().resolve("nocten-echo.properties");
 	private static final Path ONBOARDED = FabricLoader.getInstance().getConfigDir().resolve("nocten-onboarded");
 	private static final Path SEEN = FabricLoader.getInstance().getConfigDir().resolve("nocten-seen.properties");
 	private static SeenItems seen;
 	private static WidgetOffsets offsets = new WidgetOffsets();
-	private static final List<String[]> echo = new ArrayList<>(); // label, start, end (newest first)
+	private static final List<EchoSessions.Session> echo = new ArrayList<>(); // newest first
 	private static String echoLabel;
 	private static long echoStart;
 
@@ -34,11 +36,11 @@ public final class NoctenState {
 		try {
 			settings = Settings.load(FILE);
 		} catch (IOException e) {
-			lastError = "Could not read settings, using defaults: " + e.getMessage();
+			settingsError = "Could not read settings, using defaults: " + e.getMessage();
 			settings = Settings.defaults();
 		}
 		controller = null;
-		try { offsets = WidgetOffsets.load(LAYOUT); } catch (IOException e) { offsets = new WidgetOffsets(); lastError = "Could not read layout: " + e.getMessage(); }
+		try { offsets = WidgetOffsets.load(LAYOUT); } catch (IOException e) { offsets = new WidgetOffsets(); layoutError = "Could not read layout: " + e.getMessage(); }
 		loadEcho();
 		ClientPrefs.load();
 		if (!onboarded() && ClientPrefs.pulseSeen() == null) ClientPrefs.pulseSeen(Pulse.release());
@@ -50,7 +52,7 @@ public final class NoctenState {
 		if (seen == null || seen.capacity() != cap) {
 			SeenItems s = new SeenItems(cap);
 			try { s.restore(dev.caspel.nocten.core.SeenStore.load(SEEN, cap)); }
-			catch (IOException e) { lastError = "Could not read seen items: " + e.getMessage(); }
+			catch (IOException e) { seenError = "Could not read seen items: " + e.getMessage(); }
 			if (seen != null) s.restore(seen.snapshot());
 			seen = s;
 		}
@@ -60,8 +62,8 @@ public final class NoctenState {
 	/** Writes the seen-items list; called when leaving a world and when the game closes. */
 	public static void saveSeen() {
 		if (seen == null || !settings.active().trackSeen()) return;
-		try { dev.caspel.nocten.core.SeenStore.save(SEEN, seen.snapshot(), seen.capacity()); }
-		catch (IOException e) { lastError = "Could not save seen items: " + e.getMessage(); }
+		try { dev.caspel.nocten.core.SeenStore.save(SEEN, seen.snapshot(), seen.capacity()); seenError = null; }
+		catch (IOException e) { seenError = "Could not save seen items: " + e.getMessage(); }
 	}
 
 	/** Forget every seen item (Settings > Item lore). */
@@ -76,7 +78,7 @@ public final class NoctenState {
 	public static WidgetOffsets offsets() { return offsets; }
 
 	public static void saveOffsets() {
-		try { offsets.save(LAYOUT); lastError = null; } catch (IOException e) { lastError = "Could not save layout: " + e.getMessage(); }
+		try { offsets.save(LAYOUT); layoutError = null; } catch (IOException e) { layoutError = "Could not save layout: " + e.getMessage(); }
 	}
 
 	public static boolean onboarded() { return java.nio.file.Files.exists(ONBOARDED); }
@@ -86,41 +88,28 @@ public final class NoctenState {
 	}
 
 	// ---- Echo: local play sessions, never leave the machine.
-	public static List<String[]> echo() { return echo; }
+	public static List<EchoSessions.Session> echo() { return java.util.Collections.unmodifiableList(echo); }
 
 	public static void echoStart(String label) { echoLabel = label; echoStart = System.currentTimeMillis(); }
 
 	public static void echoEnd() {
 		if (echoLabel == null) return;
-		echo.add(0, new String[] {echoLabel, Long.toString(echoStart), Long.toString(System.currentTimeMillis())});
-		while (echo.size() > 50) echo.remove(echo.size() - 1);
+		echo.add(0, new EchoSessions.Session(echoLabel, Math.max(0, echoStart), Math.max(echoStart, System.currentTimeMillis())));
+		while (echo.size() > EchoStore.CAPACITY) echo.remove(echo.size() - 1);
 		echoLabel = null;
 		saveEcho();
 	}
 
 	public static void echoClear() { echo.clear(); saveEcho(); }
 
+	/** Bad entries are dropped by core {@link EchoStore}; an unreadable file means an empty history. */
 	private static void loadEcho() {
 		echo.clear();
-		Properties p = new Properties();
-		try (var in = java.nio.file.Files.newInputStream(ECHO)) { p.load(in); } catch (IOException | IllegalArgumentException e) { return; }
-		for (int i = 0; i < 50; i++) {
-			String v = p.getProperty("s." + i);
-			if (v == null) break;
-			String[] parts = v.split("\\|");
-			if (parts.length == 3) echo.add(parts);
-		}
+		try { echo.addAll(EchoStore.load(ECHO)); } catch (IOException e) { /* history is a convenience */ }
 	}
 
 	private static void saveEcho() {
-		Properties p = new Properties();
-		for (int i = 0; i < echo.size(); i++) p.setProperty("s." + i, String.join("|", echo.get(i)));
-		try {
-			java.nio.file.Files.createDirectories(ECHO.getParent());
-			Path tmp = java.nio.file.Files.createTempFile(ECHO.getParent(), ".nocten-", ".tmp");
-			try (var out = java.nio.file.Files.newOutputStream(tmp)) { p.store(out, "Nocten Echo: local sessions"); }
-			java.nio.file.Files.move(tmp, ECHO, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-		} catch (IOException ignored) { /* history is a convenience */ }
+		try { EchoStore.save(ECHO, echo); } catch (IOException ignored) { /* history is a convenience */ }
 	}
 
 	/** The settings in effect: the Theme editor's uncommitted draft while it is open, otherwise the saved settings. */
@@ -147,7 +136,7 @@ public final class NoctenState {
 		settings = draft;
 		draft = null;
 		controller = null;
-		try { settings.save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save settings: " + e.getMessage(); }
+		saveSettings();
 	}
 
 	static void cancelDraft() {
@@ -177,7 +166,20 @@ public final class NoctenState {
 		return style().material().blur();
 	}
 
-	public static String lastError() { return lastError; }
+	/** The first problem to show (settings, then layout, then seen items), or null. */
+	public static String lastError() {
+		return settingsError != null ? settingsError : layoutError != null ? layoutError : seenError;
+	}
+
+	private static void saveSettings() {
+		try { settings.save(FILE); settingsError = null; } catch (IOException e) { settingsError = "Could not save settings: " + e.getMessage(); }
+	}
+
+	/** Test hooks: Nexus state, and the per-concern errors. */
+	public static boolean nexusOpen() { return NexusController.open(); }
+	public static String settingsError() { return settingsError; }
+	public static String layoutError() { return layoutError; }
+	public static void settingsError(String e) { settingsError = e; }
 
 	/** Replaces the active profile and saves. The controller is rebuilt on the next frame. */
 	public static void update(Settings.Profile profile) {
@@ -185,12 +187,7 @@ public final class NoctenState {
 		profiles.put(settings.activeProfile(), profile);
 		settings = new Settings(settings.activeProfile(), profiles);
 		controller = null;
-		try {
-			settings.save(FILE);
-			lastError = null;
-		} catch (IOException e) {
-			lastError = "Could not save settings: " + e.getMessage();
-		}
+		saveSettings();
 	}
 
 	/** Switches the active profile without writing the settings file (Shift does this on its own). */
@@ -207,13 +204,13 @@ public final class NoctenState {
 		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
 		settings = new Settings(settings.activeProfile(), profiles);
 		controller = null;
-		try { settings.save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save settings: " + e.getMessage(); }
+		saveSettings();
 	}
 
 	public static void select(String profileId) {
 		settings = new Settings(profileId, settings.profiles());
 		controller = null;
-		try { settings.save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save settings: " + e.getMessage(); }
+		saveSettings();
 	}
 
 	static SlotSwitchController controller(int selected) {

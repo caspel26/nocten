@@ -100,7 +100,7 @@ public final class SettingsScreen extends Canvas {
 			() -> f().criticalBorders(), v -> feat(x -> x.withCriticalBorders(v)));
 		all.add(new Row("Accessibility", "Theme", () -> "Colours for the thread, selection and pennant. Measured contrast for every theme is in docs/accessibility.md.",
 			"Lilac Nights", Type.CYCLE, null, null, null, () -> p().style().displayName(), null, null,
-			d -> set(x -> x.withTheme(Themes.values()[Math.floorMod(p().theme().ordinal() + d, Themes.values().length)])), null));
+			d -> set(x -> x.withTheme(Themes.values()[Math.floorMod(p().theme().ordinal() + (d == 0 ? 1 : d), Themes.values().length)])), null));
 		all.add(new Row("Accessibility", "Theme editor", () -> "Browse the five themes on your live HUD, with contrast checked on day, snow, night and combat scenes.",
 			null, Type.LINK, null, null, null, () -> "Open", null, null, d -> open(new ThemeScreen(this)), null));
 		// Server.
@@ -211,6 +211,9 @@ public final class SettingsScreen extends Canvas {
 		shown = all.stream().filter(r -> q.isEmpty() ? r.cat().equals(CATS[cat])
 			: (r.label() + " " + r.help().get()).toLowerCase(Locale.ROOT).contains(q)).toList();
 		selected = Math.clamp(selected, 0, Math.max(0, shown.size() - 1));
+		// The hit boxes belong to the rows drawn last frame; a new list must not be hovered or clicked through them.
+		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
+		dragging = -1;
 	}
 
 	// ---- drawing ----
@@ -223,6 +226,22 @@ public final class SettingsScreen extends Canvas {
 		Ui.Rect b = controlBoxes.get(row);
 		return new float[] {ox + b.x() + b.w() / 2, b.y() + b.h() / 2};
 	}
+
+	/** Test hooks: the gu centre of a row's label and of one option of a choice row (after the first frame), the focus. */
+	public float[] rowPoint(int row) {
+		if (row >= rowBoxes.size()) return null;
+		Ui.Rect b = rowBoxes.get(row);
+		return new float[] {ox + b.x() + 24, b.y() + b.h() / 2};
+	}
+
+	public float[] choicePoint(int row, int option) {
+		if (row >= choiceBoxes.size() || choiceBoxes.get(row) == null || option >= choiceBoxes.get(row).length) return null;
+		Ui.Rect b = choiceBoxes.get(row)[option];
+		return new float[] {ox + b.x() + b.w() / 2, b.y() + b.h() / 2};
+	}
+
+	public int selectedRow() { return selected; }
+	public int rowCount() { return shown.size(); }
 
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
@@ -312,7 +331,7 @@ public final class SettingsScreen extends Canvas {
 		}
 		// Detail column.
 		if (!shown.isEmpty()) {
-			Row r = shown.get(selected);
+			Row r = shown.get(Math.clamp(selected, 0, shown.size() - 1));
 			float dw = W - 16 - detailX;
 			float y = Ui.paragraph(g, r.label(), detailX, 37, Ui.H2, dw, 13, Ui.WHITE, Ui.TITLE) + 3;
 			y = Ui.paragraph(g, r.help().get(), detailX, y, Ui.BODY, dw, 10.5f, Ui.dim(), Ui.STRONG);
@@ -327,7 +346,7 @@ public final class SettingsScreen extends Canvas {
 		lastMx = mx; lastMy = my;
 		if (first) return; // a pointer resting where the screen opens must not steal the keyboard focus
 		lastMx = mx; lastMy = my;
-		for (int i = 0; i < rowBoxes.size(); i++) if (rowBoxes.get(i).hit(mx - ox, my)) { selected = i; return; }
+		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) if (rowBoxes.get(i).hit(mx - ox, my)) { selected = i; return; }
 	}
 
 	// ---- input ----
@@ -354,14 +373,18 @@ public final class SettingsScreen extends Canvas {
 		switch (key) {
 			case 265 -> selected = Math.floorMod(selected - 1, shown.size());
 			case 264 -> selected = Math.floorMod(selected + 1, shown.size());
-			case 263 -> shown.get(selected).step().accept(-1);
-			case 262 -> shown.get(selected).step().accept(1);
+			case 263, 262 -> { if (steps(shown.get(selected))) shown.get(selected).step().accept(key == 262 ? 1 : -1); }
 			case 258 -> { query = ""; cat = Math.floorMod(cat + (shift(mods) ? -1 : 1), CATS.length); selected = 0; refresh(); }
 			case 257, 335 -> activateRow(shown.get(selected));
 			case 32 -> { if (!query.isEmpty()) return false; activateRow(shown.get(selected)); }
 			default -> { return false; }
 		}
 		return true;
+	}
+
+	/** Rows Left/Right change. Links (Forget, Theme editor), keys and notes only react to Enter or a click. */
+	private static boolean steps(Row r) {
+		return switch (r.type()) { case TOGGLE, SLIDER, CHOICE, CYCLE -> true; case LINK, KEY, NOTE -> false; };
 	}
 
 	private void activateRow(Row r) {
@@ -384,13 +407,17 @@ public final class SettingsScreen extends Canvas {
 		if (profileBox != null && profileBox.hit(x, y)) { cycleTarget(button == RIGHT ? -1 : 1); return true; }
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
 		for (int i = 0; i < CATS.length; i++) if (catBoxes[i] != null && catBoxes[i].hit(x, y)) { query = ""; cat = i; selected = 0; refresh(); return true; }
-		for (int i = 0; i < rowBoxes.size(); i++) {
+		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) {
 			if (!rowBoxes.get(i).hit(x, y)) continue;
 			selected = i;
 			Row r = shown.get(i);
 			Ui.Rect[] opts = choiceBoxes.get(i);
 			if (opts != null) {
-				for (int k = 0; k < opts.length; k++) if (opts[k].hit(x, y)) { r.step().accept(k - r.chosen().getAsInt()); return true; }
+				for (int k = 0; k < opts.length; k++) if (opts[k].hit(x, y)) {
+					int d = k - r.chosen().getAsInt();
+					if (d != 0) r.step().accept(d); // the option already chosen stays chosen (step(0) means "next" for Enter)
+					return true;
+				}
 				return true;
 			}
 			Ui.Rect box = controlBoxes.get(i);
@@ -403,6 +430,7 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	private void slide(double x) {
+		if (dragging < 0 || dragging >= Math.min(controlBoxes.size(), shown.size()) || controlBoxes.get(dragging) == null) { dragging = -1; return; }
 		Ui.Rect box = controlBoxes.get(dragging);
 		shown.get(dragging).setT().accept(Math.clamp((x - box.x() - 5) / (box.w() - 10), 0, 1));
 	}

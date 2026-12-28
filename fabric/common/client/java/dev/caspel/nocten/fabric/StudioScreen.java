@@ -22,6 +22,10 @@ public final class StudioScreen extends Canvas {
 	private double grabX, grabY;
 	private double startDx, startDy;
 	private boolean guideX;
+	/** A burst of arrow-key nudges is one undo step; it ends with another key, a click, or a pause of NUDGE_IDLE ms. */
+	private static final long NUDGE_IDLE = 800;
+	private long lastNudge;
+	private boolean nudging;
 
 	@Override
 	protected boolean blurWorld() { return false; }
@@ -29,6 +33,12 @@ public final class StudioScreen extends Canvas {
 	public StudioScreen() { this(null); }
 
 	public StudioScreen(net.minecraft.client.gui.screens.Screen parent) { super("Nocten Studio", parent); }
+
+	/** Test hook: the GUI-unit centre of a widget's box (Studio draws in GUI units of a 360-tall screen). */
+	public float[] widgetPoint(String id) {
+		int[] b = placed(id, Math.round(W), 360);
+		return new float[] {b[0] + b[2] / 2f, b[1] + b[3] / 2f};
+	}
 
 	@Override
 	protected boolean crispHud() { return false; }
@@ -78,8 +88,21 @@ public final class StudioScreen extends Canvas {
 		}));
 	}
 
+	private void endNudges() {
+		if (!nudging) return;
+		nudging = false;
+		NoctenState.offsets().commitGroup();
+	}
+
+	private void nudge(double dx, double dy) {
+		if (!nudging) { NoctenState.offsets().beginGroup(); nudging = true; }
+		lastNudge = net.minecraft.util.Util.getMillis();
+		move(dx, dy, false);
+	}
+
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
+		if (nudging && net.minecraft.util.Util.getMillis() - lastNudge > NUDGE_IDLE) endNudges();
 		Themes.Colors c = Ui.colors();
 		int w = Math.round(W), h = 360;
 		float m = (float) MARGIN;
@@ -143,6 +166,7 @@ public final class StudioScreen extends Canvas {
 	@Override
 	protected boolean click(double x, double y, int button) {
 		if (button != LEFT) return false;
+		endNudges();
 		for (int i = IDS.size() - 1; i >= 0; i--) {
 			int[] b = placed(IDS.get(i), Math.round(W), 360);
 			if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 6 && y <= b[1] + b[3]) {
@@ -153,6 +177,7 @@ public final class StudioScreen extends Canvas {
 				var o = NoctenState.offsets().get(IDS.get(i));
 				startDx = o.dx();
 				startDy = o.dy();
+				NoctenState.offsets().beginGroup(); // the whole drag, press to release, is one undo step
 				return true;
 			}
 		}
@@ -168,18 +193,25 @@ public final class StudioScreen extends Canvas {
 	}
 
 	@Override
-	protected void release(double x, double y) { dragging = false; guideX = false; }
+	protected void release(double x, double y) {
+		if (dragging) NoctenState.offsets().commitGroup();
+		dragging = false;
+		guideX = false;
+	}
 
 	@Override
 	protected boolean key(int key, int mods) {
 		boolean ctrl = ctrl(mods), shift = shift(mods);
 		double step = shift ? 8 : 1;
+		boolean arrow = key == 263 || key == 262 || key == 265 || key == 264;
+		if (!arrow) endNudges();
+		if (dragging && !arrow) { NoctenState.offsets().commitGroup(); dragging = false; guideX = false; }
 		switch (key) {
 			case 258 -> selected = Math.floorMod(selected + (shift ? -1 : 1), IDS.size());
-			case 263 -> move(-step, 0, false);
-			case 262 -> move(step, 0, false);
-			case 265 -> move(0, -step, false);
-			case 264 -> move(0, step, false);
+			case 263 -> nudge(-step, 0);
+			case 262 -> nudge(step, 0);
+			case 265 -> nudge(0, -step);
+			case 264 -> nudge(0, step);
 			case 90 -> { if (ctrl) NoctenState.offsets().undo(); }
 			case 89 -> { if (ctrl) NoctenState.offsets().redo(); }
 			case 82 -> NoctenState.offsets().reset(IDS.get(selected));
@@ -192,6 +224,8 @@ public final class StudioScreen extends Canvas {
 
 	@Override
 	public void onClose() {
+		endNudges();
+		NoctenState.offsets().commitGroup();
 		NoctenState.saveOffsets();
 		super.onClose();
 	}

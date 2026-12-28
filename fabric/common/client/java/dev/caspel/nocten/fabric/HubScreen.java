@@ -144,6 +144,9 @@ public final class HubScreen extends Canvas {
 		return null;
 	}
 
+	/** Test hook: the labels of the rail entries, top to bottom. */
+	public List<String> labels() { return items.stream().map(Item::label).toList(); }
+
 	private static String prismHint() {
 		return PrismRuntime.effective().name(); // the Prism preset in effect, "Everyday" as in ui/02
 	}
