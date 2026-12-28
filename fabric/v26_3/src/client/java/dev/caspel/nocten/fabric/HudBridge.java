@@ -87,4 +87,9 @@ public final class HudBridge {
 			com.mojang.renderpearl.api.textures.GpuSampler sampler, int x0, int y0, int x1, int y1, float u0, float u1, float v0, float v1, int argb) {
 		((dev.caspel.nocten.fabric.mixin.GuiBlitInvoker) g).nocten$innerBlit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, view, sampler, x0, y0, x1, y1, u0, u1, v0, v1, argb);
 	}
+
+	/** An interface sound (Fx). SimpleSoundInstance.forUI takes a Holder in 26.4 and a SoundEvent in 26.3. */
+	static void uiSound(net.minecraft.client.Minecraft mc, net.minecraft.sounds.SoundEvent e, float pitch, float volume) {
+		mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(e, pitch, volume));
+	}
 }

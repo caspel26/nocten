@@ -95,6 +95,9 @@ public final class NoctenState {
 	// ---- Echo: local play sessions, never leave the machine.
 	public static List<EchoSessions.Session> echo() { return java.util.Collections.unmodifiableList(echo); }
 
+	/** When the current play session started (Echo), or 0 outside a world. */
+	static long sessionStart() { return echoLabel == null ? 0 : echoStart; }
+
 	public static void echoStart(String label) { echoLabel = label; echoStart = System.currentTimeMillis(); }
 
 	public static void echoEnd() {
@@ -226,13 +229,54 @@ public final class NoctenState {
 
 	/** Theme name for the pause rail and the hub: the preset's name, or "Custom". */
 	static String themeName() { return style().displayName(); }
+	/** The theme's colours as they are (editors and tests read these). */
 	public static dev.caspel.nocten.core.Themes.Colors colors() { return style().colors(); }
+
+	/** The colours to draw with: {@link #colors()}, crossfading for 250 ms after a theme change. */
+	static dev.caspel.nocten.core.Themes.Colors shownColors() { return Crossfade.colors(style().colors()); }
+
+	/**
+	 * Theme changes crossfade over 250 ms on the HUD and in every screen (impact pass). Continuous edits (a hue drag,
+	 * changes less than 120 ms apart) follow at once, so sliders never lag. A mixed palette is allocated only while a
+	 * crossfade runs, at most once per millisecond.
+	 */
+	private static final class Crossfade {
+		static final int MS = 250;
+		private static dev.caspel.nocten.core.Themes.Colors from, to, shown;
+		private static long start, lastChange, shownAt = -1;
+
+		static dev.caspel.nocten.core.Themes.Colors colors(dev.caspel.nocten.core.Themes.Colors target) {
+			long now = Fx.millis();
+			if (to == null) { to = shown = from = target; return target; }
+			if (!target.equals(to)) {
+				boolean continuous = now - lastChange < 120;
+				from = continuous ? target : current(now);
+				to = target;
+				start = now;
+				lastChange = now;
+				shownAt = -1;
+			}
+			if (now - start >= MS || from == to) return to;
+			if (shownAt != now) { shown = current(now); shownAt = now; }
+			return shown;
+		}
+
+		private static dev.caspel.nocten.core.Themes.Colors current(long now) {
+			if (from == null || to == null) return to;
+			double t = dev.caspel.nocten.core.Ease.inOutSine((now - start) / (double) MS);
+			return dev.caspel.nocten.core.Ease.mix(from, to, t);
+		}
+	}
 	/** The menu blur radius to render with: the theme's Blur while a Nocten screen is open, vanilla's otherwise. */
 	public static int menuBlur(int vanilla) {
 		if (vanilla < 1) return vanilla;
 		var mc = net.minecraft.client.Minecraft.getInstance();
-		if (mc == null || mc.gui == null || !(mc.gui.screen() instanceof Canvas cv)) return vanilla;
-		return cv.blur(style().material().blur());
+		if (mc == null || mc.gui == null) return vanilla;
+		if (mc.gui.screen() instanceof Canvas cv) return cv.rampedBlur(style().material().blur());
+		Canvas closing = mc.gui.screen() == null ? Canvas.Exit.active() : null;
+		if (closing == null || closing.sharpWorld() != null || closing.frosted() != null) return vanilla;
+		// the exit: the blur ramps back down as the menu fades away
+		return Math.max(1, Math.round(closing.blur(style().material().blur()) * (1 - Canvas.Exit.progress())));
 	}
 
 	/** The first problem to show (settings, then layout, then seen items), or null. */
@@ -251,6 +295,9 @@ public final class NoctenState {
 	public static void highContrast(boolean on) { ClientPrefs.highContrast(on); }
 	public static boolean highContrast() { return ClientPrefs.highContrast(); }
 	public static String previewingProfile() { return previewProfile; }
+
+	/** Test hook: how far the lore pennant is unfurled (1 open, 0 gone). */
+	public static float pennantShown() { return NoctenHud.pennantShown; }
 
 	/** Test hooks: Nexus state, and the per-concern errors. */
 	public static boolean nexusOpen() { return NexusController.open(); }

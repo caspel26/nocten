@@ -1,6 +1,7 @@
 package dev.caspel.nocten.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.caspel.nocten.core.Ease;
 import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
@@ -104,6 +105,7 @@ public final class OnboardingScreen extends Canvas {
 	private void preview() { NoctenState.draft(chosen()); }
 
 	private void go(int s) {
+		if (Math.clamp(s, 0, STEPS - 1) != step) Fx.sound(Fx.Sound.CLICK);
 		step = Math.clamp(s, 0, STEPS - 1);
 		focusRow = 0;
 		narrate("Step " + (step + 1) + " of " + STEPS + ": " + TITLES[step]);
@@ -114,6 +116,7 @@ public final class OnboardingScreen extends Canvas {
 	/** Finish (apply the choices) or Skip (leave everything as it was). Both mark the introduction as seen. */
 	private void finish(boolean apply) {
 		finished = true;
+		Fx.sound(apply ? Fx.Sound.APPLY : Fx.Sound.BACK);
 		if (apply) { preview(); NoctenState.commitDraft(); } else NoctenState.cancelDraft();
 		release();
 		NoctenState.markOnboarded();
@@ -132,11 +135,121 @@ public final class OnboardingScreen extends Canvas {
 
 	// ---- drawing ----
 	@Override
+	protected boolean ownEntrance() { return true; }
+
+	// ---- the opening (impact pass): the mark draws itself, the thread sweeps across, the name and the tagline, then
+	// the card. 1.5 s, or 0.5 s of fades with Reduced motion; any key or click skips it (and still acts). ----
+	private static final int INTRO_MS = 1500, INTRO_REDUCED_MS = 500;
+	private double skipped;
+
+	private double introT() { return sinceOpen() + skipped; }
+
+	private int introLength() { return Fx.travel() ? INTRO_MS : INTRO_REDUCED_MS; }
+
+	/** Fast-forwards the opening so the card is there (input during the opening also acts on the card). */
+	private void skipIntro() { if (introT() < introLength()) skipped += introLength() - introT(); }
+
+	private void intro(GuiGraphicsExtractor g, Themes.Colors c, double t) {
+		float cx = W / 2, size = 84, mx0 = cx - size / 2, my0 = 62;
+		boolean travel = Fx.travel();
+		float out = (float) (1 - Ease.inCubic(Ease.progress(t, introLength() - 320, 320)));
+		if (out <= 0) return;
+		float prev = Fx.fade(out);
+		g.pose().pushMatrix();
+		if (travel) g.pose().translate(0, -(1 - out) * 14);
+		if (!travel) {
+			float a = (float) Ease.outCubic(Ease.progress(t, 0, 260));
+			float p2 = Fx.fade(a);
+			Ui.spriteF(g, "mark_arcs", mx0, my0, size, size, Ui.solid(c.structure()));
+			Ui.spriteF(g, "mark_base", mx0, my0, size, size, Ui.solid(c.selection()));
+			Ui.spriteF(g, "mark_core", mx0, my0, size, size, Ui.solid(c.selection()));
+			Ui.rect(g, cx - 120, my0 + size + 10, 240, 1, Ui.alpha(0.8f, c.structure()));
+			Ui.textCenter(g, "Nocten", cx, my0 + size + 22, 2.4f, Ui.WHITE, Ui.TITLE);
+			Ui.textCenter(g, "Your world, in focus.", cx, my0 + size + 52, Ui.BODY, Ui.dim(), Ui.STRONG);
+			Fx.restore(p2);
+		} else {
+			// the arcs grow upward from their feet
+			float pa = (float) Ease.inOutSine(Ease.progress(t, 80, 520));
+			if (pa > 0) {
+				Fx.clip(g, mx0, my0 + size * (0.585f - 0.46f * pa), mx0 + size, my0 + size * 0.585f);
+				Ui.spriteF(g, "mark_arcs", mx0, my0, size, size, Ui.solid(c.structure()));
+				Fx.unclip(g);
+			}
+			// the base opens from the centre
+			float pb = (float) Ease.outCubic(Ease.progress(t, 0, 420));
+			if (pb > 0) {
+				Fx.clip(g, cx - size * 0.38f * pb, my0 + size * 0.6f, cx + size * 0.38f * pb, my0 + size * 0.8f);
+				Ui.spriteF(g, "mark_base", mx0, my0, size, size, Ui.solid(c.selection()));
+				Fx.unclip(g);
+			}
+			// the diamond lands last, with a small overshoot and a halo
+			double pc = Ease.progress(t, 460, 300);
+			if (pc > 0) {
+				float k = (float) Ease.outBack(pc, 1.6), ccy = my0 + size * 0.45f;
+				if (Fx.lights()) Fx.glowDiamond(g, cx, ccy, size * 0.9f, Ui.alpha((float) (0.55 * Ease.swell(Math.min(1, pc * 0.8 + 0.2))), c.selection()));
+				g.pose().pushMatrix();
+				g.pose().translate(cx, ccy);
+				g.pose().scale(k, k);
+				g.pose().translate(-cx, -ccy);
+				float p3 = Fx.fade((float) Math.min(1, pc * 3));
+				Ui.spriteF(g, "mark_core", mx0, my0, size, size, Ui.solid(c.selection()));
+				Fx.restore(p3);
+				g.pose().popMatrix();
+			}
+			// the thread sweeps out to both sides with a light at each end
+			float ps = (float) Ease.outQuint(Ease.progress(t, 520, 560));
+			if (ps > 0) {
+				float ly = my0 + size + 10, half = 150 * ps;
+				if (Fx.lights()) Fx.glowLine(g, cx - half, ly + 0.5f, cx + half, ly + 0.5f, 7, Ui.alpha(0.25f, c.structure()));
+				Ui.fadeRight(g, cx, ly, half, 1, Ui.alpha(0.9f, c.structure()));
+				g.pose().pushMatrix();
+				g.pose().translate(cx, 0);
+				g.pose().scale(-1, 1);
+				Ui.fadeRight(g, 0, ly, half, 1, Ui.alpha(0.9f, c.structure()));
+				g.pose().popMatrix();
+				Ui.rect(g, cx - Math.min(half, 60), ly, 2 * Math.min(half, 60), 1, Ui.alpha(0.9f, c.structure()));
+				float head = (float) (1 - ps) * 0.9f + 0.1f;
+				if (Fx.lights() && ps < 1) for (int side = -1; side <= 1; side += 2)
+					Fx.streak(g, cx + side * (half - 24), ly + 0.5f, cx + side * half, ly + 0.5f, 4, Ui.alpha(head, c.selection()));
+			}
+			// the name and the tagline
+			float pn = (float) Ease.outCubic(Ease.progress(t, 720, 360));
+			if (pn > 0) {
+				float p4 = Fx.fade(pn);
+				Ui.textCenter(g, "Nocten", cx, my0 + size + 22 + (1 - pn) * 8, 2.4f, Ui.WHITE, Ui.TITLE);
+				Fx.restore(p4);
+			}
+			float pt = (float) Ease.outCubic(Ease.progress(t, 880, 360));
+			if (pt > 0) {
+				float p5 = Fx.fade(pt);
+				Ui.textCenter(g, "Your world, in focus.", cx, my0 + size + 52 + (1 - pt) * 6, Ui.BODY, Ui.dim(), Ui.STRONG);
+				Fx.restore(p5);
+			}
+		}
+		g.pose().popMatrix();
+		Fx.restore(prev);
+	}
+
+	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		// Only the upper part is veiled: the HUD below stays as you will see it.
-		Ui.rect(g, 0, 0, W, H, Ui.alpha(Ui.highContrast() ? 0x90 : 0x50, c.background()));
+		double t = introT();
+		float veil = (float) Ease.outCubic(Ease.progress(t, 0, 220));
+		float vp = Fx.fade(veil);
+		// Only the upper part is veiled: the HUD below stays as you will see it. The opening veils a little more.
+		float cine = (float) (1 - Ease.progress(t, introLength() - 300, 400));
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(Ui.highContrast() ? 0x90 : 0x50 + (int) (0x40 * cine), c.background()));
 		Ui.fadeDown(g, 0, 0, W, 230, Ui.alpha(Ui.highContrast() ? 0xE0 : 0xA8, c.background()));
+		aurora(g, W / 2 - 220, -40, 440, 260, 0.9f);
+		Fx.restore(vp);
+		if (t < introLength()) intro(g, c, t);
+		// The card arrives as the opening leaves; it is laid out from the first frame, so input works at once.
+		float card = (float) Ease.outCubic(Ease.progress(t, introLength() - 260, 320));
+		float cp = enter(g, card, 0, 12);
+		try { card(g, c); } finally { leave(g, cp); }
+	}
+
+	private void card(GuiGraphicsExtractor g, Themes.Colors c) {
 		trackSlots();
 		float cw = 260, cx = W / 2, x = cx - cw / 2, y = 30;
 		float p0 = 14;
@@ -328,6 +441,7 @@ public final class OnboardingScreen extends Canvas {
 
 	@Override
 	protected boolean key(int key, int mods) {
+		skipIntro();
 		if (key == 256) { finish(false); return true; }
 		if (key == 257 || key == 335) {
 			if (step == 2 && nexusOpen && nexusResult == null) { pickNexus(); return true; } // first Enter picks, the next goes on
@@ -393,6 +507,7 @@ public final class OnboardingScreen extends Canvas {
 
 	@Override
 	protected boolean click(double x, double y, int button) {
+		skipIntro();
 		if (button != LEFT) return false;
 		if (nextBox != null && nextBox.hit(x, y)) { next(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { go(step - 1); return true; }

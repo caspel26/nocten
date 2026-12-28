@@ -81,3 +81,24 @@ a Settings toggle and the Theme Tint slider, and that Esc reverts the Theme draf
 `<width>x<height>-s<gui scale>-{hud,pause,settings,hub}.jpg` (JPEG, quality 90, to keep the repository small) for
 1280x720 s2, 1920x1080 s3 and s2, 2560x1440 s4 and s3, 3440x1440 s3 and 854x480 s2. The Settings composition stays
 640 gu wide and is centred on 3440x1440.
+
+## `docs/assets/ingame/motion/` (impact pass: motion contact sheets)
+
+Real framebuffer captures from `NoctenClientGameTest.motion` (26.4.1, 1920x1080, GUI scale 3 unless named): the test
+freezes Nocten's animation clock (`Fx.freeze`), triggers the event, then steps the clock by the milliseconds in each
+tile's label and saves one frame per step. `uv run tools/contact_sheet.py fabric/v26_4/build/run/clientGameTest/screenshots docs/assets/ingame/motion`
+crops and tiles them.
+
+| Sheet | What to look for |
+|---|---|
+| `slot.jpg` | Slot 1 → 5: the knot glides without overshoot, comet light on the thread behind it, the pulse ring, the pennant unfurling from the centre, the first line widening the bar |
+| `lines.jpg`, `retract.jpg` | Lines settled; the pennant retracting (rise and reveal reversed) |
+| `rail-in.jpg`, `rail-move.jpg`, `rail-out.jpg` | Pause rail: blur and veil ramp, the rail drawing down, entries 22 ms apart, selector and band gliding, the exit on the HUD layer |
+| `settings-in.jpg`, `toggle.jpg`, `toggle-back.jpg` | Settings choreography; a switch snapping with its small overshoot |
+| `theme-base.jpg`, `theme.jpg`, `theme-back.jpg` | Lilac Nights → Ember crossfade on rail and HUD together (250 ms) |
+| `levelup.jpg`, `pickup.jpg`, `heartbeat.jpg`, `heal.jpg`, `settle.jpg` | Level-up sweep, slot breathing, low-health glow, healed hearts popping |
+| `intro.jpg`, `intro-out.jpg` | The introduction's opening: mark, thread sweep, name and tagline, then the card |
+| `slot-1280x720.jpg`, `slot-3440x1440.jpg`, `rail-in-1280x720.jpg`, `rail-in-3440x1440.jpg` | Key frames at other window sizes: nothing clips mid-animation |
+
+Hero candidates for the README (single frames): `docs/assets/ingame/hero-hud.png` (knot, lore, light on the thread),
+`docs/assets/ingame/hero-rail.png` (the pause rail settled), `docs/assets/ingame/hero-intro.png` (the opening).

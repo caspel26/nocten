@@ -17,19 +17,22 @@ import net.minecraft.world.entity.player.Player;
  * the prototype shows armour only as the critical piece on the left (HudExtras), see docs/status.md.
  */
 final class StatusRows {
-	private static float ghost = -1, lastHp = -1;
-	private static long holdUntil, lastNanos;
+	private static float ghost = -1, lastHp = -1, shownHp = -1;
+	private static long holdUntil, lastNanos, healAt = Long.MIN_VALUE / 2;
+	private static float healFrom, healTo;
 
 	private StatusRows() {}
 
 	static void draw(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, long now, boolean reduced) {
 		float hp = Math.max(0, p.getHealth()), max = Math.max(1, p.getMaxHealth()), abs = p.getAbsorptionAmount();
-		long nanos = System.nanoTime();
+		long nanos = Fx.nanos();
 		double dt = lastNanos == 0 ? 0 : Math.min(0.1, (nanos - lastNanos) / 1e9);
 		lastNanos = nanos;
 		// Damage: the lost part stays white for 350 ms, then drains at 22 HP/s (MOTION.md).
 		if (lastHp < 0 || ghost < 0) ghost = hp;
 		if (hp < lastHp) { ghost = Math.max(ghost, lastHp); holdUntil = now + 350; }
+		if (lastHp >= 0 && hp > lastHp + 0.01f) { healFrom = lastHp; healTo = hp; healAt = now; } // the healed hearts pop once
+		shownHp = shownHp < 0 || reduced ? hp : (float) dev.caspel.nocten.core.Ease.approach(shownHp, hp, 10, dt, 0.05);
 		if (hp >= ghost || reduced) ghost = hp;
 		else if (now >= holdUntil) ghost = (float) Math.max(hp, ghost - 22 * dt);
 		lastHp = hp;
@@ -41,12 +44,26 @@ final class StatusRows {
 		int tint = p.isFullyFrozen() ? 0xFFA9DCFF : Ui.WHITE;
 		double t = now / 1000.0;
 		boolean shake = hp <= 4 && !reduced;
+		// Low health: a soft red glow beats behind the hearts at 1 Hz (steady with Reduced motion), with "Red edges".
+		if (HudExtras.critical(p) && p.isAlive() && Fx.lights() && NoctenState.settings().active().features().criticalBorders()) {
+			double beat = reduced ? 0.5 : dev.caspel.nocten.core.Ease.heartbeat(now / 1000.0, 1);
+			float gx = (float) (HotbarLayout.heartX(0) + HotbarLayout.heartX(hearts - 1)) / 2f, gy = (float) lay.rowY(gx);
+			g.pose().pushMatrix();
+			g.pose().translate(cx, 0);
+			g.pose().scale((float) u, (float) u);
+			Fx.glow(g, gx, gy, 8f * hearts + 34, 30, Ui.alpha((float) (0.16 + 0.26 * beat), c.danger()));
+			g.pose().popMatrix();
+		}
+		int healed0 = (int) Math.floor(healFrom / unit), healed1 = (int) Math.ceil(healTo / unit) - 1;
 		for (int i = 0; i < hearts; i++) {
 			double x = HotbarLayout.heartX(i), y = lay.rowY(x);
 			if (shake) y += Math.round(Math.sin(i * 7 + t * 18)) * 0.7;
 			double v = hp / unit - i, gv = ghost / unit - i;
 			String s = v >= 1 ? "heart_" + kind : v >= 0.5 ? "heart_" + kind + "_half" : "heart_empty";
-			sprite(g, s, cx, x, y, u, tint, true);
+			double pop = i >= healed0 && i <= healed1 ? dev.caspel.nocten.core.Ease.swell(dev.caspel.nocten.core.Ease.stagger(now - healAt, i - healed0, 0, 35, 260)) : 0;
+			if (pop > 0 && !reduced) sprite(g, s, cx, x, y, u, 1 + 0.3 * pop, tint, true);
+			else sprite(g, s, cx, x, y, u, tint, true);
+			if (pop > 0 && reduced) sprite(g, "heart_flash", cx, x, y, u, Ui.alpha((float) (0.5 * pop), 0xFFFFFF), false);
 			if (v < 0.99 && gv > v + 0.01 && gv >= 0.5) sprite(g, "heart_flash", cx, x, y, u, Ui.alpha(0xE6, 0xFFFFFF), false);
 		}
 		if (abs > 0) {
@@ -63,7 +80,7 @@ final class StatusRows {
 			}
 		}
 		if (compact && !HudExtras.critical(p)) {
-			String n = fmt(hp) + " / " + fmt(max);
+			String n = fmt(shownHp) + " / " + fmt(max);
 			NoctenHud.text(g, n, cx / u - 100 - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(-96) - 3.6, 0.86f, Ui.WHITE, u);
 		}
 		// Food, emptied from the left like vanilla. A ridden animal shows its own health instead (vanilla row, lifted).
@@ -83,9 +100,14 @@ final class StatusRows {
 
 	/** A 9x9 gu sprite centred on (x, y) gu, snapped to whole pixels, with the prototype's 1 gu dark shadow. */
 	static void sprite(GuiGraphicsExtractor g, String name, int cx, double xGu, double yGu, double u, int argb, boolean shadow) {
-		double px = pixel(cx + (xGu - 4.5) * u), py = pixel((yGu - 4.5) * u);
-		if (shadow) blit(g, name, px, pixel(py + u), u, 0x8C08040F);
-		blit(g, name, px, py, u, argb);
+		sprite(g, name, cx, xGu, yGu, u, 1, argb, shadow);
+	}
+
+	/** The same sprite grown by {@code scale} around its centre (a healed heart's pop). */
+	static void sprite(GuiGraphicsExtractor g, String name, int cx, double xGu, double yGu, double u, double scale, int argb, boolean shadow) {
+		double us = u * scale, px = pixel(cx + xGu * u - 4.5 * us), py = pixel(yGu * u - 4.5 * us);
+		if (shadow) blit(g, name, px, pixel(py + u), us, 0x8C08040F);
+		blit(g, name, px, py, us, argb);
 	}
 
 	private static double pixel(double gui) {

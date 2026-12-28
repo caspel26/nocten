@@ -20,6 +20,8 @@ final class ClientPrefs {
 	private static final Map<String, String> servers = new LinkedHashMap<>();
 	private static String shiftOverride, pulseSeen;
 	private static boolean highContrast;
+	/** Settings > Accessibility > Interface sounds: quiet clicks, ticks and chimes in Nocten menus. On by default. */
+	private static boolean interfaceSounds = true;
 	/** Nexus command names above the slots: 0 the first few times, 1 always, 2 never. */
 	private static int nexusLabels, nexusUses;
 	/** Which command each Nexus slot runs (a permutation of 0..8). */
@@ -36,6 +38,7 @@ final class ClientPrefs {
 		shiftOverride = blank(p.getProperty("shift.override"));
 		pulseSeen = blank(p.getProperty("pulse.seen"));
 		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
+		interfaceSounds = !"false".equals(p.getProperty("a11y.interfaceSounds"));
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
 		order(p.getProperty("nexus.order"));
@@ -81,6 +84,7 @@ final class ClientPrefs {
 		if (shiftOverride != null) p.setProperty("shift.override", shiftOverride);
 		if (pulseSeen != null) p.setProperty("pulse.seen", pulseSeen);
 		if (highContrast) p.setProperty("a11y.highContrast", "true");
+		if (!interfaceSounds) p.setProperty("a11y.interfaceSounds", "false");
 		if (nexusLabels != 0) p.setProperty("nexus.labels", Integer.toString(nexusLabels));
 		if (nexusUses != 0) p.setProperty("nexus.uses", Integer.toString(nexusUses));
 		StringBuilder o = new StringBuilder();
@@ -119,6 +123,9 @@ final class ClientPrefs {
 
 	static boolean highContrast() { return highContrast; }
 	static void highContrast(boolean v) { highContrast = v; save(); }
+
+	static boolean interfaceSounds() { return interfaceSounds; }
+	static void interfaceSounds(boolean v) { interfaceSounds = v; save(); }
 
 	static int nexusLabels() { return nexusLabels; }
 	static void nexusLabels(int v) { nexusLabels = Math.clamp(v, 0, 2); save(); }

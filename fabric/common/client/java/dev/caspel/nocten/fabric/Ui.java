@@ -78,7 +78,7 @@ final class Ui {
 	}
 
 	static Font f() { return Minecraft.getInstance().font; }
-	static Themes.Colors colors() { return NoctenState.colors(); }
+	static Themes.Colors colors() { return NoctenState.shownColors(); }
 	static int alpha(int a, int rgb) { return (Math.clamp(a, 0, 255) << 24) | (rgb & 0xFFFFFF); }
 	static int alpha(float a, int rgb) { return alpha(Math.round(a * 255), rgb); }
 	static int solid(int rgb) { return 0xFF000000 | rgb; }
@@ -163,7 +163,8 @@ final class Ui {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale(k, k);
-		g.text(f(), c(s, st), 0, 0, argb, shadow);
+		int col = Fx.apply(argb);
+		if ((col >>> 24) != 0) g.text(f(), c(s, st), 0, 0, col, shadow);
 		g.pose().popMatrix();
 		return width(s, st, k);
 	}
@@ -201,12 +202,19 @@ final class Ui {
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale(w, h);
-		g.fill(0, 0, 1, 1, argb);
+		int col = Fx.apply(argb);
+		if ((col >>> 24) != 0) g.fill(0, 0, 1, 1, col);
 		g.pose().popMatrix();
 	}
 
+	private static final java.util.Map<String, Identifier> IDS = new java.util.HashMap<>();
+
 	static void sprite(GuiGraphicsExtractor g, String name, int x, int y, int w, int h, int argb) {
-		HudBridge.blit(g, Identifier.fromNamespaceAndPath("nocten", name), x, y, w, h, argb);
+		int col = Fx.apply(argb);
+		if ((col >>> 24) == 0) return;
+		Identifier id = IDS.get(name);
+		if (id == null) IDS.put(name, id = Identifier.fromNamespaceAndPath("nocten", name));
+		HudBridge.blit(g, id, x, y, w, h, col);
 	}
 
 	/** Stretched sprite at fractional size (diamonds, ramps, icons). */
@@ -373,7 +381,20 @@ final class Ui {
 	 * A real switch (audit #22): a 24 x 10 gu track, filled with Thread at 65% when on, and the diamond knob of ui/08
 	 * on the left (off) or right (on). {@code t} animates between 0 (off) and 1 (on). The hit box is at least 16 gu tall.
 	 */
-	static Rect toggle(GuiGraphicsExtractor g, float right, float cy, float t) {
+	static Rect toggle(GuiGraphicsExtractor g, float right, float cy, float t) { return toggle(g, right, cy, t, t >= 0.5f); }
+
+	/**
+	 * The switch, with the knob snapping into place with a small overshoot (about 6%) toward {@code on}; the track
+	 * colour follows {@code t} linearly. A soft glow sits under the track while it is on.
+	 */
+	static Rect toggle(GuiGraphicsExtractor g, float right, float cy, float t, boolean on) {
+		var c = colors();
+		float kt = (float) (on ? dev.caspel.nocten.core.Ease.outBack(t, 1.2) : 1 - dev.caspel.nocten.core.Ease.outBack(1 - t, 1.2));
+		if (Fx.lights() && t > 0.01f) Fx.glow(g, right - 12, cy, 40, 20, alpha(0.22f * t, c.structure()));
+		return toggleAt(g, right, cy, t, kt);
+	}
+
+	private static Rect toggleAt(GuiGraphicsExtractor g, float right, float cy, float t, float kt) {
 		var c = colors();
 		float w = 24, h = 10, x = right - w, y = cy - h / 2;
 		int off = alpha(highContrast() ? 0x60 : 0x2E, 0xFFFFFF);
@@ -381,7 +402,7 @@ final class Ui {
 		int fill = t <= 0 ? off : t >= 1 ? on : (Math.round(((off >>> 24) * (1 - t)) + ((on >>> 24) * t)) << 24) | mix(0xFFFFFF, c.structure(), t);
 		spriteN(g, "track", x, y, w, h, fill);
 		spriteN(g, "track_ring", x, y, w, h, alpha(t >= 0.5f ? 0x50 : highContrast() ? 0xC0 : 0x80, 0xFFFFFF));
-		float kx = x + 5 + 14 * t;
+		float kx = x + 5 + 14 * kt;
 		knob(g, kx, cy, 8, t >= 0.5f);
 		return new Rect(x - 4, cy - 8, w + 8, 16);
 	}
@@ -390,7 +411,10 @@ final class Ui {
 	static Rect slider(GuiGraphicsExtractor g, float x, float cy, float w, double t, boolean focus) {
 		float k = (float) Math.clamp(t, 0, 1) * w;
 		rect(g, x, cy - 0.5f, w, 1, alpha(0x55, 0xFFFFFF));
-		rect(g, x, cy - 0.5f, k, 1, solid(colors().structure()));
+		// the filled part glows, and the knob has a halo while focused
+		if (Fx.lights() && k > 0.5f) Fx.glowLine(g, x, cy, x + k, cy, 7, alpha(0.30f, colors().structure()));
+		rect(g, x, cy - 0.8f, k, 1.6f, solid(colors().structure()));
+		if (Fx.lights() && focus) Fx.glow(g, x + k, cy, 22, 22, alpha(0.35f, colors().selection()));
 		knob(g, x + k, cy, focus ? 9 : 8, true);
 		return new Rect(x - 5, cy - 8, w + 10, 16);
 	}

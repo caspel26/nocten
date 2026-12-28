@@ -1,12 +1,16 @@
 package dev.caspel.nocten.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.caspel.nocten.core.Burst;
+import dev.caspel.nocten.core.Ease;
 import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.Knot;
 import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.SlotSwitchController;
 import dev.caspel.nocten.core.ThemeStyle;
 import dev.caspel.nocten.core.Themes;
+import dev.caspel.nocten.core.Trail;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -14,7 +18,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -57,14 +60,14 @@ final class NoctenHud {
 		Ui.sync();
 		PrismRuntime.tick();
 		ThemeStyle style = NoctenState.style();
-		Themes.Colors c = style.colors();
+		Themes.Colors c = NoctenState.shownColors();
 		float wt = (float) style.shape().weightScale();
 		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, sel = p.getInventory().getSelectedSlot();
-		long now = Util.getMillis();
+		long now = Fx.millis();
 		if (p.hurtTime > 0) combatUntil = now + 5000;
 		boolean combat = now < combatUntil || Settings.COMBAT.equals(NoctenState.settings().activeProfile());
 		SlotSwitchController ctl = NoctenState.controller(sel);
-		double dt = lastFrame == 0 ? 0 : Math.min(0.1, (now - lastFrame) / 1000.0);
+		double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) / 1000.0, 0, 0.1);
 		lastFrame = now;
 
 		HotbarLayout lay = new HotbarLayout(h, prof.curvature());
@@ -78,14 +81,21 @@ final class NoctenHud {
 		boolean crit = HudExtras.critical(p);
 		boolean strong = prof.features().strongSelection();
 		// Thread (DESIGN_SPEC): dark under-stroke 3.4 gu, white 1 gu at 62%, experience 2 gu in the structure colour,
-		// and the node: a diamond of half-diagonal 15 gu sitting on the thread, deep inside, ring in the selection colour.
+		// and the node: a diamond of half-diagonal 15 gu, deep inside, which the thread itself rises into (the knot).
 		double nodeX = NexusController.open() ? HotbarLayout.slotX(NexusController.cursor() + 1) : ctl.nodeX();
 		boolean redLeft = crit && prof.features().criticalBorders();
 		float xp = p.experienceProgress, xpEnd = -106 + 212 * xp;
+		boolean square = style.shape().slot() == ThemeStyle.Node.SQUARE;
+		boolean lights = Fx.lights(), travel = Fx.travel() && !prof.reducedMotion();
+		trail.follow(nodeX, travel ? dt * style.motion().scale() : 0);
+		if (!travel) trail.jump(nodeX);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
 		float cxg = (float) (cx / u), step = (float) (1 / u);
+		float gap = square ? 0 : (float) Knot.breakDistance(HALF);
+		if (lights) threadLight(g, lay, cxg, c, xp > 0 ? xpEnd : -999, now, travel);
 		for (float gx = -HotbarLayout.THREAD_EXTENT; gx <= HotbarLayout.THREAD_EXTENT; gx += step) {
+			if (gap > 0 && Math.abs(gx + step / 2 - nodeX) < gap) continue; // the knot draws the thread here
 			float y = (float) lay.base(gx);
 			float fade = (float) Math.min(1, (HotbarLayout.THREAD_EXTENT - Math.abs(gx)) / 40);
 			Ui.rect(g, cxg + gx, y + 0.5f - 1.7f * wt, step, 3.4f * wt, alpha(Ui.shade(0.42f) * fade, c.shadow()));
@@ -93,10 +103,14 @@ final class NoctenHud {
 			if (gx >= -106 && gx <= xpEnd && xp > 0 && !red) Ui.rect(g, cxg + gx, y + 0.5f - wt, step, 2 * wt, alpha(fade, c.structure()));
 			else Ui.rect(g, cxg + gx, y + 0.5f - 0.5f * wt, step, wt, alpha((red ? 1f : 0.62f) * fade, red ? c.danger() : 0xFFFFFF));
 		}
+		comet(g, lay, cxg, c, nodeX, lights);
+		levelSweep(g, lay, cxg, c, now, travel);
 		if (xp > 0 && Math.abs(xpEnd - nodeX) > 13) Ui.diamond(g, cxg + xpEnd, (float) lay.base(xpEnd), 3.2f, Ui.WHITE);
 		float nx = cxg + (float) nodeX, ny = (float) (lay.base(nodeX) - 14.5);
+		// The node's light: a soft halo in the selection colour, stronger with Strong selection.
+		if (lights) Fx.glowDiamond(g, nx, ny, 62, alpha(strong ? 0.30f : 0.20f, c.selection()));
+		pulseRing(g, nx, ny, c, now, travel);
 		// Shape > Slot: the diamond of the design, or the same node turned into a square.
-		boolean square = style.shape().slot() == ThemeStyle.Node.SQUARE;
 		if (square) {
 			g.pose().pushMatrix();
 			g.pose().translate(nx, ny);
@@ -106,35 +120,148 @@ final class NoctenHud {
 		}
 		Ui.diamond(g, nx, ny, strong ? 35 : 33.4f, alpha(Ui.shade(0.45f), c.shadow()));
 		Ui.diamond(g, nx, ny, 30, alpha(Math.min(1f, 0.84f * (float) style.material().tintScale()), c.deep()));
-		if (strong) {
-			Ui.diamond(g, nx, ny, 30, alpha(0.22f, c.selection()));
-			Ui.diamondRing(g, nx, ny, 32, Ui.solid(c.selection()));
-		}
-		Ui.diamondRing(g, nx, ny, 30, Ui.solid(c.selection()));
-		if (square) g.pose().popMatrix();
+		if (strong) Ui.diamond(g, nx, ny, 30, alpha(0.22f, c.selection()));
+		if (square) {
+			if (strong) Ui.diamondRing(g, nx, ny, 32, Ui.solid(c.selection()));
+			Ui.diamondRing(g, nx, ny, 30, Ui.solid(c.selection()));
+			g.pose().popMatrix();
+		} else knot(g, lay, cxg, (float) nodeX, ny, c, wt, strong);
 		g.pose().popMatrix();
 
 		boolean nexus = NexusController.open();
 		for (int s = 1; s <= 9; s++) {
 			ItemStack st = p.getInventory().getItem(s - 1);
 			if (nexus) { NexusController.slotIcon(g, s, cx + HotbarLayout.slotX(s) * u, lay.slotY(s) * u, u, c); continue; }
-			int ix = cx + (int) Math.round((HotbarLayout.slotX(s) - 8) * u);
-			int iy = (int) Math.round((lay.slotY(s) - 8) * u);
-			item(g, mc, st, ix, iy, u);
+			float breathe = (float) Ease.swell(breaths[s - 1].progress(now));
+			if (breathe > 0 && lights) {
+				g.pose().pushMatrix();
+				g.pose().scale((float) u, (float) u);
+				Fx.glow(g, cxg + HotbarLayout.slotX(s), (float) lay.slotY(s), 30, 30, alpha(0.45f * breathe, c.structure()));
+				g.pose().popMatrix();
+			}
+			double grow = travel ? 1 + 0.14 * breathe : 1;
+			int ix = cx + (int) Math.round((HotbarLayout.slotX(s) - 8 * grow) * u);
+			int iy = (int) Math.round((lay.slotY(s) - 8 * grow) * u);
+			item(g, mc, st, ix, iy, u * grow);
 		}
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.draw(g, p, lay, c, cx, u, now, prof.reducedMotion());
 		if (p.experienceLevel > 0) {
 			String lv = Integer.toString(p.experienceLevel);
 			int col = c.structure() == 0xB9A0E7 ? 0xD9C6FF : c.highlight();
-			text(g, lv, cx / u - Ui.width(lv, Ui.STRONG, 1.02f) / 2, lay.levelY() - 3.4, 1.02f, Ui.solid(col), u);
+			double lp = levelUp.progress(now);
+			float pop = travel && lp < 1 ? (float) (1 + 0.32 * Ease.swell(Math.min(1, lp * levelUp.durationMs() / 420.0))) : 1f;
+			if (lp < 1) col = Ui.mix(col, 0xFFFFFF, (float) (1 - lp));
+			float k = 1.02f * pop, lw = Ui.width(lv, Ui.STRONG, k);
+			text(g, lv, cx / u - lw / 2, lay.levelY() - 3.4 - (pop - 1) * 4.5, k, Ui.solid(col), u);
 		}
 		g.pose().popMatrix();
 		HudExtras.draw(g, mc, p, prof, lay, c, cx, u, dy, combat, now);
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		NexusController.draw(g, mc, lay, c, cx, u);
-		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now);
+		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, dt, travel);
+		else pennantShown = 0;
 		g.pose().popMatrix();
+	}
+
+	// ---- signature light (impact pass): every piece is a tinted sprite; nothing allocates per frame ----
+	private static final double HALF = 15;
+	private static final float[] KX = new float[Knot.MAX_POINTS], KY = new float[Knot.MAX_POINTS];
+	private static final Trail trail = new Trail(0);
+	private static final Burst pulse = new Burst(380), levelUp = new Burst(900);
+	private static final Burst[] breaths = new Burst[9];
+	static { for (int i = 0; i < 9; i++) breaths[i] = new Burst(340); }
+	private static int lastLevel = -1;
+	/** One shimmer every 8 s takes 2.8 s to run the thread from left to right. */
+	private static final int SHIMMER_PERIOD = 8000, SHIMMER_RUN = 2800;
+
+	/**
+	 * Light along the thread: a soft lilac band under the experience part, a fainter one under the rest, and every few
+	 * seconds a slow travelling shimmer (not with Reduced motion).
+	 */
+	private static void threadLight(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, float xpEnd, long now, boolean travel) {
+		float e = HotbarLayout.THREAD_EXTENT, seg = 15;
+		for (float x = -e + 10; x < e - 10; x += seg) {
+			float x1 = Math.min(x + seg, e - 10), mid = (x + x1) / 2;
+			float fade = (float) Math.min(1, (e - Math.abs(mid)) / 50);
+			boolean lit = mid >= -106 && mid <= xpEnd;
+			Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, lit ? 7 : 6,
+				alpha((lit ? 0.20f : 0.07f) * fade, c.structure()));
+		}
+		if (!travel) return;
+		long ph = Math.floorMod(now, (long) SHIMMER_PERIOD);
+		if (ph >= SHIMMER_RUN) return;
+		double t = Ease.inOutSine(ph / (double) SHIMMER_RUN);
+		float sx = (float) (-e + 2 * e * t);
+		float fade = (float) Math.min(1, (e - Math.abs(sx)) / 45);
+		float x0 = sx - 22, x1 = sx + 22;
+		Fx.streak(g, cxg + x0, (float) lay.base(x0) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, 5, alpha(0.55f * fade, c.selection()));
+		Fx.streak(g, cxg + sx - 7, (float) lay.base(sx - 7) + 0.5f, cxg + sx + 7, (float) lay.base(sx + 7) + 0.5f, 2.2f, alpha(0.7f * fade, 0xFFFFFF));
+	}
+
+	/** The comet: light on the thread between the lagging tail and the gliding node, brightest at the node. */
+	private static void comet(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, double head, boolean lights) {
+		double tail = trail.tail();
+		float k = (float) trail.intensity(head, 14);
+		if (k < 0.02f) return;
+		int n = 8;
+		double dir = Math.signum(head - tail), end = head - dir * Knot.breakDistance(HALF) * 0.6;
+		for (int i = 0; i < n; i++) {
+			double a = tail + (end - tail) * i / n, b = tail + (end - tail) * (i + 1) / n;
+			float w = (float) Math.pow((i + 1) / (double) n, 1.6);
+			float ya = (float) lay.base(a) + 0.5f, yb = (float) lay.base(b) + 0.5f;
+			if (lights) Fx.glowLine(g, cxg + (float) a, ya, cxg + (float) b, yb, 8, alpha(0.6f * k * w, c.selection()));
+			Ui.line(g, cxg + (float) a, ya, cxg + (float) b, yb, 1.8f, alpha(k * w, c.selection()));
+		}
+	}
+
+	/** Level up: two lights run out from the level number along the thread (a brief glow without Reduced motion's travel). */
+	private static void levelSweep(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, long now, boolean travel) {
+		if (!levelUp.active(now)) return;
+		double p = levelUp.progress(now);
+		float e = HotbarLayout.THREAD_EXTENT;
+		if (!travel) {
+			float a = (float) (1 - p) * 0.35f;
+			for (float x = -e + 10; x < e - 10; x += 20)
+				Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x + 20, (float) lay.base(x + 20) + 0.5f, 9, alpha(a, c.selection()));
+			return;
+		}
+		float r = (float) (e * Ease.outCubic(p)), a = (float) Math.min(1, (1 - p) * 1.6);
+		// the thread itself brightens behind the two lights
+		for (float x = -r; x < r - 1; x += 20) {
+			float x1 = Math.min(x + 20, r);
+			Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, 7, alpha(0.30f * a, c.selection()));
+		}
+		for (int side = -1; side <= 1; side += 2) {
+			float sx = side * r, x0 = sx - side * 34;
+			Fx.streak(g, cxg + x0, (float) lay.base(x0) + 0.5f, cxg + sx, (float) lay.base(sx) + 0.5f, 9, alpha(0.9f * a, c.selection()));
+			Fx.streak(g, cxg + sx - side * 12, (float) lay.base(sx - side * 12) + 0.5f, cxg + sx, (float) lay.base(sx) + 0.5f, 3f, alpha(a, 0xFFFFFF));
+		}
+	}
+
+	/** A diamond ring that leaves the node when the slot changes; with Reduced motion it only fades. */
+	private static void pulseRing(GuiGraphicsExtractor g, float nx, float ny, Themes.Colors c, long now, boolean travel) {
+		if (!pulse.active(now)) return;
+		double p = pulse.progress(now);
+		float size = travel ? (float) (31 + 20 * Ease.outCubic(p)) : 33;
+		float a = (float) (0.6 * (1 - Ease.outCubic(p)));
+		Ui.diamondRing(g, nx, ny, size, alpha(a, c.selection()));
+		if (Fx.lights()) Fx.glowDiamond(g, nx, ny, size * 1.6f, alpha(a * 0.35f, c.selection()));
+	}
+
+	/**
+	 * The knot (audit #12): one stroke that leaves the thread on the left, turns up into the diamond, runs round it and
+	 * comes back down into the thread on the right; a dark keyline under a 1.8-gu Selection stroke.
+	 */
+	private static void knot(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, float nodeX, float ny, Themes.Colors c, float wt, boolean strong) {
+		double br = Knot.breakDistance(HALF);
+		int n = Knot.build(cxg + nodeX, ny, HALF, lay.base(nodeX - br) + 0.5, lay.base(nodeX + br) + 0.5, 1.6, KX, KY);
+		float th = (strong ? 2.3f : 1.8f) * wt;
+		int key = alpha(Ui.shade(0.55f), c.shadow()), stroke = Ui.solid(c.selection());
+		for (int i = 1; i < n; i++) Ui.line(g, KX[i - 1], KY[i - 1], KX[i], KY[i], th + 1.4f, key);
+		for (int i = 1; i < n; i++) Ui.line(g, KX[i - 1], KY[i - 1], KX[i], KY[i], th, stroke);
+		// round the joins: a small diamond at every inner point hides the notches between rotated segments
+		for (int i = 1; i < n - 1; i++) Ui.diamond(g, KX[i], KY[i], th * 1.15f, stroke);
 	}
 
 	/** Item at 16 gu with Nocten's count (Plex, bottom right) and vanilla's durability bar and cooldown. */
@@ -172,6 +299,7 @@ final class NoctenHud {
 			java.util.Arrays.fill(shown, null);
 			lastSelected = sel;
 			synced = ctl;
+			trail.jump(ctl.nodeX());
 		}
 		for (int i = 0; i < 9; i++) {
 			ItemStack st = p.getInventory().getItem(i);
@@ -181,17 +309,24 @@ final class NoctenHud {
 				ctl.setItem(i + 1, m, now - 100000); // initial fill, no preview
 				shown[i] = st.copy();
 				hashes[i] = hash;
-			} else if (hashes[i] != hash) {
-				boolean sameItem = m != null && !shown[i].isEmpty() && ItemStack.isSameItem(shown[i], st);
-				if (sameItem) ctl.updateItem(i + 1, m, now); else ctl.setItem(i + 1, m, now);
+			} else if (hashes[i] != hash || shown[i].getCount() != st.getCount()) {
+				// a pickup: the slot breathes once (an item arrived, or the stack grew)
+				if (!st.isEmpty() && (shown[i].isEmpty() || (ItemStack.isSameItem(shown[i], st) && st.getCount() > shown[i].getCount())))
+					breaths[i].fire(now);
+				if (hashes[i] != hash) {
+					boolean sameItem = m != null && !shown[i].isEmpty() && ItemStack.isSameItem(shown[i], st);
+					if (sameItem) ctl.updateItem(i + 1, m, now); else ctl.setItem(i + 1, m, now);
+				}
 				shown[i] = st.copy();
 				hashes[i] = hash;
 			}
 		}
 		if (sel != lastSelected) {
-			if (lastSelected >= 0) ctl.select(sel + 1, now);
+			if (lastSelected >= 0) { ctl.select(sel + 1, now); pulse.fire(now); }
 			lastSelected = sel;
 		}
+		if (lastLevel >= 0 && p.experienceLevel > lastLevel) levelUp.fire(now);
+		lastLevel = p.experienceLevel;
 	}
 
 	static LoreModel model(Minecraft mc, Player p, ItemStack st) {
@@ -224,23 +359,94 @@ final class NoctenHud {
 		return out;
 	}
 
+	// ---- pennant motion: unfurls from the node (180 ms), lines fade in 30 ms apart, retracts (150 ms) when lore ends ----
+	static float pennantShown;
+	private static float pennantW = -1;
+	private static long linesSince = -1;
+	private static LoreModel penItem;
+	private static LoreModel.Segment lName;
+	private static List<LoreModel.Row> lRows = List.of();
+	private static boolean lExpanded, lOriginal;
+	private static int lHidden;
+	private static float lSlotCx, lBottom;
+	/** Animation inputs read by {@link #drawPennant}; the defaults draw a still pennant (Theme previews). */
+	private static float animOpen = 1, animW = -1, lastNaturalW;
+	private static long animLines = Long.MAX_VALUE / 4;
+	private static boolean animTravel;
+
 	private static void pennant(GuiGraphicsExtractor g, Minecraft mc, SlotSwitchController ctl, HotbarLayout lay, Themes.Colors c,
-			Settings.Profile prof, int slot, int cx, double u, boolean combat, long now) {
+			Settings.Profile prof, int slot, int cx, double u, boolean combat, long now, double dt, boolean travel) {
 		LoreModel item = ctl.visibleItem(now);
-		if (item == null) return;
 		boolean alt = NoctenClient.expandLore != null && NoctenClient.expandLore.isDown();
-		LoreModel.View v = item.view(slot, prof.loreMode(), combat, alt, ctl.nameOnly(), 0);
-		if (!v.visible()) return;
-		double base = lay.pennantBase(slot, mc.player.getAbsorptionAmount() > 0, alt, false);
-		LoreModel.Line changed = ctl.changedLine(now);
-		boolean lines = ctl.linesReady(now);
-		List<LoreModel.Row> rows = changed != null ? List.of(new LoreModel.Row(changed, false)) : (lines ? v.rows() : List.of());
-		boolean expanded = alt || prof.loreMode() != LoreModel.Mode.COMPACT;
-		int hidden = v.hiddenLines() + (expanded ? 0 : Math.max(0, rows.size() - 1));
+		LoreModel.View v = item == null ? null : item.view(slot, prof.loreMode(), combat, alt, ctl.nameOnly(), 0);
+		float screenW = (float) (g.guiWidth() / u);
+		if (v != null && v.visible()) {
+			boolean fresh = pennantShown <= 0.01f;
+			if (item != penItem) { penItem = item; linesSince = -1; }
+			double base = lay.pennantBase(slot, mc.player.getAbsorptionAmount() > 0, alt, false);
+			LoreModel.Line changed = ctl.changedLine(now);
+			boolean lines = ctl.linesReady(now);
+			List<LoreModel.Row> rows = changed != null ? List.of(new LoreModel.Row(changed, false)) : (lines ? v.rows() : List.of());
+			if (rows.isEmpty()) linesSince = -1; else if (linesSince < 0) linesSince = now;
+			lName = v.name(); lRows = rows; lExpanded = alt || prof.loreMode() != LoreModel.Mode.COMPACT;
+			// while the lines are still on their way (the 110 ms dwell) the count waits with them
+			lHidden = rows.isEmpty() && !ctl.nameOnly() ? 0 : v.hiddenLines() + (lExpanded ? 0 : Math.max(0, rows.size() - 1));
+			lOriginal = v.originalFont();
+			lSlotCx = (float) (cx / u + HotbarLayout.slotX(slot));
+			lBottom = (float) (base - 5);
+			pennantShown = (float) Math.min(1, pennantShown + dt * 1000 / (travel ? 180 : 120));
+			if (fresh) pennantW = -1;
+		} else {
+			penItem = null;
+			if (pennantShown <= 0 || lName == null) { pennantShown = 0; lName = null; return; }
+			pennantShown = (float) Math.max(0, pennantShown - dt * 1000 / 150);
+			if (pennantShown <= 0) { lName = null; return; }
+		}
+		boolean opening = penItem != null;
+		animOpen = (float) (opening ? Ease.outCubic(pennantShown) : 1 - Ease.inCubic(1 - pennantShown));
+		animTravel = travel;
+		animLines = opening ? (linesSince < 0 ? -1 : now - linesSince) : Long.MAX_VALUE / 4;
+		// The compact bar's width follows its content (the first line arriving widens it), ω 26 as in MOTION.md.
+		boolean snap = pennantW < 0 || !travel;
+		animW = snap ? -1 : (pennantW = (float) Ease.approach(pennantW, lastNaturalW, 26, dt, 0.05));
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		drawPennant(g, v.name(), rows, expanded, hidden, v.originalFont(), (float) (cx / u + HotbarLayout.slotX(slot)), (float) (base - 5), (float) (g.guiWidth() / u), c);
-		g.pose().popMatrix();
+		try {
+			drawPennant(g, lName, lRows, lExpanded, lHidden, lOriginal, lSlotCx, lBottom, screenW, c);
+		} finally {
+			g.pose().popMatrix();
+			if (snap) pennantW = lastNaturalW; // first frame: the natural width becomes the start
+			animOpen = 1; animW = -1; animLines = Long.MAX_VALUE / 4; animTravel = false;
+		}
+	}
+
+	/** Opacity of lore row {@code i} while the lines arrive (30 ms apart, 140 ms each). */
+	private static float rowIn(int i) {
+		if (animLines < 0) return 0;
+		return (float) Ease.outCubic(Ease.stagger(animLines, i, 0, 30, 140));
+	}
+
+	/**
+	 * Begins the unfurl transform around the pennant box: a reveal from the slot's centre outward, rising from the stem
+	 * (no scale with Reduced motion, a fade only). Returns the opacity to restore.
+	 */
+	private static float unfurl(GuiGraphicsExtractor g, float slotCx, float x, float y, float w, float bottom) {
+		float o = animOpen;
+		float prev = Fx.fade(Math.min(1, o * 1.5f));
+		if (animTravel && o < 1) {
+			float half = Math.max(w / 2 + 2, 10) * (0.18f + 0.82f * o);
+			Fx.clip(g, Math.max(x - 2, slotCx - half), y - 3, Math.min(x + w + 2, slotCx + half), bottom + 2);
+			g.pose().pushMatrix();
+			g.pose().translate(slotCx, bottom);
+			g.pose().scale(1, 0.65f + 0.35f * o);
+			g.pose().translate(-slotCx, -bottom);
+		}
+		return prev;
+	}
+
+	private static void furled(GuiGraphicsExtractor g, float prev) {
+		if (animTravel && animOpen < 1) { g.pose().popMatrix(); Fx.unclip(g); }
+		Fx.restore(prev);
 	}
 
 	/** The Theme screen's sample: the held item's full lore (or a sample) in the browsed theme, above the hotbar. */
@@ -291,18 +497,28 @@ final class NoctenHud {
 			float w = 8 + 6 + nameW + 8;
 			if (first != null) w += 13 + lineWidth(first, face, lk);
 			if (more != null) w += 8 + moreW;
-			float h = 15, x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4), y = bottom - h;
-			Ui.glassShape(g, x, y, w, h, glass, ring);
+			lastNaturalW = w;
+			float bw = animW > 0 ? Math.min(animW, maxW) : w;
+			boolean grow = bw < w - 0.05f;
+			float h = 15, x = (float) HotbarLayout.clampSpan(slotCx, bw, screenW, 4), y = bottom - h;
+			float prev = unfurl(g, slotCx, x, y, bw, bottom);
+			Ui.glassShape(g, x, y, bw, h, glass, ring);
+			if (grow) Fx.clip(g, x, y, x + bw - 3, bottom);
 			Ui.diamond(g, x + 9, y + h / 2, 4.2f, nameRgb);
 			float tx = x + 15;
 			tx += Ui.text(g, title, tx, y + 3.4f, nk, nameRgb, nameFace);
+			float row = first == null ? 1 : rowIn(0);
+			float rp = Fx.fade(row);
 			if (first != null) {
 				Ui.rect(g, tx + 6, y + 3.5f, 0.7f, 8, Ui.alpha(0x50, 0xFFFFFF));
 				tx += 13;
 				tx += drawLine(g, first, tx, y + 4.2f, lk, face, c);
 			}
 			if (more != null) Ui.text(g, more, tx + 8, y + 4.2f, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
-			stem(g, slotCx, x, w, bottom, nameRgb);
+			Fx.restore(rp);
+			if (grow) Fx.unclip(g);
+			stem(g, slotCx, x, bw, bottom, nameRgb);
+			furled(g, prev);
 			return;
 		}
 		float lead = 9.6f, content = maxW - 16;
@@ -318,7 +534,9 @@ final class NoctenHud {
 			bodyH += r.line().blank() ? lead / 2 : lead;
 		}
 		w = Math.min(w + 16, maxW);
+		lastNaturalW = w;
 		float h = 8 + 11 + 2 + bodyH + 5, x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4), y = bottom - h;
+		float prev = unfurl(g, slotCx, x, y, w, bottom);
 		Ui.glassShape(g, x, y, w, h, glass, ring);
 		Ui.diamond(g, x + 10, y + 12, 4.4f, nameRgb);
 		Ui.text(g, title, x + 16, y + 7, nk * 1.08f, nameRgb, nameFace);
@@ -327,10 +545,16 @@ final class NoctenHud {
 		for (int i = 0; i < rows.size(); i++) {
 			LoreModel.Line l = lines.get(i);
 			boolean blank = rows.get(i).line().blank();
-			if (!blank && l != null) drawLine(g, l, x + 8, ty, lk, face, c);
+			float o = rowIn(i);
+			if (!blank && l != null && o > 0) {
+				float rp = Fx.fade(o);
+				drawLine(g, l, x + 8, ty + (animTravel ? (1 - o) * 2.5f : 0), lk, face, c);
+				Fx.restore(rp);
+			}
 			ty += blank ? lead / 2 : lead;
 		}
 		stem(g, slotCx, x, w, bottom, nameRgb);
+		furled(g, prev);
 	}
 
 	/** The short stem under the slot, kept on the pennant's bottom edge. */

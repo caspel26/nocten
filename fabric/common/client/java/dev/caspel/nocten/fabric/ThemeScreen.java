@@ -192,6 +192,7 @@ public final class ThemeScreen extends Canvas {
 	private void save() {
 		push();
 		NoctenState.commitDraft();
+		Fx.sound(Fx.Sound.APPLY);
 		NoctenState.previewProfile(null);
 	}
 

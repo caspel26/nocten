@@ -803,6 +803,7 @@ public final class PrismScreen extends Canvas {
 	/** Apply & reload: the draft is saved under its preset name, then the client reloads with it. */
 	private void apply() {
 		if (PrismRuntime.reloading()) return;
+		Fx.sound(Fx.Sound.APPLY);
 		PrismStore s = PrismRuntime.store();
 		beforeApply = saved;
 		s.put(draft);

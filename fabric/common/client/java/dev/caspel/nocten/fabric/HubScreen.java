@@ -1,5 +1,6 @@
 package dev.caspel.nocten.fabric;
 
+import dev.caspel.nocten.core.Ease;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -44,16 +45,16 @@ public final class HubScreen extends Canvas {
 	private int focusSeen = -1;
 	/** What an unfamiliar entry does, shown under the rail after a short hover or focus. */
 	private static final java.util.Map<String, String> ABOUT = java.util.Map.ofEntries(
-		java.util.Map.entry("Nexus", "Turns the hotbar into nine commands: Settings, Theme, Prism and more, one key away."),
-		java.util.Map.entry("HUD Studio", "Move and hide the compass, effects, equipment, offhand and biome title on the live world."),
-		java.util.Map.entry("Theme", "Colours, material, shape, type and motion, previewed on your HUD."),
-		java.util.Map.entry("Settings", "HUD, item lore, keys, Nexus, accessibility and per-server profiles."),
-		java.util.Map.entry("Shift", "Exploration or Combat settings. Automatic switches while you fight; pressing here steps through them."),
-		java.util.Map.entry("Pulse", "What changed in this version of Nocten. Read from the mod itself, never from the internet."),
-		java.util.Map.entry("Prism", "Choose which resource pack supplies blocks, items, sounds and more, without changing your pack list."),
-		java.util.Map.entry("Echo", "Your recent play sessions, kept on this computer only."),
-		java.util.Map.entry("Social", "Friends, other players, Open to LAN and reporting."),
-		java.util.Map.entry("Other mods", "World options, feedback and the buttons other mods add to the pause menu."));
+		java.util.Map.entry("Nexus", "Nine commands on your hotbar, one key away."),
+		java.util.Map.entry("HUD Studio", "Move and hide HUD pieces, right on the live world."),
+		java.util.Map.entry("Theme", "Colours, material, shape and motion, live on your HUD."),
+		java.util.Map.entry("Settings", "HUD, lore, keys, accessibility and servers."),
+		java.util.Map.entry("Shift", "Exploration or Combat. Automatic follows the fight; press to step through."),
+		java.util.Map.entry("Pulse", "What is new in this version. Read from the mod, never online."),
+		java.util.Map.entry("Prism", "Pick which pack supplies blocks, items and sounds, without touching your pack list."),
+		java.util.Map.entry("Echo", "Your recent sessions, kept on this computer."),
+		java.util.Map.entry("Social", "Friends, other players, LAN and reporting."),
+		java.util.Map.entry("Other mods", "World options, feedback and buttons from other mods."));
 	private double lastMx = -1, lastMy = -1;
 
 	public HubScreen(Screen parent) {
@@ -177,89 +178,178 @@ public final class HubScreen extends Canvas {
 	@Override
 	protected void backdrop(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.highContrast() ? 0xE6 : 0xA8;
-		Ui.rect(g, 0, 0, 120, H, Ui.alpha(a, veil));
-		Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
-		Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
+		float in = (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, Canvas.BLUR_MS));
+		float prev = Fx.fade(exiting ? 1 : in);
+		try {
+			int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.highContrast() ? 0xE6 : 0xA8;
+			Ui.rect(g, 0, 0, 120, H, Ui.alpha(a, veil));
+			Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
+			Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
+			// depth: a lilac aurora drifting behind the entries, and a soft light along the rail's inner side
+			aurora(g, -40, 0, 300, H, 1);
+			if (Fx.lights()) Ui.fadeRight(g, RAIL_X + 1, 0, 70, H, Ui.alpha(0x14, c.structure()));
+		} finally { Fx.restore(prev); }
+	}
+
+	@Override
+	protected boolean ownEntrance() { return true; }
+
+	@Override
+	protected boolean fadesOwnBackdrop() { return true; }
+
+	/** Set while the HUD plays this rail's exit (no hover, no narration, no sounds). */
+	private boolean exiting;
+	private float exitP;
+
+	/** Closing: entries slide back toward the rail and fade, the rail retracts, the veil fades (150 ms). */
+	@Override
+	protected void paintExit(GuiGraphicsExtractor g, float p) {
+		exiting = true;
+		exitP = p;
+		float prev = Fx.fade(1 - (float) Ease.outCubic(p));
+		try { backdrop(g); paintRail(g); } finally { Fx.restore(prev); exiting = false; }
+	}
+
+	/** Entrance of part {@code i} (0 is the rail itself): the rail draws down first, the entries follow 32 ms apart. */
+	private float part(int i) {
+		if (exiting) return 1;
+		return i == 0 ? reveal(0, 0, 0, 300) : reveal(Math.min(i, 10), 40, 22, 220);
 	}
 
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
-		var c = Ui.colors();
 		// Left veil: the world stays visible on the right, the menu side is calm and dark.
 		if (!backdropDrawn) backdrop(g);
 		backdropDrawn = false;
+		paintRail(g);
+	}
+
+	private void paintRail(GuiGraphicsExtractor g) {
+		var c = Ui.colors();
 		layout();
-		rail(g);
-		if (!inWorld() && group == null) Ui.lockup(g, TEXT_X, 10, 14);
+		rail(g, part(0));
+		boolean travel = Fx.travel();
+		if (!inWorld() && group == null) {
+			float a = part(1), prev = Fx.fade(a);
+			Ui.lockup(g, TEXT_X + (travel ? (1 - a) * -10 : 0), 10, 14);
+			Fx.restore(prev);
+		}
 		if (group != null) Ui.text(g, group, TEXT_X, 14, Ui.BODY, Ui.dim(), Ui.STRONG);
-		hover();
+		if (inWorld() && group == null) status(g, part(1));
+		if (!exiting) hover();
 		float target = rows.get(selected);
 		if (diamondY < 0) diamondY = target;
 		double[] s = spring(diamondY, diamondV, target, 30, dt);
-		diamondY = s[0]; diamondV = s[1];
-		if (selected != focusSeen) { focusSeen = selected; focusSince = System.currentTimeMillis(); }
+		if (!exiting) { diamondY = s[0]; diamondV = s[1]; }
+		if (selected != focusSeen) {
+			if (focusSeen >= 0 && !exiting) Fx.sound(Fx.Sound.HOVER);
+			focusSeen = selected;
+			focusSince = Fx.millis();
+		}
+		// The focus glow: one band that glides with the selector (not a band per row), brightest at the rail.
+		Item cur = items.get(selected);
+		float bandY = (float) diamondY;
+		float slide = exiting && travel ? -12 * (float) Ease.inCubic(exitP) : 0;
+		if (cur.kind() != Kind.SMALL) {
+			float a = part(1 + selected);
+			Ui.fadeRight(g, RAIL_X + 0.5f, bandY - 10.5f, BAND_W + 20, 21, Ui.alpha(a * 0x80 / 255f, c.highlight()));
+			if (Fx.lights()) Fx.glow(g, RAIL_X + 24, bandY, 90, 30, Ui.alpha(0.22f * a, c.structure()));
+		}
 		for (int i = 0; i < items.size(); i++) {
 			Item it = items.get(i);
 			Ui.Rect b = boxes.get(i);
 			boolean on = i == selected;
 			float cy = rows.get(i);
+			float in = part(1 + i);
+			float prev = Fx.fade(in);
+			float dx = (travel ? (1 - in) * -14 : 0) + slide;
 			if (it.kind() == Kind.END && i > 0) // a restrained separator before leaving the world
-				Ui.fadeRight(g, RAIL_X + 4, cy - 13.5f, 150, Ui.highContrast() ? 1 : 0.6f, Ui.alpha(Ui.highContrast() ? 0x90 : 0x38, 0xFFFFFF));
-			// hierarchy (audit #36): inactive entries at 85%, the focused one white and indented 2 gu over 120 ms
-			float lit = anim("lit" + i, on ? 1 : 0, 120, true);
+				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - 14.5f, 150, Ui.highContrast() ? 1 : 0.6f, Ui.alpha(Ui.highContrast() ? 0x90 : 0x38, 0xFFFFFF));
+			// hierarchy (audit #36): inactive entries at 82%, the focused one white and indented 3 gu over 140 ms
+			float lit = anim("lit" + i, on ? 1 : 0, 140, true);
 			if (it.kind() != Kind.SMALL) {
-				float band = anim("band" + i, on ? 1 : 0, Ui.HOVER_MS, false);
-				if (band > 0.01f) Ui.fadeRight(g, RAIL_X + 0.5f, cy - 9.5f, BAND_W, 19, Ui.alpha(band * 0x7A / 255f, c.highlight()));
-				float x = TEXT_X + 2 * lit;
-				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.85f + 0.15f * lit, 0xFFFFFF);
-				float w = Ui.text(g, it.label(), x, cy - 5.6f, Ui.H1, col, Ui.TITLE);
+				float x = TEXT_X + 3 * lit + dx;
+				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
+				float k = it.kind() == Kind.END ? Ui.H1 : MAIN_K;
+				float w = Ui.text(g, it.label(), x, cy - 6.2f * k / Ui.H1, k, col, Ui.TITLE);
 				String hint = it.hint().get();
-				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.2f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : Ui.dim(), Ui.STRONG);
+				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : Ui.dim(), Ui.STRONG);
+				// the focused entry's underline grows from the left in the structure colour
+				float ul = anim("ul" + i, on ? 1 : 0, 160, true);
+				if (ul > 0.01f) Ui.rect(g, x, cy + 7.6f, w * (float) Ease.outCubic(ul), 1, Ui.alpha(0.9f * ul, c.structure()));
 			} else {
-				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.85f + 0.15f * lit, 0xFFFFFF);
-				Ui.text(g, it.label(), b.x() + 2, cy - 4f, Ui.BODY, col, Ui.STRONG);
-				if (lit > 0.01f) Ui.rect(g, b.x() + 2, cy + 5.2f, (b.w() - 4) * lit, 1, Ui.solid(c.structure()));
+				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
+				Ui.text(g, it.label(), b.x() + 2 + dx, cy - 4f, Ui.BODY, col, Ui.STRONG);
+				if (lit > 0.01f) Ui.rect(g, b.x() + 2 + dx, cy + 5.2f, (b.w() - 4) * lit, 1, Ui.solid(c.structure()));
 			}
+			Fx.restore(prev);
 		}
 		// The focused entry, explained after 350 ms (audit #36), under the last entry.
 		String about = ABOUT.get(items.get(selected).label());
-		long held = System.currentTimeMillis() - focusSince;
-		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty()) {
-			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / 140f);
-			float ay = rows.get(rows.size() - 1) + 22;
-			Ui.paragraph(g, about, TEXT_X, ay, Ui.BODY, 150, 10.5f, Ui.alpha(a * ((Ui.dim() >>> 24) / 255f), Ui.dim()), Ui.STRONG);
+		long held = Fx.millis() - focusSince;
+		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty() && !exiting) {
+			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / 160f);
+			float ay = rows.get(rows.size() - 1) + 22 + (Fx.travel() ? (1 - a) * 3 : 0);
+			Ui.paragraph(g, about, TEXT_X, ay, Ui.BODY, 160, 10.5f, Ui.alpha(a * ((Ui.dim() >>> 24) / 255f), Ui.dim()), Ui.STRONG);
 		}
-		narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
-		// The selector: a ringed diamond riding the thread.
-		float dy = (float) diamondY;
-		Ui.diamond(g, RAIL_X + 0.5f, dy, 12.5f, Ui.alpha(0xB0, c.shadow()));
-		Ui.diamond(g, RAIL_X + 0.5f, dy, 11, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
-		Ui.diamondRing(g, RAIL_X + 0.5f, dy, 11, Ui.solid(c.selection()));
-		Ui.diamond(g, RAIL_X + 0.5f, dy, 4.5f, Ui.solid(c.highlight()));
+		if (!exiting) narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
+		// The selector: a ringed diamond riding the thread, with a soft halo; it appears once the rail has drawn.
+		float sa = exiting ? 1 : reveal(0, 140, 0, 220);
+		float dy = (float) diamondY, grow = Fx.travel() ? 0.6f + 0.4f * sa : 1;
+		float prev = Fx.fade(sa);
+		if (Fx.lights()) Fx.glowDiamond(g, RAIL_X + 0.5f, dy, 30 * grow, Ui.alpha(0.35f, c.selection()));
+		Ui.diamond(g, RAIL_X + 0.5f, dy, 12.5f * grow, Ui.alpha(0xB0, c.shadow()));
+		Ui.diamond(g, RAIL_X + 0.5f, dy, 11 * grow, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
+		Ui.diamondRing(g, RAIL_X + 0.5f, dy, 11 * grow, Ui.solid(c.selection()));
+		Ui.diamond(g, RAIL_X + 0.5f, dy, 4.5f * grow, Ui.solid(c.highlight()));
+		Fx.restore(prev);
 		if (NoctenState.lastError() != null) {
 			Ui.protect(g, TEXT_X, H - 30, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, NoctenState.lastError(), TEXT_X, H - 30, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
 		}
 	}
 
-	/** Row centres and hit boxes, top to bottom, as in ui/02. */
+	/** Main entries in the rail: a little larger than body titles, so the menu reads at a glance. */
+	private static final float MAIN_K = 1.34f;
+
+	/**
+	 * A quiet line of world status above the entries: the day and time, the weather and how long this session has run.
+	 * Character without clutter: the theme and profile are already on their entries.
+	 */
+	private void status(GuiGraphicsExtractor g, float a) {
+		var mc = Minecraft.getInstance();
+		if (mc.level == null) return;
+		long t = mc.level.getOverworldClockTime();
+		long day = t / 24000 + 1, tod = Math.floorMod(t, 24000L);
+		int hh = (int) ((tod / 1000 + 6) % 24), mm = (int) (tod % 1000 * 60 / 1000);
+		String weather = mc.level.isThundering() ? "Storm" : mc.level.isRaining() ? "Rain" : "Clear";
+		long mins = Math.max(0, (System.currentTimeMillis() - NoctenState.sessionStart()) / 60000);
+		String session = NoctenState.sessionStart() <= 0 ? null : mins < 1 ? "Just started" : mins < 60 ? mins + " min" : (mins / 60) + " h " + (mins % 60) + " min";
+		String line = "Day " + day + "  ·  " + String.format(java.util.Locale.ROOT, "%02d:%02d", hh, mm) + "  ·  " + weather
+			+ (session == null ? "" : "  ·  " + session);
+		float prev = Fx.fade(a * 0.95f);
+		Ui.diamond(g, TEXT_X + 2.5f, 16.2f, 4.5f, Ui.solid(Ui.colors().structure()));
+		Ui.text(g, line, TEXT_X + 9, 12.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		Fx.restore(prev);
+	}
+
+	/** Row centres and hit boxes, top to bottom, as in ui/02 (main rows a little taller for the larger type). */
 	private void layout() {
 		boxes.clear();
 		rows.clear();
-		float y = 38, x = TEXT_X;
+		float y = 40, x = TEXT_X;
 		Kind prev = null;
 		boolean first = true;
 		for (Item it : items) {
 			if (it.kind() == Kind.SMALL) {
 				float w = Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4;
-				if (prev != Kind.SMALL) { y += 23.5f; x = TEXT_X; }
+				if (prev != Kind.SMALL) { y += 24.5f; x = TEXT_X; }
 				else if (it.breakBefore() || x + w > TEXT_X + 175) { y += 15; x = TEXT_X; }
 				boxes.add(new Ui.Rect(x - 2, y - 7, w, 14));
 				x += w + 4; // 8 gu between links (the box already holds 4)
 			} else {
-				if (!first) y += prev == null ? 0 : prev == Kind.SMALL ? 23.5f : (items.indexOf(it) == 1 ? 25.5f : 18.5f);
-				boxes.add(new Ui.Rect(RAIL_X, y - 9.5f, BAND_W, 19));
+				if (!first) y += prev == null ? 0 : prev == Kind.SMALL ? 25.5f : (items.indexOf(it) == 1 ? 26.5f : 20.5f);
+				boxes.add(new Ui.Rect(RAIL_X, y - 10, BAND_W, 20));
 			}
 			rows.add(y);
 			prev = it.kind();
@@ -267,29 +357,50 @@ public final class HubScreen extends Canvas {
 		}
 	}
 
-	/** The thread: down the left edge, a quarter bend, then along the bottom into the hotbar thread. */
-	private void rail(GuiGraphicsExtractor g) {
+	/**
+	 * The thread: down the left edge, a quarter bend, then along the bottom into the hotbar thread. It draws itself
+	 * from the top on entrance ({@code reveal} 0..1), glows softly, and a slow light travels down it.
+	 */
+	private void rail(GuiGraphicsExtractor g, float reveal) {
 		var c = Ui.colors();
 		int line = Ui.alpha(0xD8, c.structure()), under = Ui.alpha(0x50, c.shadow());
 		float bottom = 348, r = 15, x0 = RAIL_X;
-		Ui.rect(g, x0 - 0.7f, 0, 2.4f, bottom - r, under);
-		Ui.rect(g, x0, 0, 1, bottom - r, line);
+		boolean travel = Fx.travel();
+		float drawn = travel ? reveal : 1;
+		float prevA = Fx.fade(travel ? 1 : reveal);
+		float vlen = (bottom - r) * Math.min(1, drawn / 0.75f);
+		if (exiting && travel) vlen *= 1 - (float) Ease.inCubic(exitP) * 0.7f;
+		if (Fx.lights()) Fx.glowLine(g, x0 + 0.5f, 0, x0 + 0.5f, vlen, 7, Ui.alpha(0.20f, c.structure()));
+		Ui.rect(g, x0 - 0.7f, 0, 2.4f, vlen, under);
+		Ui.rect(g, x0, 0, 1, vlen, line);
+		// a slow light travelling down the rail every 6 s
+		if (travel && Fx.lights() && drawn >= 1 && !exiting) {
+			long ph = Math.floorMod(Fx.millis() - 600, 6000L);
+			if (ph < 2600) {
+				float t = (float) Ease.inOutSine(ph / 2600.0), ly = -30 + (bottom - r + 30) * t;
+				float fade = Math.min(1, Math.min((ly + 30) / 60, (bottom - r - ly) / 60));
+				Fx.streak(g, x0 + 0.5f, ly - 26, x0 + 0.5f, ly + 26, 5, Ui.alpha(0.55f * fade, c.selection()));
+				Fx.streak(g, x0 + 0.5f, ly - 8, x0 + 0.5f, ly + 8, 2, Ui.alpha(0.8f * fade, 0xFFFFFF));
+			}
+		}
+		if (drawn < 0.75f || (exiting && travel && exitP > 0.05f)) { Fx.restore(prevA); return; }
+		float rest = travel ? (drawn - 0.75f) / 0.25f : 1;
 		// The bend as rotated strokes (audit #13), not 1-gu steps.
 		int n = 16;
-		float[] bx = new float[n + 1], by = new float[n + 1];
+		float[] bx = BX, by = BY;
 		for (int i = 0; i <= n; i++) {
 			double a = Math.PI / 2 * i / n;
 			bx[i] = (float) (x0 + 0.5f + r - r * Math.cos(a));
 			by[i] = (float) (bottom - r + r * Math.sin(a) + 0.5f);
 		}
-		Ui.polyline(g, bx, by, 2.4f, under);
-		Ui.polyline(g, bx, by, 1f, line);
+		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 2.4f, under);
+		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 1f, line);
 		// Along the bottom, then ease up into the hotbar thread where it is already clearly drawn (x = -110 gu).
 		float cx = W / 2f, join = cx - 110, ease = 50;
-		dev.caspel.nocten.core.HotbarLayout lay = new dev.caspel.nocten.core.HotbarLayout(360, NoctenState.settings().active().curvature());
-		float target = (float) lay.base(-110);
+		float target = (float) new dev.caspel.nocten.core.HotbarLayout(360, NoctenState.settings().active().curvature()).base(-110);
 		boolean world = inWorld();
 		float stop = world ? join : join + 30;
+		stop = x0 + r + 0.5f + (stop - x0 - r - 0.5f) * (float) Ease.outCubic(rest);
 		float px = -1, py = 0;
 		for (float x = x0 + r + 0.5f; x <= stop + 3; x += 3) {
 			float xx = Math.min(x, stop);
@@ -305,7 +416,10 @@ public final class HubScreen extends Canvas {
 			py = y;
 			if (xx >= stop) break;
 		}
+		Fx.restore(prevA);
 	}
+
+	private static final float[] BX = new float[17], BY = new float[17];
 
 	private void hover() {
 		if (mx == lastMx && my == lastMy) return;
@@ -333,6 +447,7 @@ public final class HubScreen extends Canvas {
 			case 262 -> { if (items.get(selected).kind() == Kind.SMALL) move(1); }
 			default -> {
 				if (!activate(key)) return false;
+				Fx.sound(Fx.Sound.CLICK);
 				items.get(selected).run().run();
 			}
 		}
@@ -345,6 +460,8 @@ public final class HubScreen extends Canvas {
 		for (int i = 0; i < boxes.size(); i++) {
 			if (items.get(i).enabled() && boxes.get(i).hit(x, y)) {
 				selected = i;
+				focusSeen = i;
+				Fx.sound(Fx.Sound.CLICK);
 				items.get(i).run().run();
 				return true;
 			}
@@ -354,8 +471,9 @@ public final class HubScreen extends Canvas {
 
 	@Override
 	public void onClose() {
-		if (group != null) { HudBridge.show(Minecraft.getInstance(), parent); return; }
+		if (group != null) { Fx.sound(Fx.Sound.BACK); HudBridge.show(Minecraft.getInstance(), parent); return; }
 		if (vanilla != null) {
+			Fx.sound(Fx.Sound.BACK);
 			HudBridge.show(Minecraft.getInstance(), null);
 		} else super.onClose();
 	}

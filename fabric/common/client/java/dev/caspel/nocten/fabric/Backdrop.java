@@ -34,6 +34,16 @@ final class Backdrop {
 				SharpWorld.draw(g, f[0], f[1]);
 			}
 			if (s instanceof Canvas cv) cv.drawBackdrop(g);
+		} else if (mc.gui.screen() == null && Canvas.Exit.active() != null && mc.options.getMenuBackgroundBlurriness() >= 1) {
+			// A menu just closed: its blur ramps down and its backdrop fades out under the crisp HUD (impact pass).
+			Canvas cv = Canvas.Exit.active();
+			// Full-screen blurs ramp down; a partial blur (the rail's sharp world) cannot follow a closed screen, so
+			// there only the veil and the rail fade.
+			if (cv.blurWorld() && cv.crispHud() && cv.sharpWorld() == null && cv.frosted() == null) {
+				g.nextStratum();
+				g.blurBeforeThisStratum();
+			}
+			cv.drawExit(g, Canvas.Exit.progress());
 		}
 	}
 

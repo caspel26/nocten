@@ -8,6 +8,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import dev.caspel.nocten.core.Ease;
 
 /**
  * A Nocten screen drawn on the design grid: the screen is always 360 gu tall and W gu wide, whatever the GUI scale,
@@ -45,6 +46,9 @@ abstract class Canvas extends NoctenScreen {
 	/** Drawn under the HUD, right after the blur (Backdrop), in gu. Returns true if it drew; see {@link #backdropDrawn}. */
 	protected void backdrop(GuiGraphicsExtractor g) {}
 
+	/** True when {@link #backdrop} fades itself in (the rail). */
+	protected boolean fadesOwnBackdrop() { return false; }
+
 	/** True when this frame's backdrop already ran under the HUD; screens then skip drawing it themselves. */
 	boolean backdropDrawn;
 
@@ -54,9 +58,21 @@ abstract class Canvas extends NoctenScreen {
 		W = g.guiWidth() / s;
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		backdrop(g);
+		// the veil arrives with the blur (160 ms), unless the screen fades its own backdrop
+		float prev = Fx.fade(fadesOwnBackdrop() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, BLUR_MS)));
+		try { backdrop(g); } finally { Fx.restore(prev); }
 		g.pose().popMatrix();
 		backdropDrawn = true;
+	}
+
+	/** The exit, in gu, under the HUD (Backdrop). */
+	void drawExit(GuiGraphicsExtractor g, float p) {
+		Ui.sync();
+		float s = g.guiHeight() / H;
+		W = g.guiWidth() / s;
+		g.pose().pushMatrix();
+		g.pose().scale(s, s);
+		try { paintExit(g, p); } finally { g.pose().popMatrix(); }
 	}
 
 	@Override
@@ -69,16 +85,137 @@ abstract class Canvas extends NoctenScreen {
 		if (mx >= 0 && (Math.abs(nx - mx) > 0.5 || Math.abs(ny - my) > 0.5)) keyboard = false;
 		mx = nx;
 		my = ny;
-		long now = System.nanoTime();
-		dt = lastNanos == 0 ? 0 : Math.min(0.1, (now - lastNanos) / 1e9);
+		long now = Fx.nanos();
+		dt = lastNanos == 0 ? 0 : Math.clamp((now - lastNanos) / 1e9, 0, 0.1);
 		lastNanos = now;
+		opened();
 		Ui.sync();
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		paint(g);
-		paintToast(g);
-		paintModal(g);
+		// The entrance (impact pass): unless the screen choreographs its own, everything fades in and rises 8 gu.
+		float e = ownEntrance() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, ENTER_MS));
+		float prev = Fx.fade(e);
+		if (e < 1 && Fx.travel()) g.pose().translate(0, (1 - e) * 8);
+		try {
+			paint(g);
+			paintToast(g);
+			paintModal(g);
+		} finally {
+			Fx.restore(prev);
+			g.pose().popMatrix();
+		}
+	}
+
+	// ---- choreography (impact pass): entrance, exit, blur ramp, aurora ----
+	/** Entrance length for screens without their own choreography; the blur ramps in over {@link #BLUR_MS}. */
+	static final int ENTER_MS = 220, BLUR_MS = 160, EXIT_MS = 150;
+	private long openedAt = -1;
+	private int openedW = -1, openedH = -1;
+
+	/** Starts the entrance on the first frame after the screen was shown (not after a resize). */
+	private boolean shownBefore;
+
+	private void opened() {
+		if (openedAt >= 0) return;
+		openedAt = Fx.millis();
+		if (shownBefore) { openedAt -= 90; return; } // coming back from a child screen: a shorter, quieter entrance
+		shownBefore = true;
+		if (openSound()) Fx.sound(Fx.Sound.OPEN);
+	}
+
+	@Override
+	protected void init() {
+		super.init();
+		if (width != openedW || height != openedH) { boolean resize = openedW >= 0; openedW = width; openedH = height; if (resize) return; }
+		openedAt = -1;
+	}
+
+	/** Milliseconds since this screen was shown. */
+	protected double sinceOpen() { return openedAt < 0 ? 0 : Fx.millis() - openedAt; }
+
+	/** True when the screen staggers its own parts ({@link #reveal}); otherwise the whole screen fades and rises. */
+	protected boolean ownEntrance() { return false; }
+
+	/** Whether opening this screen plays the soft whoosh (the rail and the hub do; screens opened from them do not). */
+	protected boolean openSound() { return parent == null || parent instanceof net.minecraft.client.gui.screens.TitleScreen; }
+
+	/**
+	 * Entrance progress (eased, 0..1) of part {@code i} of a staggered screen: parts start {@code firstMs} after opening
+	 * and {@code stepMs} apart, each taking {@code durMs}.
+	 */
+	protected float reveal(int i, double firstMs, double stepMs, double durMs) {
+		return (float) Ease.outQuint(Ease.stagger(sinceOpen(), i, firstMs, stepMs, durMs));
+	}
+
+	/** Begins a staggered part: fades it to {@code a} and offsets it by (1 - a) × (dx, dy) gu. Pair with {@link #leave}. */
+	protected float enter(GuiGraphicsExtractor g, float a, float dx, float dy) {
+		float prev = Fx.fade(a);
+		g.pose().pushMatrix();
+		if (a < 1 && Fx.travel()) g.pose().translate((1 - a) * dx, (1 - a) * dy);
+		return prev;
+	}
+
+	protected void leave(GuiGraphicsExtractor g, float prev) {
 		g.pose().popMatrix();
+		Fx.restore(prev);
+	}
+
+	/** The menu blur, ramped in over 160 ms (never below 1, so the crisp-HUD path stays on). */
+	int rampedBlur(int themeBlur) {
+		int b = blur(themeBlur);
+		if (b <= 1 || !Fx.travel()) return b;
+		double t = Ease.outCubic(Ease.progress(sinceOpen(), 0, BLUR_MS));
+		return Math.max(1, (int) Math.round(b * t));
+	}
+
+	/**
+	 * A slow lilac aurora behind the content: three large soft lights drifting on long sine paths (still with Reduced
+	 * motion, absent with High contrast). Cheap: three tinted sprites.
+	 */
+	protected void aurora(GuiGraphicsExtractor g, float x, float y, float w, float h, float strength) {
+		if (!Fx.lights() || strength <= 0) return;
+		var c = Ui.colors();
+		double t = Fx.travel() ? Fx.millis() / 1000.0 : 0;
+		float a = 0.16f * strength;
+		Fx.glow(g, x + w * (0.25f + 0.10f * (float) Math.sin(t * 0.21)), y + h * (0.30f + 0.08f * (float) Math.sin(t * 0.17 + 1)),
+			w * 0.9f, h * 0.75f, Ui.alpha(a, c.secondary()));
+		Fx.glow(g, x + w * (0.65f + 0.12f * (float) Math.sin(t * 0.13 + 2)), y + h * (0.62f + 0.10f * (float) Math.cos(t * 0.19)),
+			w * 0.8f, h * 0.7f, Ui.alpha(a * 0.8f, c.structure()));
+		Fx.glow(g, x + w * (0.45f + 0.15f * (float) Math.cos(t * 0.11 + 4)), y + h * (0.85f + 0.05f * (float) Math.sin(t * 0.23)),
+			w * 0.7f, h * 0.45f, Ui.alpha(a * 0.6f, c.highlight()));
+	}
+
+	/** Remembers this screen for the exit when it is replaced; the HUD then plays {@link #paintExit} if the game shows. */
+	@Override
+	public void removed() {
+		super.removed();
+		Exit.closing(this);
+	}
+
+	/**
+	 * The exit, drawn under the HUD after the screen closed to the game: by default the screen's backdrop fades out
+	 * over 150 ms while the blur ramps down. {@code p} runs 0..1.
+	 */
+	protected void paintExit(GuiGraphicsExtractor g, float p) {
+		float prev = Fx.fade(1 - (float) Ease.outCubic(p));
+		try { backdrop(g); } finally { Fx.restore(prev); }
+	}
+
+	/** The screen that just closed to the game, played out by the HUD layer for {@link #EXIT_MS}. */
+	static final class Exit {
+		private static Canvas last;
+		private static long at;
+
+		static void closing(Canvas c) { last = c; at = Fx.millis(); }
+
+		/** The closing screen while its exit runs and the game is showing, else null. */
+		static Canvas active() {
+			if (last == null) return null;
+			if (Minecraft.getInstance().gui.screen() != null || Fx.millis() - at >= EXIT_MS) { last = null; return null; }
+			return last;
+		}
+
+		static float progress() { return (float) Ease.progress(Fx.millis() - at, 0, EXIT_MS); }
 	}
 
 	// ---- shared interaction model (audit #09, #11, #38) ----
@@ -128,13 +265,14 @@ abstract class Canvas extends NoctenScreen {
 	// Toast: a short notice with an Undo action (Settings keeps simple toggles immediate, with this to take them back).
 	private String toastText;
 	private Runnable toastUndo;
-	private long toastUntil;
+	private long toastUntil, toastAt;
 	private Ui.Rect toastUndoBox;
 
 	protected void toast(String text, Runnable undo) {
 		toastText = text;
 		toastUndo = undo;
 		toastUntil = System.currentTimeMillis() + 4000;
+		toastAt = Fx.millis();
 	}
 
 	/** Where the toast is centred, in gu: {cx, top}. */
@@ -144,7 +282,7 @@ abstract class Canvas extends NoctenScreen {
 		toastUndoBox = null;
 		long left = toastUntil - System.currentTimeMillis();
 		if (toastText == null || left <= 0) { toastText = null; return; }
-		float a = Math.min(1, left / 300f) * anim("toast", 1, Ui.PANEL_MS, false);
+		float a = Math.min(1, left / 300f) * (float) Ease.outCubic(Ease.progress(Fx.millis() - toastAt, 0, Ui.PANEL_MS));
 		float[] at = toastAnchor();
 		String undo = toastUndo == null ? null : "Undo";
 		float tw = Ui.width(toastText, Ui.STRONG, Ui.BODY), uw = undo == null ? 0 : Ui.width(undo, Ui.STRONG, Ui.BODY) + Ui.keycapsWidth("Ctrl+Z", "") + 10;
@@ -369,7 +507,30 @@ abstract class Canvas extends NoctenScreen {
 
 	/** Esc returns to the screen that opened this one (the pause menu, the hub, or the game). */
 	@Override
-	public void onClose() { HudBridge.show(Minecraft.getInstance(), parent); }
+	public void onClose() { Fx.sound(Fx.Sound.BACK); HudBridge.show(Minecraft.getInstance(), parent); }
+
+	/**
+	 * A value label that counts to its new number instead of jumping ("100%" → "60%" runs through the numbers in about
+	 * 200 ms). The text's first number is animated; its decimals and the rest of the text are kept. Allocates only while
+	 * a count runs.
+	 */
+	protected String counted(String key, String text) {
+		int i = 0, n = text.length();
+		while (i < n && !Character.isDigit(text.charAt(i)) && text.charAt(i) != '-') i++;
+		int j = i;
+		if (j < n && text.charAt(j) == '-') j++;
+		while (j < n && (Character.isDigit(text.charAt(j)) || text.charAt(j) == '.')) j++;
+		if (j == i) return text;
+		double target;
+		try { target = Double.parseDouble(text.substring(i, j)); } catch (NumberFormatException e) { return text; }
+		float[] v = anims.computeIfAbsent("count:" + key, k -> new float[] {(float) target});
+		v[0] = Fx.travel() ? (float) Ease.approach(v[0], target, 16, dt, 0.004) : (float) target;
+		if (v[0] == (float) target) return text;
+		int dot = text.substring(i, j).indexOf('.');
+		int decimals = dot < 0 ? 0 : j - i - dot - 1;
+		String num = decimals == 0 ? Long.toString(Math.round(v[0])) : String.format(java.util.Locale.ROOT, "%." + decimals + "f", v[0]);
+		return text.substring(0, i) + num + text.substring(j);
+	}
 
 	protected void open(Screen s) { HudBridge.show(Minecraft.getInstance(), s); }
 

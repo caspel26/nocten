@@ -673,7 +673,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	private static void onboarding(ClientGameTestContext context) {
 		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme());
 		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
-		context.waitTicks(5);
+		context.waitTicks(40); // the opening (mark, thread, name) runs 1.5 s before the card settles
 		var ob = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
 		context.takeScreenshot("onboarding");
 		context.getInput().pressKey(InputConstants.KEY_RIGHT); // Detailed
@@ -715,6 +715,130 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme()) == themeBefore, "Skip keeps the theme");
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().performance()) == false, "and the layout");
 		check(context.computeOnClient(c -> c.gui.screen() == null), "and returns to the game");
+	}
+
+
+	// ---- Showcase (impact pass): frame sequences of the motion, with the animation clock frozen and stepped ----
+	/**
+	 * Steps the frozen animation clock to each of {@code ms} (milliseconds after the event) and saves one frame per step:
+	 * {@code motion-<name>-<ms>.png}. tools/contact_sheet.py tiles them into docs/assets/ingame/motion/.
+	 */
+	private static void frames(ClientGameTestContext context, String name, int... ms) {
+		long t = 0;
+		for (int m : ms) {
+			long step = m - t;
+			t = m;
+			context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(step));
+			context.waitTicks(1);
+			context.takeScreenshot(String.format(java.util.Locale.ROOT, "motion-%s-%04d", name, m));
+		}
+	}
+
+	private static void freeze(ClientGameTestContext context) { context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.freeze()); }
+
+	private static void release(ClientGameTestContext context) { context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.release()); }
+
+	/** Waits (frozen clock, real ticks) until the client sees {@code done}, at most {@code ticks}. */
+	private static void until(ClientGameTestContext context, java.util.function.Predicate<net.minecraft.client.Minecraft> done, int ticks, String what) {
+		for (int i = 0; i < ticks; i++) {
+			if (context.computeOnClient(done::test)) return;
+			context.waitTicks(1);
+		}
+		throw new AssertionError("timed out waiting for " + what);
+	}
+
+	private static final int[] GLIDE = {0, 30, 60, 90, 120, 160, 200, 260, 340, 480};
+
+	private static void motion(ClientGameTestContext context, TestSingleplayerContext sp) {
+		context.setScreen(() -> null);
+		// 1. Slot change: the node glides (spring, no overshoot) with its comet trail and pulse ring; the pennant unfurls.
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(0));
+		context.waitTicks(5);
+		until(context, c -> dev.caspel.nocten.fabric.NoctenState.pennantShown() == 0f, 400, "the axe's lore to go");
+		freeze(context);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		frames(context, "slot", GLIDE);
+		// 2. The lore lines arrive (110 ms dwell, then 30 ms apart), then the pennant retracts when its time is up.
+		frames(context, "lines", 500, 540, 580, 620, 700);
+		for (int i = 0; i < 80 && context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pennantShown() >= 1f); i++) {
+			context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(100));
+			context.waitTicks(1);
+		}
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pennantShown() < 1f), "the pennant retracts when its time is up");
+		frames(context, "retract", 0, 40, 80, 120, 160);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pennantShown() == 0f), "and is gone after 150 ms");
+		// 3. Pause rail: entrance (blur ramp, rail draws down, entries stagger in, selector appears), then the exit.
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		frames(context, "rail-in", 0, 40, 80, 120, 160, 200, 260, 340, 460);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		frames(context, "rail-move", 0, 30, 60, 100, 160);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		frames(context, "rail-out", 0, 30, 60, 90, 120, 160);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "Esc closes the rail at once (the exit plays on the HUD)");
+		// 4. Settings: header, categories and rows stagger in; a switch snaps with a small overshoot.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		frames(context, "settings-in", 0, 40, 80, 120, 160, 220, 300, 420);
+		var ss = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		float[] tog = context.computeOnClient(c -> ss.controlPoint(0));
+		click(context, tog);
+		frames(context, "toggle", 0, 30, 60, 90, 120, 170, 240);
+		click(context, tog);
+		frames(context, "toggle-back", 0, 240);
+		// 5. Theme crossfade: Lilac Nights to Ember over 250 ms, on the rail and the HUD together.
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		frames(context, "theme-base", 0, 600);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.update(dev.caspel.nocten.fabric.NoctenState.saved().active().withTheme(dev.caspel.nocten.core.Themes.EMBER)));
+		frames(context, "theme", 0, 50, 100, 150, 200, 260);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.update(dev.caspel.nocten.fabric.NoctenState.saved().active().withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS)));
+		frames(context, "theme-back", 0, 300);
+		context.setScreen(() -> null);
+		frames(context, "settle", 0, 400);
+		// 6. Level up: a light runs out along the thread both ways, the number swells once.
+		int level = context.computeOnClient(c -> c.player.experienceLevel);
+		sp.getServer().runCommand("xp add @p 1 levels");
+		until(context, c -> c.player.experienceLevel > level, 40, "the level up");
+		frames(context, "levelup", 0, 80, 160, 240, 360, 500, 700, 900);
+		// 7. Pickup: the bread's slot breathes once.
+		int bread = context.computeOnClient(c -> c.player.getInventory().getItem(6).getCount());
+		sp.getServer().runCommand("give @p minecraft:bread 4");
+		until(context, c -> c.player.getInventory().getItem(6).getCount() > bread, 40, "the pickup");
+		frames(context, "pickup", 0, 60, 120, 170, 230, 340);
+		// 8. Low health: the heartbeat behind the hearts (1 Hz).
+		sp.getServer().runCommand("damage @p 15 minecraft:magic");
+		until(context, c -> c.player.getHealth() <= 6, 40, "low health");
+		frames(context, "heartbeat", 0, 80, 160, 300, 500);
+		sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
+		until(context, c -> c.player.getHealth() >= 20, 40, "healing");
+		frames(context, "heal", 0, 60, 120, 200, 320);
+		// 9. The introduction: the mark draws itself, the thread sweeps, the title, then the card.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+		frames(context, "intro", 0, 120, 240, 360, 480, 600, 720, 860, 1000, 1200, 1500, 1900);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // Skip
+		frames(context, "intro-out", 0, 160);
+		release(context);
+		context.setScreen(() -> null);
+		context.waitTicks(20);
+	}
+
+	/** Key frames of the motion at other window sizes: nothing clips mid-animation. */
+	private static void motionSizes(ClientGameTestContext context) {
+		context.waitTicks(200); // Shift returns to Exploration after the heartbeat's damage (a profile change resets the lore)
+		for (int[] r : new int[][] {{1280, 720, 2}, {3440, 1440, 3}}) {
+			String tag = r[0] + "x" + r[1];
+			size(context, r[0], r[1], r[2]);
+			context.setScreen(() -> null);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(0));
+			context.waitTicks(5);
+			until(context, c -> dev.caspel.nocten.fabric.NoctenState.pennantShown() == 0f, 400, "the axe's lore to go");
+			freeze(context);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+			frames(context, "slot-" + tag, 0, 60, 120, 260, 620);
+			context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+			frames(context, "rail-in-" + tag, 0, 80, 160, 460);
+			release(context);
+			context.setScreen(() -> null);
+		}
+		size(context, 1920, 1080, 3);
 	}
 
 	@Override
@@ -765,6 +889,11 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("effect give @p minecraft:speed 32 1");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
 			context.waitTicks(320); // let the advancement and recipe toasts pass
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-motion-only"))) { // quick iteration on the showcase
+				motion(context, sp);
+				motionSizes(context);
+				return;
+			}
 			context.takeScreenshot("day-slot5-settled");
 			lore(context);
 			context.takeScreenshot("day-slot5-lore");
@@ -908,7 +1037,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("attribute @p minecraft:max_health base set 20");
 			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
 			context.waitTicks(200); // let Shift return to Exploration (8 s)
-			// Resolutions and aspect ratios.
+			// The motion showcase (impact pass), then the resolutions and aspect ratios.
+			motion(context, sp);
+			motionSizes(context);
 			matrix(context, 1280, 720, 2);
 			matrix(context, 1920, 1080, 3);
 			matrix(context, 1920, 1080, 2);

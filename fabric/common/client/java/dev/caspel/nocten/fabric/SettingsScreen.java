@@ -146,6 +146,9 @@ public final class SettingsScreen extends Canvas {
 				+ "stronger separators and white focus outlines. Kept on this computer for every profile.",
 			"Off", Type.TOGGLE, ClientPrefs::highContrast, null, null, () -> ClientPrefs.highContrast() ? "On" : "Off", null, null,
 			d -> prefChange("High contrast", ClientPrefs.highContrast(), d == 0 ? !ClientPrefs.highContrast() : d > 0, ClientPrefs::highContrast), null));
+		all.add(new Row("Accessibility", "Interface sounds", () -> "Quiet clicks, ticks and a soft chime in Nocten menus. Kept on this computer.",
+			"On", Type.TOGGLE, ClientPrefs::interfaceSounds, null, null, () -> ClientPrefs.interfaceSounds() ? "On" : "Off", null, null,
+			d -> prefChange("Interface sounds", ClientPrefs.interfaceSounds(), d == 0 ? !ClientPrefs.interfaceSounds() : d > 0, ClientPrefs::interfaceSounds), null));
 		all.add(new Row("Accessibility", "Replay introduction", () -> "The short interactive introduction from your first world: layout, slots and lore, Nexus, theme.",
 			null, Type.LINK, null, null, null, () -> "Start", null, null, d -> open(new OnboardingScreen(this)), null));
 		// Server.
@@ -177,6 +180,15 @@ public final class SettingsScreen extends Canvas {
 
 	@Override
 	boolean hudChrome() { return false; }
+
+	@Override
+	protected boolean ownEntrance() { return true; }
+
+	/** The focus band glides to the selected row (a spring, like the rail's diamond). */
+	private double bandY = -1, bandV;
+	private int heard = -1;
+	private Row helpRow;
+	private long helpSince;
 
 	// ---- row builders ----
 	private void toggle(String cat, String label, String help, String def, BooleanSupplier on, java.util.function.Consumer<Boolean> set) {
@@ -451,6 +463,9 @@ public final class SettingsScreen extends Canvas {
 	private void layoutAndDraw(GuiGraphicsExtractor g, Themes.Colors c) {
 		float rowsX = rowsX(), right = rowsRight() - 6;
 		float helpX = rowsRight() + GAP, helpW = W - MARGIN - helpX;
+		// Entrance: the header first, then the categories and the rows 25 to 28 ms apart, the help last.
+		float head = reveal(0, 0, 0, 220);
+		float hp = enter(g, head, 0, -6);
 		// Search field across the navigation and settings columns.
 		Ui.Rect[] sf = Ui.field(g, MARGIN, 9, rowsRight() - MARGIN, 17, query, "Search " + searchable() + " settings",
 			zone == SEARCH, caret, selectAll, Ui.BODY);
@@ -464,23 +479,30 @@ public final class SettingsScreen extends Canvas {
 		Ui.text(g, "Change for", W - MARGIN - pw - 6 - Ui.width("Change for", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		profileBox = Ui.dropdown(g, W - MARGIN - pw, 13.6f, tl, Ui.BODY);
 		ring(g, "scope", profileBox, zone == SCOPE);
+		leave(g, hp);
 		// Categories; while searching they show how many results each has.
 		String q = query.toLowerCase(Locale.ROOT).strip();
 		for (int i = 0; i < CATS.length; i++) {
 			float y = TOP + 4 + i * 15.6f;
 			boolean on = q.isEmpty() && i == cat;
+			float cp = enter(g, reveal(i, 40, 25, 220), -10, 0);
+			float sel = anim("catSel" + i, on ? 1 : 0, Ui.FOCUS_MS, true);
+			if (sel > 0.01f) Ui.rect(g, MARGIN - 7, y + 0.5f, 1.6f, 9 * sel, Ui.alpha(sel, c.structure()));
 			int hits = 0;
 			if (!q.isEmpty()) for (Row r : all) if (r.cat().equals(CATS[i]) && matches(r, q)) hits++;
 			float tw = Ui.text(g, CATS[i], MARGIN, y, Ui.H2, on ? Ui.WHITE : !q.isEmpty() && hits > 0 ? Ui.dim() : Ui.faint(), Ui.TITLE);
 			if (hits > 0) Ui.text(g, Integer.toString(hits), MARGIN + tw + 4, y + 2, Ui.SMALL, Ui.link(), Ui.STRONG);
 			catBoxes[i] = new Ui.Rect(MARGIN - 2, y - 3, NAV, 15);
 			ring(g, "cat" + i, new Ui.Rect(MARGIN - 1, y - 2, tw + 2, 13), zone == CATEGORIES && i == cat);
+			leave(g, cp);
 		}
+		float backIn = enter(g, reveal(CATS.length, 40, 25, 220), -10, 0);
 		float by = TOP + 4 + CATS.length * 15.6f + 6;
 		float bw = Ui.text(g, "Back", MARGIN, by, Ui.BODY, Ui.dim(), Ui.STRONG);
 		Ui.text(g, "Esc", MARGIN + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
 		backBox = new Ui.Rect(MARGIN - 2, by - 3, 40, 14);
 		ring(g, "back", new Ui.Rect(MARGIN - 1, by - 2, bw + 22, 12), zone == BACK);
+		leave(g, backIn);
 		// Rows.
 		hover();
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
@@ -493,6 +515,20 @@ public final class SettingsScreen extends Canvas {
 		if (selected < scroll) scroll = selected;
 		if (selected >= scroll + visible) scroll = selected - visible + 1;
 		scroll = Math.clamp(scroll, 0, Math.max(0, shown.size() - visible));
+		// The focus band: one soft glass bar with a lit left edge, gliding to the selected row.
+		if (!shown.isEmpty() && selected >= scroll && selected < scroll + visible) {
+			float target = TOP + 11 + (selected - scroll) * ROW_H;
+			if (bandY < 0) bandY = target;
+			double[] sp = spring(bandY, bandV, target, 34, dt);
+			bandY = sp[0]; bandV = sp[1];
+			float by0 = (float) bandY - ROW_H / 2 + 1, ba = reveal(0, 60, 0, 240);
+			float bp = Fx.fade(ba);
+			if (Fx.lights()) Fx.glow(g, rowsX + 30, (float) bandY, 120, 34, Ui.alpha(0.16f, c.structure()));
+			Ui.glassShape(g, rowsX, by0, COL, ROW_H - 2, Ui.alpha(Ui.highContrast() ? 0.3f : 0.12f, c.selection()), Ui.alpha(Ui.highContrast() ? 0x90 : 0x22, 0xFFFFFF));
+			Ui.rect(g, rowsX, by0 + 4, 1.6f, ROW_H - 10, Ui.solid(c.structure()));
+			Fx.restore(bp);
+		}
+		if (selected != heard) { if (heard >= 0) Fx.sound(Fx.Sound.HOVER); heard = selected; }
 		for (int i = 0; i < shown.size(); i++) {
 			Row r = shown.get(i);
 			int vi = i - scroll;
@@ -500,9 +536,12 @@ public final class SettingsScreen extends Canvas {
 			float cy = TOP + 11 + vi * ROW_H;
 			boolean on = i == selected;
 			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
-			// Active row: a 10% selection band across the row (audit #21/#22); hover a lighter one.
-			float band = anim("band" + i, on ? 1 : rowRect.hit(mx, my) ? 0.5f : 0, Ui.HOVER_MS, false);
+			float rp = enter(g, reveal(vi, 70, 28, 240), 0, 7);
+			// Hover: a lighter band on rows other than the selected one (the selected row has the gliding band).
+			float band = anim("band" + i, !on && rowRect.hit(mx, my) ? 0.5f : 0, Ui.HOVER_MS, false);
 			if (band > 0.01f) Ui.glassShape(g, rowRect.x(), rowRect.y(), rowRect.w(), rowRect.h(), Ui.alpha(band * (Ui.highContrast() ? 0.3f : 0.1f), c.selection()), 0);
+			float dm = anim("mark" + i, on ? 1 : 0, Ui.FOCUS_MS, false);
+			if (dm > 0.01f) Ui.diamond(g, rowsX + 8, cy, 6 * dm, Ui.alpha(dm, c.selection()));
 			Ui.diamondRing(g, rowsX + 8, cy, 6, on ? Ui.WHITE : Ui.alpha(0x78, 0xFFFFFF));
 			float lx = rowsX + 16;
 			if (!q.isEmpty()) lx += Ui.text(g, r.cat() + " ›", lx, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG) + 4;
@@ -511,9 +550,12 @@ public final class SettingsScreen extends Canvas {
 			Ui.Rect box = null;
 			Ui.Rect[] opts = null;
 			switch (r.type()) {
-				case TOGGLE -> box = Ui.toggle(g, right, cy, anim("tog:" + r.cat() + r.label(), r.on().getAsBoolean() ? 1 : 0, Ui.TOGGLE_MS, true));
+				case TOGGLE -> {
+					boolean v = r.on().getAsBoolean();
+					box = Ui.toggle(g, right, cy, anim("tog:" + r.cat() + r.label(), v ? 1 : 0, 170, true), v);
+				}
 				case SLIDER -> {
-					String v = r.value().get();
+					String v = counted(r.cat() + r.label(), r.value().get());
 					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					box = Ui.slider(g, right - 34 - 70, cy, 70, r.t().getAsDouble(), on);
 				}
@@ -545,13 +587,20 @@ public final class SettingsScreen extends Canvas {
 			controlBoxes.add(box);
 			choiceBoxes.add(opts);
 			ring(g, "row" + i, rowRect, zone == ROWS && on);
+			leave(g, rp);
 		}
 		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", rowsX + COL / 2, TOP - 3, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		int below = shown.size() - scroll - visible;
 		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + COL / 2, TOP + visible * ROW_H + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		// Help: the focused setting, its state and its default.
+		float helpIn = reveal(0, 160, 0, 260);
+		float hlp = enter(g, helpIn, 10, 0);
 		if (!shown.isEmpty() && helpW > 60) {
 			Row r = shown.get(Math.clamp(selected, 0, shown.size() - 1));
+			// the help column crossfades when the focus moves to another row
+			if (r != helpRow) { helpRow = r; helpSince = Fx.millis(); }
+			float swap = (float) dev.caspel.nocten.core.Ease.outCubic(dev.caspel.nocten.core.Ease.progress(Fx.millis() - helpSince, 0, 140));
+			float sp = Fx.fade(swap);
 			float y = Ui.paragraph(g, r.label(), helpX, TOP + 4, Ui.H2, helpW, 13, Ui.WHITE, Ui.TITLE) + 3;
 			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			String v = r.value().get();
@@ -562,10 +611,14 @@ public final class SettingsScreen extends Canvas {
 			}
 			if (r.def() != null) Ui.text(g, r.def().equals(v) ? "Default." : "Default: " + r.def() + ".", helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
 			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
+			Fx.restore(sp);
 		}
+		leave(g, hlp);
 		// Keys hint, by input device (audit #11).
-		String hint = keyboard ? "Tab moves between areas · arrows inside · Enter acts · Ctrl+Z undoes" : "Type to search · click to change · Ctrl+Z undoes";
+		String hint = keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z undoes";
+		float hintIn = Fx.fade(reveal(0, 200, 0, 260));
 		Ui.text(g, hint, MARGIN, H - 16, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		Fx.restore(hintIn);
 		if (NoctenState.lastError() != null) { // danger text needs its backing over a bright world (docs/accessibility.md)
 			Ui.protect(g, MARGIN, H - 28, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, NoctenState.lastError(), MARGIN, H - 28, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
@@ -720,6 +773,7 @@ public final class SettingsScreen extends Canvas {
 				Row r = shown.get(selected);
 				if (r.type() == Type.SLIDER) r.step().accept(key == 262 ? 1 : -1); // live, written 300 ms after the last key
 				else if (steps(r)) r.step().accept(key == 262 ? 1 : -1);
+				if (steps(r)) rowSound(r);
 			}
 			case 268 -> selected = 0;
 			case 269 -> selected = shown.size() - 1;
@@ -732,6 +786,7 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	private void setCategory(int i) {
+		if (Math.floorMod(i, CATS.length) != cat || !query.isEmpty()) Fx.sound(Fx.Sound.CLICK);
 		caret = 0;
 		query = "";
 		cat = Math.floorMod(i, CATS.length);
@@ -745,8 +800,17 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	private void activateRow(Row r) {
-		if (r.type() == Type.KEY) listening = r;
-		else if (r.type() != Type.SLIDER) r.step().accept(0);
+		if (r.type() == Type.KEY) { listening = r; Fx.sound(Fx.Sound.CLICK); }
+		else if (r.type() != Type.SLIDER) { r.step().accept(0); rowSound(r); }
+	}
+
+	/** The interface sound for a change on a row: on / off for switches, a tick for sliders, a click otherwise. */
+	private static void rowSound(Row r) {
+		switch (r.type()) {
+			case TOGGLE -> Fx.sound(r.on().getAsBoolean() ? Fx.Sound.ON : Fx.Sound.OFF);
+			case SLIDER -> Fx.sound(Fx.Sound.TICK);
+			default -> Fx.sound(Fx.Sound.CLICK);
+		}
 	}
 
 	@Override
@@ -802,7 +866,10 @@ public final class SettingsScreen extends Canvas {
 				if (doubleClicked && r.def() != null) { resetSlider(r); return true; }
 				dragging = i; slide(x); return true;
 			}
-			if (r.type() == Type.TOGGLE || r.type() == Type.LINK || box != null && box.hit(x, y)) r.step().accept(button == RIGHT ? -1 : r.type() == Type.CYCLE ? 1 : 0);
+			if (r.type() == Type.TOGGLE || r.type() == Type.LINK || box != null && box.hit(x, y)) {
+				r.step().accept(button == RIGHT ? -1 : r.type() == Type.CYCLE ? 1 : 0);
+				rowSound(r);
+			}
 			return true;
 		}
 		return false;
@@ -821,7 +888,10 @@ public final class SettingsScreen extends Canvas {
 	private void slide(double x) {
 		if (dragging < 0 || dragging >= Math.min(controlBoxes.size(), shown.size()) || controlBoxes.get(dragging) == null) { dragging = -1; return; }
 		Ui.Rect box = controlBoxes.get(dragging);
-		shown.get(dragging).setT().accept(Math.clamp((x - box.x() - 5) / (box.w() - 10), 0, 1));
+		Row r = shown.get(dragging);
+		String was = r.value().get();
+		r.setT().accept(Math.clamp((x - box.x() - 5) / (box.w() - 10), 0, 1));
+		if (!was.equals(r.value().get())) Fx.sound(Fx.Sound.TICK);
 	}
 
 	@Override
