@@ -13,6 +13,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		dev.caspel.nocten.fabric.NoctenState.markOnboarded();
+		context.runOnClient(c -> { c.getWindow().setWindowed(1920, 1080); c.options.guiScale().set(3); c.resizeGui(); });
+		context.waitTicks(20);
+		context.takeScreenshot("title");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(new net.minecraft.client.gui.screens.TitleScreen()));
+		context.waitTicks(5);
+		context.takeScreenshot("hub-title");
+		context.setScreen(() -> new net.minecraft.client.gui.screens.TitleScreen());
+		context.waitTicks(3);
 		try (TestSingleplayerContext sp = context.worldBuilder().create()) {
 			context.runOnClient(c -> { c.getWindow().setWindowed(1920, 1080); c.options.guiScale().set(3); c.resizeGui(); });
 			context.waitTicks(10);
@@ -60,14 +69,78 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("damage @p 15 minecraft:generic");
 			context.waitTicks(10);
 			context.takeScreenshot("critical-health");
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
+			context.waitTicks(20);
+			context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+			context.waitTicks(10);
+			context.takeScreenshot("pause-menu");
+			context.getInput().pressKey(264);
+			context.getInput().pressKey(264);
+			context.getInput().pressKey(264);
+			context.waitTicks(10);
+			context.takeScreenshot("pause-menu-theme");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen());
 			context.waitTicks(5);
 			context.takeScreenshot("settings");
+			for (int i = 0; i < 6; i++) context.getInput().pressKey(264);
+			context.waitTicks(3);
+			context.takeScreenshot("settings-curve");
+			context.getInput().pressKey(258);
+			context.getInput().pressKey(262);
+			context.waitTicks(3);
+			context.takeScreenshot("settings-lore");
+			context.getInput().typeChars("motion");
+			context.waitTicks(3);
+			context.takeScreenshot("settings-search");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(null));
+			context.waitTicks(5);
+			context.takeScreenshot("hub");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+			context.waitTicks(5);
+			context.takeScreenshot("theme");
 			context.getInput().pressKey(264);
 			context.getInput().pressKey(264);
 			context.getInput().pressKey(262);
+			context.waitTicks(5);
+			context.takeScreenshot("theme-tide-preview");
+			context.getInput().pressKey(258);
 			context.waitTicks(3);
-			context.takeScreenshot("settings-lore-mode-changed");
+			context.takeScreenshot("theme-shape");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen());
+			context.waitTicks(5);
+			context.takeScreenshot("prism");
+			context.runOnClient(c -> {
+				dev.caspel.nocten.fabric.NoctenState.echoStart("Singleplayer");
+				dev.caspel.nocten.fabric.NoctenState.echoEnd();
+				dev.caspel.nocten.fabric.NoctenState.echoStart("play.example.net");
+				dev.caspel.nocten.fabric.NoctenState.echoEnd();
+			});
+			context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
+			context.waitTicks(5);
+			context.takeScreenshot("echo");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+			context.waitTicks(5);
+			context.takeScreenshot("onboarding");
+			context.getInput().pressKey(262);
+			context.waitTicks(3);
+			context.takeScreenshot("onboarding-ember");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());
+			context.waitTicks(3);
+			context.getInput().pressKey(262);
+			for (int i = 0; i < 3; i++) context.getInput().pressKey(264);
+			context.getInput().pressKey(258);
+			context.getInput().pressKey(263);
+			context.waitTicks(3);
+			context.takeScreenshot("studio");
+			context.setScreen(() -> null);
+			context.waitTicks(5);
+			context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+			context.waitTicks(5);
+			context.takeScreenshot("nexus");
+			context.getInput().scroll(-1);
+			context.waitTicks(5);
+			context.takeScreenshot("nexus-scrolled");
 		}
 	}
 }

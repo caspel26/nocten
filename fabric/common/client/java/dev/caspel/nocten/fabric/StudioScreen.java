@@ -1,0 +1,168 @@
+package dev.caspel.nocten.fabric;
+
+import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.Themes;
+import dev.caspel.nocten.core.WidgetOffsets;
+import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+
+/**
+ * Studio: move HUD widgets on the live world. Drag with the mouse, or Tab to pick and arrows to nudge
+ * (Shift = 8 gu). Edges snap to the screen centre line and the safe margin. Ctrl+Z / Ctrl+Y undo and redo, R resets, Esc saves.
+ */
+public final class StudioScreen extends Canvas {
+	private static final List<String> IDS = List.of("compass", "effects", "equipment", "offhand", "biome");
+	private static final double SNAP = 4, MARGIN = 8;
+	private int selected;
+	private boolean dragging;
+	private double grabX, grabY;
+	private double startDx, startDy;
+	private boolean guideX;
+
+	@Override
+	protected boolean blurWorld() { return false; }
+
+	public StudioScreen() { this(null); }
+
+	public StudioScreen(net.minecraft.client.gui.screens.Screen parent) { super("Nocten Studio", parent); }
+
+	@Override
+	protected boolean crispHud() { return false; }
+
+	/** Default (offset zero) box of a widget in GUI units: x, y, w, h. */
+	private int[] box(String id, int w, int h) {
+		double u = h / 360.0;
+		int cx = w / 2;
+		HotbarLayout lay = new HotbarLayout(h, NoctenState.settings().active().curvature());
+		return switch (id) {
+			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
+			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
+			case "equipment" -> new int[] {cx - (int) (260 * u), (int) ((lay.base(-214) - 24) * u), (int) (74 * u), (int) (20 * u)};
+			case "offhand" -> new int[] {cx - (int) ((166 + 12) * u), (int) ((lay.base(-166) - 26) * u), (int) (24 * u), (int) (24 * u)};
+			default -> new int[] {cx - (int) (70 * u), (int) (58 * u), (int) (140 * u), (int) (28 * u)};
+		};
+	}
+
+	private int[] placed(String id, int w, int h) {
+		int[] b = box(id, w, h);
+		var o = NoctenState.offsets().get(id);
+		double u = h / 360.0;
+		return new int[] {b[0] + (int) Math.round(o.dx() * u), b[1] + (int) Math.round(o.dy() * u), b[2], b[3]};
+	}
+
+	private static final String[] NAMES = {"Compass", "Effects", "Equipment", "Offhand", "Biome title"};
+
+	@Override
+	protected void paint(GuiGraphicsExtractor g) {
+		Themes.Colors c = Ui.colors();
+		int w = Math.round(W), h = 360;
+		float m = (float) MARGIN;
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(0x30, c.background()));
+		// Safe area and centre guide: thin lilac threads with diamond corners.
+		int guide = Ui.alpha(0x60, c.structure());
+		Ui.rect(g, m, m, w - 2 * m, 0.7f, guide);
+		Ui.rect(g, m, h - m, w - 2 * m, 0.7f, guide);
+		Ui.rect(g, m, m, 0.7f, h - 2 * m, guide);
+		Ui.rect(g, w - m, m, 0.7f, h - 2 * m, guide);
+		for (float[] p : new float[][] {{m, m}, {w - m, m}, {m, h - m}, {w - m, h - m}}) Ui.diamond(g, p[0] + 0.35f, p[1] + 0.35f, 4, Ui.solid(c.structure()));
+		if (guideX) Ui.rect(g, w / 2f - 0.4f, 0, 0.8f, h, Ui.solid(c.selection()));
+		for (int i = 0; i < IDS.size(); i++) {
+			int[] b = placed(IDS.get(i), w, h);
+			boolean on = i == selected;
+			Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : 0x28, c.highlight()));
+			Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(0x90, c.structure()));
+			float lw = Ui.width(NAMES[i], Ui.STRONG, Ui.SMALL) + 10;
+			Ui.sprite(g, "pill", b[0] + 3, b[1] - 6, Math.round(lw), 12, Ui.alpha(0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
+			Ui.text(g, NAMES[i], b[0] + 8, b[1] - 2.6f, Ui.SMALL, on ? Ui.solid(c.background()) : Ui.WHITE, Ui.STRONG);
+		}
+		// Tool panel, top left inside the safe area.
+		float px = m + 8, py = m + 30, pw = 168, ph = 70;
+		Ui.glass(g, px, py, pw, ph);
+		Ui.icon(g, "studio", px + 9, py + 8, 13, Ui.solid(c.structure()));
+		Ui.text(g, "HUD Studio", px + 27, py + 9, Ui.H2, Ui.WHITE, Ui.TITLE);
+		float nw = Ui.text(g, NAMES[selected], px + 9, py + 27, 1f, Ui.link(), Ui.STRONG);
+		var o = NoctenState.offsets().get(IDS.get(selected));
+		Ui.text(g, "moved " + Math.round(o.dx()) + ", " + Math.round(o.dy()) + " gu", px + 9 + nw + 8, py + 27, 1f, Ui.dim(), Ui.STRONG);
+		float ky = py + 42;
+		float x = Ui.keycap(g, px + 9, ky, "Tab", "pick");
+		x = Ui.keycap(g, x, ky, "Arrows", "nudge");
+		Ui.keycap(g, x, ky, "Shift", "8 gu");
+		ky += 14;
+		x = Ui.keycap(g, px + 9, ky, "Ctrl+Z", "undo");
+		x = Ui.keycap(g, x, ky, "R", "reset");
+		Ui.keycap(g, x, ky, "Esc", "save");
+	}
+
+	private void move(double dx, double dy, boolean snap) {
+		String id = IDS.get(selected);
+		int w = Math.round(W), h = 360;
+		double u = 1;
+		var cur = NoctenState.offsets().get(id);
+		double nx = cur.dx() + dx, ny = cur.dy() + dy;
+		if (snap) {
+			// snap the widget's horizontal centre to the screen centre
+			int[] b = box(id, w, h);
+			double centre = (b[0] + b[2] / 2.0) + nx * u;
+			guideX = Math.abs(centre - w / 2.0) < SNAP * u;
+			if (guideX) nx = (w / 2.0 - (b[0] + b[2] / 2.0)) / u;
+		}
+		NoctenState.offsets().set(id, nx, ny, 0);
+	}
+
+	@Override
+	protected boolean click(double x, double y, int button) {
+		for (int i = IDS.size() - 1; i >= 0; i--) {
+			int[] b = placed(IDS.get(i), Math.round(W), 360);
+			if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 6 && y <= b[1] + b[3]) {
+				selected = i;
+				dragging = true;
+				grabX = x;
+				grabY = y;
+				var o = NoctenState.offsets().get(IDS.get(i));
+				startDx = o.dx();
+				startDy = o.dy();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	@Override
+	protected boolean drag(double x, double y, int button) {
+		if (!dragging) return false;
+		var o = NoctenState.offsets().get(IDS.get(selected));
+		move((startDx + (x - grabX)) - o.dx(), (startDy + (y - grabY)) - o.dy(), true);
+		return true;
+	}
+
+	@Override
+	protected void release(double x, double y) { dragging = false; guideX = false; }
+
+	@Override
+	protected boolean key(int key, int mods) {
+		boolean ctrl = ctrl(mods), shift = shift(mods);
+		double step = shift ? 8 : 1;
+		switch (key) {
+			case 258 -> selected = Math.floorMod(selected + (shift ? -1 : 1), IDS.size());
+			case 263 -> move(-step, 0, false);
+			case 262 -> move(step, 0, false);
+			case 265 -> move(0, -step, false);
+			case 264 -> move(0, step, false);
+			case 90 -> { if (ctrl) NoctenState.offsets().undo(); }
+			case 89 -> { if (ctrl) NoctenState.offsets().redo(); }
+			case 82 -> NoctenState.offsets().reset(IDS.get(selected));
+			default -> { return false; }
+		}
+		return true;
+	}
+
+	@Override
+	public void onClose() {
+		NoctenState.saveOffsets();
+		super.onClose();
+	}
+
+}

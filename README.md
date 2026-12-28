@@ -36,9 +36,16 @@ It is a mod, not a resource pack, and it draws the items your client and resourc
 
 <sub>Real captures from Minecraft 26.4.1 with the Fabric build, 1920×1080, GUI scale 3, a throwaway test world. Item lore is a test item, not server data.</sub>
 
-<img src="docs/assets/ingame/day-slot5-lore.png" alt="Nocten HUD in game: curved thread, diamond selection on slot 5, item lore pennant growing to the right with a swallowtail end" width="900">
+<img src="docs/assets/ingame/day-slot5-lore.png" alt="Nocten HUD in game: curved thread, diamond selection on slot 5 and the item lore pennant" width="900">
 
-<img src="docs/assets/ingame/settings.png" alt="Nocten settings screen in game: Profile, Theme, Item lore, Lore time, Hotbar curve, Show seen items once, Reduced motion" width="900">
+| | |
+|---|---|
+| <img src="docs/assets/ingame/pause.png" alt="Pause menu with the Nocten left rail and thread"> | <img src="docs/assets/ingame/theme.png" alt="Theme screen with presets, colour roles and contrast thumbnails"> |
+| **Pause rail** | **Theme** |
+| <img src="docs/assets/ingame/settings.png" alt="Settings with search, categories, toggles and a help column"> | <img src="docs/assets/ingame/onboarding.png" alt="First-run onboarding cards"> |
+| **Settings** | **Onboarding** |
+| <img src="docs/assets/ingame/nexus.png" alt="Nexus command panel"> | <img src="docs/assets/ingame/prism.png" alt="Prism resource pack read-out"> |
+| **Nexus** | **Prism** |
 
 ## Build and run
 

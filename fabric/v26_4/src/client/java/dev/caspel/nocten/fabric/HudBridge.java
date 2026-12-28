@@ -9,6 +9,7 @@ import net.minecraft.resources.Identifier;
 public final class HudBridge {
 	static void register() {
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("nocten", "hud"), NoctenHud::extract);
+		HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath("nocten", "backdrop"), (g) -> Backdrop.hud(g));
 	}
 
 	static void hideVanillaHotbar() {
@@ -16,6 +17,10 @@ public final class HudBridge {
 		HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR, prev -> (g) -> {});
 		HudElementRegistry.replaceElement(VanillaHudElements.EXPERIENCE_LEVEL, prev -> (g) -> {});
 		HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, prev -> (g) -> {});
+		// The design shows no crosshair under menus (ui/02, ui/07, ui/08).
+		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, prev -> (g) -> {
+			if (net.minecraft.client.Minecraft.getInstance().gui.screen() == null) prev.extractRenderState(g);
+		});
 	}
 
 	/** Walks styled text runs. Renamed to visitUnbounded in 26.4. */
@@ -45,10 +50,31 @@ public final class HudBridge {
 		g.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, sprite, x, y, w, h);
 	}
 
+	/** Tinted sprite blit (ARGB) used by the Nocten screens. */
+	static void blit(net.minecraft.client.gui.GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h, int argb) {
+		g.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, sprite, x, y, w, h, argb);
+	}
+
 	/** Keeps vanilla mob effect icons when the Nocten effects module is off. */
 	static void effectsWrapper() {
 		HudElementRegistry.replaceElement(VanillaHudElements.MOB_EFFECTS, prev -> (g) -> {
 			if (!dev.caspel.nocten.fabric.NoctenState.settings().active().features().effects()) prev.extractRenderState(g);
 		});
+	}
+
+	/** Runs a vanilla button's action as if Enter was pressed on it. KeyEvent gained a field in 26.4. */
+	static void press(net.minecraft.client.gui.components.AbstractButton b) {
+		b.onPress(new net.minecraft.client.input.KeyEvent(257, 0, 0, false));
+	}
+
+	/** The branded "Nocten" entry on the title screen. The widget render signature differs per version. */
+	static net.minecraft.client.gui.components.AbstractWidget entry(int x, int y, int w, int h, Runnable action) {
+		return new net.minecraft.client.gui.components.AbstractButton(x, y, w, h, net.minecraft.network.chat.Component.literal("Nocten")) {
+			@Override public void onPress(net.minecraft.client.input.InputWithModifiers input) { action.run(); }
+			@Override protected void extractContents(net.minecraft.client.gui.GuiGraphicsExtractor g) {
+				Entry.draw(g, getX(), getY(), getWidth(), getHeight(), isHovered() || isFocused());
+			}
+			@Override protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput out) { defaultButtonNarrationText(out); }
+		};
 	}
 }

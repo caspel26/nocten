@@ -25,28 +25,31 @@ final class HudExtras {
 
 	private HudExtras() {}
 
+	/** Draws one widget shifted by its Studio offset. */
+	static void at(GuiGraphicsExtractor g, String id, double u, Runnable draw) {
+		var o = NoctenState.offsets().get(id);
+		g.pose().pushMatrix();
+		g.pose().translate((float) (o.dx() * u), (float) (o.dy() * u));
+		draw.run();
+		g.pose().popMatrix();
+	}
+
 	static boolean critical(Player p) { return p.getHealth() + p.getAbsorptionAmount() <= 6; }
 
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, HotbarLayout lay, Themes.Colors c,
 			int cx, double u, boolean combat, long now) {
 		Settings.Features f = prof.features();
 		Font font = mc.font;
-		if (f.offhand()) offhand(g, p, lay, cx, u);
-		if (f.equipment()) equipment(g, mc, p, f, lay, c, cx, u, now);
-		if (f.effects()) effects(g, mc, p, lay, c, cx, u);
-		if (f.compass() && !combat) compass(g, mc, p, c, cx, u);
-		if (f.biomeTitle()) biome(g, mc, p, c, cx, u, now);
+		if (f.offhand()) at(g, "offhand", u, () -> offhand(g, p, lay, cx, u));
+		if (f.equipment()) at(g, "equipment", u, () -> equipment(g, mc, p, f, lay, c, cx, u, now));
+		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
+		if (f.effects() && chrome) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u));
+		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
+		if (f.biomeTitle()) at(g, "biome", u, () -> biome(g, mc, p, c, cx, u, now));
 		if (critical(p)) criticalHealth(g, mc, p, f, prof, lay, c, cx, u, now);
 	}
 
-	private static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) {
-		g.pose().pushMatrix();
-		g.pose().translate(x, y);
-		g.pose().scale((float) u, (float) u);
-		g.item(st, 0, 0);
-		g.itemDecorations(mc.font, st, 0, 0);
-		g.pose().popMatrix();
-	}
+	private static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) { NoctenHud.item(g, mc, st, x, y, u); }
 
 	private static void offhand(GuiGraphicsExtractor g, Player p, HotbarLayout lay, int cx, double u) {
 		ItemStack st = p.getOffhandItem();
@@ -77,7 +80,7 @@ final class HudExtras {
 			item(g, mc, st, x, y, u);
 			if (crit || f.fullEquipmentSet()) {
 				String t = Math.round(left * 100) + "%";
-				g.text(mc.font, t, x + (int) Math.round(17 * u), y + (int) Math.round(4 * u), 0xFF000000 | (crit ? c.dangerText() : c.structure()), true);
+				NoctenHud.text(g, t, x / u + 18, y / u + 4.4, 0.95f, 0xFF000000 | (crit ? c.dangerText() : c.structure()), u);
 			}
 		}
 	}
@@ -92,17 +95,17 @@ final class HudExtras {
 			Identifier sprite = Identifier.fromNamespaceAndPath(id.getNamespace(), "mob_effect/" + id.getPath());
 			boolean shortLeft = !e.isInfiniteDuration() && e.getDuration() <= 200;
 			String t = e.isInfiniteDuration() ? "∞" : time(e.getDuration());
-			int size = (int) Math.round(12 * u);
+			int size = (int) Math.round(11 * u);
 			if (shortLeft) {
-				double gx = 112 + shortRow * 24;
-				int x = cx + (int) Math.round(gx * u), y = (int) Math.round(lay.rowY(gx) * u) - 2;
+				double gx = 112 + shortRow * 30;
+				int x = cx + (int) Math.round(gx * u), y = (int) Math.round((lay.rowY(gx) - 5.5) * u);
 				HudBridge.blit(g, sprite, x, y, size, size);
-				g.text(mc.font, t, x + size + 2, y + 2, 0xFF000000 | c.dangerText(), true);
+				NoctenHud.text(g, (e.getDuration() / 20) + "s", x / u + 12.5, y / u + 1.6, 0.95f, 0xFF000000 | c.dangerText(), u);
 				shortRow++;
 			} else {
-				int y = (int) Math.round((10 + longRow * 16) * u), x = w - (int) Math.round(10 * u) - size;
+				int y = (int) Math.round((8 + longRow * 13) * u), x = w - (int) Math.round(9 * u) - size;
 				HudBridge.blit(g, sprite, x, y, size, size);
-				g.text(mc.font, t, x - mc.font.width(t) - 3, y + 2, 0xFFFFFFFF, true);
+				NoctenHud.text(g, t, x / u - 3 - Ui.width(t, Ui.STRONG, 0.95f), y / u + 1.6, 0.95f, 0xFFFFFFFF, u);
 				longRow++;
 			}
 		}
@@ -115,25 +118,35 @@ final class HudExtras {
 
 	private static final String[] DIR = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
 
+	/** Compass as in ui/01: N in the highlight colour, intercardinals smaller, white ticks every 15 degrees, a marker on top. */
 	private static void compass(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, int cx, double u) {
 		double yaw = ((p.getYRot() % 360) + 540) % 360; // 0 = north (-Z), clockwise
-		int y = (int) Math.round(10 * u), half = (int) Math.round(120 * u);
+		double cxg = cx / u, span = 62, px = 1.35;
 		for (int a = 0; a < 360; a += 15) {
 			double d = ((a - yaw + 540) % 360) - 180;
-			if (Math.abs(d) > 75) continue;
-			int x = cx + (int) Math.round(d / 75 * half);
-			float fade = (float) (1 - Math.pow(Math.abs(d) / 75, 2));
+			if (Math.abs(d) > span) continue;
+			double x = cxg + d * px;
+			float fade = (float) Math.min(1, (1 - Math.abs(d) / span) * 1.8);
 			if (a % 45 == 0) {
 				String t = DIR[a / 45];
-				int col = ((int) (255 * fade) << 24) | (a % 90 == 0 ? 0xFFFFFF : c.structure());
-				g.text(mc.font, t, x - mc.font.width(t) / 2, y, col, true);
+				float k = t.length() > 1 ? 0.78f : 0.98f;
+				int col = Ui.alpha(fade, a == 0 ? c.highlight() : 0xFFFFFF);
+				NoctenHud.text(g, t, x - Ui.width(t, Ui.STRONG, k) / 2, t.length() > 1 ? 11.4 : 10.4, k, col, u);
 			} else {
-				g.fill(x, y + 2, x + 1, y + 5, ((int) (150 * fade) << 24) | c.structure());
+				g.pose().pushMatrix();
+				g.pose().scale((float) u, (float) u);
+				Ui.rect(g, (float) x - 0.9f, 11, 1.8f, 5, Ui.alpha(0.6f * fade, c.shadow()));
+				Ui.rect(g, (float) x - 0.4f, 11.4f, 0.8f, 4.2f, Ui.alpha(fade, 0xFFFFFF));
+				g.pose().popMatrix();
 			}
 		}
-		g.fill(cx, y - 4, cx + 1, y - 1, 0xFF000000 | c.selection());
-		String xyz = p.blockPosition().getX() + "  " + p.blockPosition().getY() + "  " + p.blockPosition().getZ();
-		g.text(mc.font, xyz, cx - mc.font.width(xyz) / 2, y + (int) Math.round(14 * u), 0xFFFFFFFF, true);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		Ui.spriteF(g, "caret", (float) cxg - 3.6f, 2.2f, 7.2f, 7.2f, Ui.alpha(0x99, c.shadow()));
+		Ui.spriteF(g, "caret", (float) cxg - 2.8f, 2.8f, 5.6f, 5.6f, Ui.solid(c.highlight()));
+		g.pose().popMatrix();
+		String xyz = p.blockPosition().getX() + "   " + p.blockPosition().getY() + "   " + p.blockPosition().getZ();
+		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
 	}
 
 	private static void biome(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, int cx, double u, long now) {
@@ -150,23 +163,15 @@ final class HudExtras {
 		if (now >= biomeUntil) return;
 		long age = biomeUntil - now;
 		float a = Math.min(1f, Math.min((4000 - age) / 300f, age / 600f));
-		float s = Math.max(1f, (float) (24 * u / mc.font.lineHeight));
-		g.pose().pushMatrix();
-		g.pose().translate(cx, (float) (64 * u));
-		g.pose().scale(s, s);
-		g.text(mc.font, biomeName, -mc.font.width(biomeName) / 2, 0, ((int) (255 * a) << 24) | c.selection(), true);
-		g.pose().popMatrix();
+		float k = 2.2f;
+		NoctenHud.text(g, biomeName, cx / u - Ui.width(biomeName, Ui.NAMES, k) / 2, 46, k, Ui.alpha(a, 0xFFFFFF), u, Ui.NAMES);
 	}
 
 	private static void criticalHealth(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Features f, Settings.Profile prof,
 			HotbarLayout lay, Themes.Colors c, int cx, double u, long now) {
 		int hp = (int) Math.ceil(p.getHealth());
-		float s = (float) Math.max(1, 2 * u);
-		g.pose().pushMatrix();
-		g.pose().translate(cx + (float) (-136 * u), (float) ((lay.base(-136) - 44) * u));
-		g.pose().scale(s, s);
-		g.text(mc.font, Integer.toString(hp), 0, 0, 0xFF000000 | c.dangerText(), true);
-		g.pose().popMatrix();
+		String hpText = Integer.toString(hp);
+		NoctenHud.text(g, hpText, cx / u - 101 - Ui.width(hpText, Ui.NAMES, 1.7f), lay.rowY(-96) - 7, 1.7f, 0xFF000000 | c.dangerText(), u, Ui.NAMES);
 		if (!f.criticalBorders()) return;
 		double pulse = prof.reducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(now / 1000.0 * Math.PI * 2);
 		int a = (int) (60 + 70 * pulse);

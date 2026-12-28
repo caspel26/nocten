@@ -37,6 +37,13 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             this(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, Features.DEFAULT);
         }
 
+        public Profile withTheme(Themes v) { return new Profile(v, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features); }
+        public Profile withLoreMode(LoreModel.Mode v) { return new Profile(theme, v, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features); }
+        public Profile withCurvature(double v) { return new Profile(theme, loreMode, v, reducedMotion, trackSeen, seenCapacity, loreDuration, features); }
+        public Profile withReducedMotion(boolean v) { return new Profile(theme, loreMode, curvature, v, trackSeen, seenCapacity, loreDuration, features); }
+        public Profile withTrackSeen(boolean v) { return new Profile(theme, loreMode, curvature, reducedMotion, v, seenCapacity, loreDuration, features); }
+        public Profile withLoreDuration(LoreModel.DurationPolicy v) { return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, v, features); }
+
         public Profile withFeatures(Features f) {
             return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, f);
         }

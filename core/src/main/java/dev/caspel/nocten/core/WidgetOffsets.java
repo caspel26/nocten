@@ -1,0 +1,112 @@
+package dev.caspel.nocten.core;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Properties;
+
+/**
+ * Per-widget offsets in gu from each widget's default position, edited by the Studio.
+ * Values are clamped to +-LIMIT and optionally snapped to a grid. History is bounded.
+ */
+public final class WidgetOffsets {
+    public static final double LIMIT = 240;
+    public static final int HISTORY = 64;
+
+    public record Offset(double dx, double dy) {
+        public static final Offset ZERO = new Offset(0, 0);
+    }
+
+    private final Map<String, Offset> offsets = new HashMap<>();
+    private final ArrayDeque<Map<String, Offset>> undo = new ArrayDeque<>();
+    private final ArrayDeque<Map<String, Offset>> redo = new ArrayDeque<>();
+
+    public Offset get(String id) { return offsets.getOrDefault(id, Offset.ZERO); }
+
+    /** Sets an offset. A grid above zero snaps both axes. Returns false when nothing changed. */
+    public boolean set(String id, double dx, double dy, double grid) {
+        Offset next = new Offset(clamp(snap(dx, grid)), clamp(snap(dy, grid)));
+        if (get(id).equals(next)) return false;
+        push();
+        if (next.equals(Offset.ZERO)) offsets.remove(id); else offsets.put(id, next);
+        return true;
+    }
+
+    public boolean reset(String id) { return set(id, 0, 0, 0); }
+
+    public void resetAll() {
+        if (offsets.isEmpty()) return;
+        push();
+        offsets.clear();
+    }
+
+    public boolean undo() {
+        if (undo.isEmpty()) return false;
+        redo.push(copy());
+        replace(undo.pop());
+        return true;
+    }
+
+    public boolean redo() {
+        if (redo.isEmpty()) return false;
+        undo.push(copy());
+        replace(redo.pop());
+        return true;
+    }
+
+    private void push() {
+        undo.push(copy());
+        while (undo.size() > HISTORY) undo.removeLast();
+        redo.clear();
+    }
+
+    private Map<String, Offset> copy() { return new HashMap<>(offsets); }
+    private void replace(Map<String, Offset> state) { offsets.clear(); offsets.putAll(state); }
+    private static double clamp(double v) { return Math.clamp(v, -LIMIT, LIMIT); }
+    private static double snap(double v, double grid) { return grid > 0 ? Math.round(v / grid) * grid : v; }
+
+    public static WidgetOffsets load(Path file) throws IOException {
+        WidgetOffsets result = new WidgetOffsets();
+        Properties data = new Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            data.load(in);
+        } catch (java.nio.file.NoSuchFileException missing) {
+            return result;
+        } catch (IllegalArgumentException malformed) {
+            throw new IOException("Malformed layout file", malformed);
+        }
+        for (String key : data.stringPropertyNames()) {
+            if (!key.startsWith("widget.")) continue;
+            String[] parts = data.getProperty(key).split(",");
+            try {
+                if (parts.length == 2) {
+                    double dx = Double.parseDouble(parts[0].strip()), dy = Double.parseDouble(parts[1].strip());
+                    if (Double.isFinite(dx) && Double.isFinite(dy))
+                        result.offsets.put(key.substring(7), new Offset(clamp(dx), clamp(dy)));
+                }
+            } catch (NumberFormatException ignored) { /* skip a bad entry, keep the rest */ }
+        }
+        return result;
+    }
+
+    public void save(Path file) throws IOException {
+        Properties data = new Properties();
+        data.setProperty("version", "1");
+        offsets.forEach((id, o) -> data.setProperty("widget." + id, o.dx() + "," + o.dy()));
+        Path target = file.toAbsolutePath();
+        Files.createDirectories(target.getParent());
+        Path temp = Files.createTempFile(target.getParent(), ".nocten-", ".tmp");
+        try {
+            try (OutputStream out = Files.newOutputStream(temp)) { data.store(out, "Nocten HUD layout"); }
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+}

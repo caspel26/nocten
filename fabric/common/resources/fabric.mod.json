@@ -8,5 +8,6 @@
 	"license": "MIT",
 	"environment": "client",
 	"entrypoints": { "client": ["dev.caspel.nocten.fabric.NoctenClient"] },
+	"mixins": ["nocten.mixins.json"],
 	"depends": { "fabricloader": ">=0.20.1", "minecraft": "~${mc}", "java": ">=25", "fabric-api": "*" }
 }

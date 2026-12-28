@@ -1,0 +1,145 @@
+package dev.caspel.nocten.fabric;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+
+/**
+ * Echo in the layout of ui/06-pulse.png: your recent play sessions as peaks on a thread (taller = longer), the
+ * focused one described underneath, and the list below. Stored in config/nocten-echo.properties, never sent anywhere.
+ * Left/Right move along the thread, C clears the history.
+ */
+public final class EchoScreen extends Canvas {
+	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone(ZoneId.systemDefault());
+	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
+	private static final int SHOWN = 12;
+	private int focus;
+	private Ui.Rect clearBox, backBox, prevBox, nextBox;
+
+	public EchoScreen() { this(null); }
+
+	public EchoScreen(Screen parent) { super("Nocten Echo", parent); }
+
+	private static long start(String[] e) { return Long.parseLong(e[1]); }
+	private static long end(String[] e) { return Long.parseLong(e[2]); }
+
+	private static String duration(String[] e) {
+		long min = Math.max(0, (end(e) - start(e)) / 60000);
+		return min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
+	}
+
+	@Override
+	protected void paint(GuiGraphicsExtractor g) {
+		var c = Ui.colors();
+		Ui.veil(g, W, H, 0x78);
+		List<String[]> list = NoctenState.echo();
+		int n = Math.min(SHOWN, list.size());
+		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
+		float left = 35, right = W - 35;
+		float tw = Ui.text(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43, Ui.H1, Ui.WHITE, Ui.TITLE);
+		float x = left + tw + 10;
+		if (!list.isEmpty()) {
+			x += Ui.text(g, list.size() + (list.size() == 1 ? " session" : " sessions"), x, 45, 1f, Ui.WHITE, Ui.STRONG) + 10;
+			float cw = Ui.text(g, "Clear", x, 45, 1f, Ui.WHITE, Ui.STRONG);
+			clearBox = new Ui.Rect(x - 3, 41, cw + 6, 14);
+		} else clearBox = null;
+		Ui.textRight(g, "Kept on this computer only", right, 45, 1f, Ui.dim(), Ui.STRONG);
+
+		// The thread with one peak per session, oldest on the left.
+		float base = 123, top = 60;
+		long now = System.currentTimeMillis();
+		long t0 = n == 0 ? now - 3600_000L : start(list.get(n - 1)) - 600_000L, span = Math.max(1, now - t0);
+		long longest = 1;
+		for (int i = 0; i < n; i++) longest = Math.max(longest, end(list.get(i)) - start(list.get(i)));
+		float[] px = new float[n], py = new float[n];
+		for (int i = 0; i < n; i++) {
+			String[] e = list.get(i);
+			px[i] = left + (right - left) * (float) ((start(e) + end(e)) / 2 - t0) / span;
+			py[i] = base - (base - top) * (0.35f + 0.65f * (float) (end(e) - start(e)) / longest);
+		}
+		int steps = Math.round(right - left);
+		for (int s = 0; s <= steps; s++) {
+			float sx = left + s, y = base;
+			for (int i = 0; i < n; i++) {
+				float d = (sx - px[i]) / 9f;
+				y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
+			}
+			Ui.rect(g, sx, y - 0.6f, 1, 2.2f, Ui.alpha(0x40, c.shadow()));
+			Ui.rect(g, sx, y, 1, 1, Ui.solid(c.structure()));
+		}
+		for (int i = 0; i < n; i++) {
+			boolean on = i == focus;
+			if (on) {
+				Ui.diamond(g, px[i], py[i], 12, Ui.alpha(0xA0, c.shadow()));
+				Ui.diamond(g, px[i], py[i], 10, Ui.solid(c.structure()));
+				Ui.diamondRing(g, px[i], py[i], 10, Ui.WHITE);
+			} else {
+				Ui.diamond(g, px[i], py[i], 6, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
+				Ui.diamondRing(g, px[i], py[i], 6, Ui.solid(c.structure()));
+			}
+		}
+		Ui.diamond(g, right, base + 0.5f, 3, Ui.solid(c.structure()));
+		Ui.textCenter(g, DAY.format(Instant.ofEpochMilli(t0)), left + 20, base + 9, 1f, Ui.dim(), Ui.STRONG);
+		Ui.textRight(g, "Now", right, base + 9, 1f, Ui.dim(), Ui.STRONG);
+
+		// The focused session.
+		float fy = base + 27;
+		prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
+		nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
+		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
+		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
+		if (n == 0) Ui.text(g, "Sessions appear here after you leave a world or server.", left + 40, fy, 1f, Ui.WHITE, Ui.STRONG);
+		else {
+			String[] e = list.get(focus);
+			float fx = left + 40;
+			fx += Ui.text(g, e[0], fx, fy - 1.8f, Ui.H1, Ui.WHITE, Ui.TITLE) + 8;
+			fx += Ui.text(g, duration(e), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
+			Ui.text(g, WHEN.format(Instant.ofEpochMilli(start(e))), fx, fy, 1f, Ui.dim(), Ui.STRONG);
+		}
+		Ui.hairline(g, left, fy + 15, right - left);
+
+		// The list, two columns.
+		float colW = (right - left - 20) / 2;
+		for (int i = 0; i < Math.min(n, 8); i++) {
+			String[] e = list.get(i);
+			float cx = left + (i % 2) * (colW + 20), cy = fy + 27 + (i / 2) * 18;
+			boolean on = i == focus;
+			Ui.text(g, e[0], cx, cy, 1f, on ? Ui.WHITE : Ui.alpha(0xF0, 0xFFFFFF), Ui.STRONG);
+			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
+			Ui.textRight(g, d, cx + colW, cy, 1f, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
+			Ui.textRight(g, when, cx + colW - Ui.width(d, Ui.STRONG) - 12, cy, 1f, Ui.dim(), Ui.STRONG);
+			if (on) Ui.rect(g, cx, cy + 10.4f, Ui.width(e[0], Ui.STRONG), 1, Ui.solid(c.structure()));
+		}
+		float by = fy + 27 + 4 * 18 + 6;
+		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.text(g, "Esc", left + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
+		backBox = new Ui.Rect(left - 2, by - 3, 40, 14);
+		if (n > 0) Ui.textRight(g, "C clears the history.", right, by, Ui.BODY, Ui.dim(), Ui.STRONG);
+	}
+
+	@Override
+	protected boolean key(int key, int mods) {
+		int n = Math.min(SHOWN, NoctenState.echo().size());
+		switch (key) {
+			case 67 -> NoctenState.echoClear();
+			case 263 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
+			case 262 -> focus = Math.max(0, focus - 1);
+			default -> { return false; }
+		}
+		return true;
+	}
+
+	@Override
+	protected boolean click(double x, double y, int button) {
+		int n = Math.min(SHOWN, NoctenState.echo().size());
+		if (clearBox != null && clearBox.hit(x, y)) { NoctenState.echoClear(); return true; }
+		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
+		if (prevBox != null && prevBox.hit(x, y)) { focus = Math.min(Math.max(0, n - 1), focus + 1); return true; }
+		if (nextBox != null && nextBox.hit(x, y)) { focus = Math.max(0, focus - 1); return true; }
+		return false;
+	}
+}
