@@ -38,6 +38,8 @@ It is a mod, not a resource pack, and it draws the items your client and resourc
 
 <img src="docs/assets/ingame/day-slot5-lore.png" alt="Nocten HUD in game: curved thread, diamond selection on slot 5, item lore pennant growing to the right with a swallowtail end" width="900">
 
+<img src="docs/assets/ingame/settings.png" alt="Nocten settings screen in game: Profile, Theme, Item lore, Lore time, Hotbar curve, Show seen items once, Reduced motion" width="900">
+
 ## Build and run
 
 Java 25 is required (Minecraft 26.x runs on it). Gradle is provided by the wrapper.

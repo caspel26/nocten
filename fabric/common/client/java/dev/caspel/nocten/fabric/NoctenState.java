@@ -44,6 +44,12 @@ public final class NoctenState {
 		}
 	}
 
+	public static void select(String profileId) {
+		settings = new Settings(profileId, settings.profiles());
+		controller = null;
+		try { settings.save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save settings: " + e.getMessage(); }
+	}
+
 	static SlotSwitchController controller(int selected) {
 		if (controller == null) {
 			Settings.Profile p = settings.active();

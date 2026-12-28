@@ -6,7 +6,7 @@ import net.minecraft.resources.Identifier;
 
 
 /** Minecraft 26.4.x: HUD callbacks receive only the GuiGraphicsExtractor. */
-final class HudBridge {
+public final class HudBridge {
 	static void register() {
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("nocten", "hud"), NoctenHud::extract);
 	}
@@ -34,5 +34,9 @@ final class HudBridge {
 				g.pose().popMatrix();
 			});
 		}
+	}
+
+	static void show(net.minecraft.client.Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+		mc.setScreenAndShow(screen);
 	}
 }

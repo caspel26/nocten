@@ -53,6 +53,14 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("damage @p 15 minecraft:generic");
 			context.waitTicks(10);
 			context.takeScreenshot("critical-health");
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen());
+			context.waitTicks(5);
+			context.takeScreenshot("settings");
+			context.getInput().pressKey(264);
+			context.getInput().pressKey(264);
+			context.getInput().pressKey(262);
+			context.waitTicks(3);
+			context.takeScreenshot("settings-lore-mode-changed");
 		}
 	}
 }

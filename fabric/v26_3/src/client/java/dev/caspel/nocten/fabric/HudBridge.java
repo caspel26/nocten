@@ -6,7 +6,7 @@ import net.minecraft.resources.Identifier;
 
 
 /** Minecraft 26.3: HUD callbacks also receive a DeltaTracker. */
-final class HudBridge {
+public final class HudBridge {
 	static void register() {
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("nocten", "hud"), (g, delta) -> NoctenHud.extract(g));
 	}
@@ -34,5 +34,9 @@ final class HudBridge {
 				g.pose().popMatrix();
 			});
 		}
+	}
+
+	static void show(net.minecraft.client.Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+		mc.setScreenAndShow(screen);
 	}
 }
