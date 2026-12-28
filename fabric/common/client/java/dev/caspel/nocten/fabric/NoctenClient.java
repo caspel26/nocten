@@ -6,5 +6,6 @@ public final class NoctenClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		HudBridge.register();
+		HudBridge.hideVanillaHotbar();
 	}
 }

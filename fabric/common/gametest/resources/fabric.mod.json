@@ -1,0 +1,8 @@
+{
+	"schemaVersion": 1,
+	"id": "nocten-test",
+	"version": "1.0.0",
+	"name": "Nocten client game test",
+	"environment": "client",
+	"entrypoints": { "fabric-client-gametest": ["dev.caspel.nocten.fabric.test.NoctenClientGameTest"] }
+}

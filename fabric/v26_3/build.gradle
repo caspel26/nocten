@@ -26,6 +26,25 @@ dependencies {
 	include project(':core')
 }
 
+// Real in-game screenshots. Launching Minecraft requires accepting the Minecraft EULA yourself:
+//   ./gradlew :fabric-XX:runClientGameTest -Pnocten.eula=true
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "nocten-test-${project.name}"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = providers.gradleProperty('nocten.eula').map { it == 'true' }.getOrElse(false)
+	}
+}
+
+sourceSets {
+	gametest {
+		java.srcDir '../common/gametest/java'
+		resources.srcDir '../common/gametest/resources'
+	}
+}
+
 processResources {
 	inputs.property 'version', project.version
 	filesMatching('fabric.mod.json') { expand 'version': project.version, 'mc': '26.3' }
