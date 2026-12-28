@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 /**
  * Studio: move HUD widgets on the live world. Drag with the mouse, or Tab to pick and arrows to nudge
  * (Shift = 8 gu). Edges snap to the screen centre line and the safe margin. Ctrl+Z / Ctrl+Y undo and redo, R resets, Esc saves.
+ * H shows or hides the picked widget (the same switches as Settings > HUD); F on Equipment shows the full armour set.
  */
 public final class StudioScreen extends Canvas {
 	private static final List<String> IDS = List.of("compass", "effects", "equipment", "offhand", "biome");
@@ -55,6 +56,28 @@ public final class StudioScreen extends Canvas {
 
 	private static final String[] NAMES = {"Compass", "Effects", "Equipment", "Offhand", "Biome title"};
 
+	private static boolean visible(String id) {
+		var f = NoctenState.settings().active().features();
+		return switch (id) {
+			case "compass" -> f.compass();
+			case "effects" -> f.effects();
+			case "equipment" -> f.equipment();
+			case "offhand" -> f.offhand();
+			default -> f.biomeTitle();
+		};
+	}
+
+	private static void toggleVisible(String id) {
+		boolean v = !visible(id);
+		NoctenState.update(null, p -> p.withFeatures(switch (id) {
+			case "compass" -> p.features().withCompass(v);
+			case "effects" -> p.features().withEffects(v);
+			case "equipment" -> p.features().withEquipment(v);
+			case "offhand" -> p.features().withOffhand(v);
+			default -> p.features().withBiomeTitle(v);
+		}));
+	}
+
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		Themes.Colors c = Ui.colors();
@@ -71,15 +94,16 @@ public final class StudioScreen extends Canvas {
 		if (guideX) Ui.rect(g, w / 2f - 0.4f, 0, 0.8f, h, Ui.solid(c.selection()));
 		for (int i = 0; i < IDS.size(); i++) {
 			int[] b = placed(IDS.get(i), w, h);
-			boolean on = i == selected;
-			Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : 0x28, c.highlight()));
-			Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(0x90, c.structure()));
-			float lw = Ui.width(NAMES[i], Ui.STRONG, Ui.SMALL) + 10;
+			boolean on = i == selected, shown = visible(IDS.get(i));
+			Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
+			Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
+			String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
+			float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
 			Ui.sprite(g, "pill", b[0] + 3, b[1] - 6, Math.round(lw), 12, Ui.alpha(0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
-			Ui.text(g, NAMES[i], b[0] + 8, b[1] - 2.6f, Ui.SMALL, on ? Ui.solid(c.background()) : Ui.WHITE, Ui.STRONG);
+			Ui.text(g, name, b[0] + 8, b[1] - 2.6f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 		}
 		// Tool panel, top left inside the safe area.
-		float px = m + 8, py = m + 30, pw = 168, ph = 70;
+		float px = m + 8, py = m + 30, pw = 168, ph = 84;
 		Ui.glass(g, px, py, pw, ph);
 		Ui.icon(g, "studio", px + 9, py + 8, 13, Ui.solid(c.structure()));
 		Ui.text(g, "HUD Studio", px + 27, py + 9, Ui.H2, Ui.WHITE, Ui.TITLE);
@@ -94,6 +118,10 @@ public final class StudioScreen extends Canvas {
 		x = Ui.keycap(g, px + 9, ky, "Ctrl+Z", "undo");
 		x = Ui.keycap(g, x, ky, "R", "reset");
 		Ui.keycap(g, x, ky, "Esc", "save");
+		ky += 14;
+		x = Ui.keycap(g, px + 9, ky, "H", visible(IDS.get(selected)) ? "hide" : "show");
+		if (IDS.get(selected).equals("equipment"))
+			Ui.keycap(g, x, ky, "F", NoctenState.settings().active().features().fullEquipmentSet() ? "critical only" : "full set");
 	}
 
 	private void move(double dx, double dy, boolean snap) {
@@ -114,6 +142,7 @@ public final class StudioScreen extends Canvas {
 
 	@Override
 	protected boolean click(double x, double y, int button) {
+		if (button != LEFT) return false;
 		for (int i = IDS.size() - 1; i >= 0; i--) {
 			int[] b = placed(IDS.get(i), Math.round(W), 360);
 			if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 6 && y <= b[1] + b[3]) {
@@ -154,6 +183,8 @@ public final class StudioScreen extends Canvas {
 			case 90 -> { if (ctrl) NoctenState.offsets().undo(); }
 			case 89 -> { if (ctrl) NoctenState.offsets().redo(); }
 			case 82 -> NoctenState.offsets().reset(IDS.get(selected));
+			case 72 -> toggleVisible(IDS.get(selected));
+			case 70 -> { if (IDS.get(selected).equals("equipment")) NoctenState.update(null, p -> p.withFeatures(p.features().withFullEquipmentSet(!p.features().fullEquipmentSet()))); }
 			default -> { return false; }
 		}
 		return true;

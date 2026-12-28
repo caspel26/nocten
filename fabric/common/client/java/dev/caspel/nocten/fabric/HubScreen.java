@@ -12,17 +12,28 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 
 /**
  * The Nocten menu as a left rail (ui/02-pause.png): a vertical thread at x = 23 gu that bends into the hotbar
- * thread, entries in Space Grotesk, and a diamond that slides along the thread to the focused entry.
- * In game it replaces the vanilla pause menu; every vanilla action stays reachable (Options, Advancements,
- * Statistics, Open to LAN, Disconnect...) because the vanilla buttons are kept and pressed on our behalf.
- * Opened from the title screen or with N, it shows the Nocten modules only.
+ * thread, entries in Space Grotesk, and a diamond that slides along the thread to the focused entry. The blur covers
+ * only the rail side; the world turns sharp again towards the right (SharpWorld).
+ * In game it replaces the vanilla pause menu with exactly the entries of ui/02: Back to game, Nexus, HUD Studio,
+ * Theme, Settings, Shift, Pulse, Prism, then Options / Advancements / Statistics / Social / Other mods, then Disconnect.
+ * Every other vanilla button (Other players, Friends, Give Feedback, Report Bugs, World Options, server links, custom
+ * server dialogs, buttons added by other mods) stays reachable inside Social or Other mods, which open the same rail
+ * with those buttons; they are pressed on our behalf, so vanilla behaviour is unchanged.
+ * Opened with N or from the title screen it is the Hub: the Nocten modules, Echo included.
  */
 public final class HubScreen extends Canvas {
 	private enum Kind { MAIN, SMALL, END }
-	private record Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled) {}
+	private record Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled, boolean breakBefore) {
+		Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled) { this(label, hint, kind, run, enabled, false); }
+	}
 
 	private static final float RAIL_X = 23, TEXT_X = 39, BAND_W = 160;
+	private static final List<String> SOCIAL = List.of("menu.other_players", "menu.shareToLan", "menu.playerReporting",
+		"menu.server_links", "menu.friends", "gui.socialInteractions.title");
 	private final PauseScreen vanilla;
+	/** Submenu mode: a group of vanilla buttons under a title (Social, Other mods). */
+	private final String group;
+	private final List<AbstractButton> groupButtons;
 	private final List<Item> items = new ArrayList<>();
 	private final List<Ui.Rect> boxes = new ArrayList<>();
 	private final List<Float> rows = new ArrayList<>();
@@ -33,14 +44,27 @@ public final class HubScreen extends Canvas {
 	public HubScreen(Screen parent) {
 		super("Nocten", parent instanceof PauseScreen p && p.showsPauseMenu() ? null : parent);
 		this.vanilla = parent instanceof PauseScreen p && p.showsPauseMenu() ? p : null;
+		this.group = null;
+		this.groupButtons = List.of();
+	}
+
+	private HubScreen(HubScreen parent, String group, List<AbstractButton> buttons) {
+		super(group, parent);
+		this.vanilla = null;
+		this.group = group;
+		this.groupButtons = buttons;
 	}
 
 	private static boolean inWorld() { return Minecraft.getInstance().player != null; }
 
 	@Override
+	float[] sharpWorld() { return inWorld() ? new float[] {150 * k(), 236 * k()} : null; }
+
+	@Override
 	protected void init() {
 		super.init();
 		items.clear();
+		if (group != null) { initGroup(); return; }
 		Minecraft mc = Minecraft.getInstance();
 		List<AbstractButton> vb = new ArrayList<>();
 		if (vanilla != null) {
@@ -51,24 +75,32 @@ public final class HubScreen extends Canvas {
 		items.add(new Item(inWorld() ? "Back to game" : "Back", () -> "Esc", Kind.MAIN,
 			() -> { if (back != null) HudBridge.press(back); else onClose(); }, true));
 		if (inWorld()) {
-			items.add(new Item("Nexus", () -> "V", Kind.MAIN, () -> { HudBridge.show(mc, null); NexusController.toggle(mc); }, true));
+			items.add(new Item("Nexus", () -> null, Kind.MAIN, () -> { HudBridge.show(mc, null); NexusController.toggle(mc); }, true));
 			items.add(new Item("HUD Studio", () -> null, Kind.MAIN, () -> open(new StudioScreen(this)), true));
 		}
-		items.add(new Item("Theme", () -> NoctenState.theme().displayName(), Kind.MAIN, () -> open(new ThemeScreen(this)), true));
+		items.add(new Item("Theme", () -> NoctenState.themeName(), Kind.MAIN, () -> open(new ThemeScreen(this)), true));
 		items.add(new Item("Settings", () -> null, Kind.MAIN, () -> open(new SettingsScreen(this)), true));
-		items.add(new Item("Profile", () -> SettingsScreen.cap(NoctenState.settings().activeProfile()), Kind.MAIN, () -> SettingsScreen.cycleProfile(1), true));
+		items.add(new Item("Shift", ShiftController::hint, Kind.MAIN, ShiftController::cycle, true));
+		items.add(new Item("Pulse", Pulse::hint, Kind.MAIN, () -> open(new PulseScreen(this)), true));
 		items.add(new Item("Prism", HubScreen::prismHint, Kind.MAIN, () -> open(new PrismScreen(this)), true));
-		items.add(new Item("Echo", HubScreen::echoHint, Kind.MAIN, () -> open(new EchoScreen(this)), true));
+		if (vanilla == null) items.add(new Item("Echo", HubScreen::echoHint, Kind.MAIN, () -> open(new EchoScreen(this)), true));
+		if (vanilla == null) return;
+		// ui/02's small row, then the two groups that hold every other vanilla (and modded) pause button.
 		AbstractButton end = null;
-		vb.sort(java.util.Comparator.comparingInt(b -> ORDER.indexOf(key(b)) < 0 ? 99 : ORDER.indexOf(key(b))));
+		List<AbstractButton> social = new ArrayList<>(), other = new ArrayList<>();
+		for (String key : List.of("menu.options", "gui.advancements", "gui.stats")) {
+			AbstractButton b = find(vb, key);
+			if (b != null) items.add(new Item(label(b), () -> null, Kind.SMALL, () -> HudBridge.press(b), b.active));
+		}
 		for (AbstractButton b : vb) {
 			String key = key(b);
-			if ("menu.returnToGame".equals(key)) continue;
+			if (List.of("menu.returnToGame", "menu.options", "gui.advancements", "gui.stats").contains(key)) continue;
 			if ("menu.disconnect".equals(key) || "menu.returnToMenu".equals(key)) { end = b; continue; }
-			String label = b.getMessage().getString().replace("...", "").replace("…", "").trim();
-			if (label.isEmpty()) continue;
-			items.add(new Item(label, () -> null, Kind.SMALL, () -> HudBridge.press(b), b.active));
+			if (label(b).isEmpty() && !(b instanceof net.minecraft.client.gui.components.FriendsButton)) continue;
+			if (SOCIAL.contains(key) || b instanceof net.minecraft.client.gui.components.FriendsButton) social.add(b); else other.add(b);
 		}
+		items.add(new Item("Social", () -> null, Kind.SMALL, () -> open(new HubScreen(this, "Social", social)), !social.isEmpty(), true));
+		items.add(new Item("Other mods", () -> null, Kind.SMALL, () -> open(new HubScreen(this, "Other mods", other)), true));
 		if (end != null) {
 			AbstractButton e = end;
 			String label = "menu.returnToMenu".equals(key(e)) ? "Save and quit" : "Disconnect";
@@ -77,9 +109,24 @@ public final class HubScreen extends Canvas {
 		selected = Math.min(selected, items.size() - 1);
 	}
 
-	/** Secondary vanilla actions in the order of ui/02; anything else (server links, custom dialogs) follows. */
-	private static final List<String> ORDER = List.of("menu.options", "gui.advancements", "gui.stats", "menu.shareToLan",
-		"menu.playerReporting", "menu.server_links", "menu.sendFeedback", "menu.reportBugs");
+	/** Social / Other mods: the grouped vanilla buttons, plus the mod list when Mod Menu is installed. */
+	private void initGroup() {
+		items.add(new Item("Back", () -> "Esc", Kind.MAIN, this::onClose, true));
+		if ("Other mods".equals(group)) {
+			Screen mods = ModList.screen(this);
+			int n = net.fabricmc.loader.api.FabricLoader.getInstance().getAllMods().size();
+			items.add(new Item("Mod list", () -> n + " loaded", Kind.MAIN, () -> { if (mods != null) open(mods); }, mods != null));
+		}
+		for (AbstractButton b : groupButtons) {
+			String l = b instanceof net.minecraft.client.gui.components.FriendsButton ? "Friends" : label(b);
+			items.add(new Item(l, () -> null, Kind.MAIN, () -> HudBridge.press(b), b.active));
+		}
+		selected = Math.min(selected, items.size() - 1);
+	}
+
+	private static String label(AbstractButton b) {
+		return b.getMessage().getString().replace("...", "").replace("…", "").trim();
+	}
 
 	private static String key(AbstractButton b) {
 		return b.getMessage().getContents() instanceof TranslatableContents t ? t.getKey() : "";
@@ -90,10 +137,15 @@ public final class HubScreen extends Canvas {
 		return null;
 	}
 
+	/** Gu centre of a rail entry, after the first frame (for the game test's real mouse clicks). */
+	public float[] point(String label) {
+		for (int i = 0; i < Math.min(items.size(), boxes.size()); i++)
+			if (items.get(i).label().equals(label)) { Ui.Rect b = boxes.get(i); return new float[] {b.x() + 20, b.y() + b.h() / 2}; }
+		return null;
+	}
+
 	private static String prismHint() {
-		long n = Minecraft.getInstance().getResourcePackRepository().getSelectedPacks().stream()
-			.filter(p -> !"vanilla".equals(p.getId()) && !PrismScreen.modPack(p)).count();
-		return n == 0 ? "Default" : n + (n == 1 ? " pack" : " packs");
+		return PrismRuntime.effective().name(); // the Prism preset in effect, "Everyday" as in ui/02
 	}
 
 	private static String echoHint() {
@@ -101,15 +153,26 @@ public final class HubScreen extends Canvas {
 		return n == 0 ? "Nothing yet" : n + (n == 1 ? " session" : " sessions");
 	}
 
+	/** ui/02: a calm dark side under the rail that fades out where the world turns sharp; drawn under the HUD. */
+	@Override
+	protected void backdrop(GuiGraphicsExtractor g) {
+		var c = Ui.colors();
+		int veil = Ui.mix(c.background(), c.deep(), 0.35f);
+		Ui.rect(g, 0, 0, 120, H, Ui.alpha(0xA8, veil));
+		Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(0xA8, veil));
+		Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
+	}
+
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
 		// Left veil: the world stays visible on the right, the menu side is calm and dark.
-		Ui.fadeRight(g, 0, 0, 250, H, Ui.alpha(0xC8, Ui.mix(c.background(), c.deep(), 0.35f)));
-		Ui.fadeRight(g, 0, 0, 120, H, Ui.alpha(0x50, c.background()));
+		if (!backdropDrawn) backdrop(g);
+		backdropDrawn = false;
 		layout();
 		rail(g);
-		if (!inWorld()) Ui.lockup(g, TEXT_X, 10, 14);
+		if (!inWorld() && group == null) Ui.lockup(g, TEXT_X, 10, 14);
+		if (group != null) Ui.text(g, group, TEXT_X, 14, Ui.BODY, Ui.dim(), Ui.STRONG);
 		hover();
 		float target = rows.get(selected);
 		if (diamondY < 0) diamondY = target;
@@ -126,7 +189,7 @@ public final class HubScreen extends Canvas {
 				int col = !it.enabled() ? Ui.faint() : on ? Ui.WHITE : Ui.alpha(0xEE, 0xFFFFFF);
 				float w = Ui.text(g, it.label(), x, cy - 5.6f, Ui.H1, col, Ui.TITLE);
 				String hint = it.hint().get();
-				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.2f, Ui.BODY, on ? Ui.solid(c.selection()) : Ui.dim(), Ui.STRONG);
+				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.2f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : Ui.dim(), Ui.STRONG);
 			} else {
 				int col = !it.enabled() ? Ui.faint() : on ? Ui.WHITE : Ui.alpha(0xE0, 0xFFFFFF);
 				Ui.text(g, it.label(), b.x() + 2, cy - 4f, Ui.BODY, col, Ui.STRONG);
@@ -196,6 +259,9 @@ public final class HubScreen extends Canvas {
 
 	private void hover() {
 		if (mx == lastMx && my == lastMy) return;
+		boolean first = lastMx < 0 && lastMy < 0;
+		lastMx = mx; lastMy = my;
+		if (first) return; // a pointer resting where the screen opens must not steal the keyboard focus
 		lastMx = mx; lastMy = my;
 		for (int i = 0; i < boxes.size(); i++) if (items.get(i).enabled() && boxes.get(i).hit(mx, my)) { selected = i; return; }
 	}
@@ -210,6 +276,7 @@ public final class HubScreen extends Canvas {
 	@Override
 	protected boolean key(int key, int mods) {
 		switch (key) {
+			case 256 -> onClose();
 			case 265 -> move(-1);
 			case 264, 258 -> move(shift(mods) && key == 258 ? -1 : 1);
 			case 263 -> { if (items.get(selected).kind() == Kind.SMALL) move(-1); }
@@ -224,7 +291,7 @@ public final class HubScreen extends Canvas {
 
 	@Override
 	protected boolean click(double x, double y, int button) {
-		if (button != 0) return false;
+		if (button != LEFT) return false;
 		for (int i = 0; i < boxes.size(); i++) {
 			if (items.get(i).enabled() && boxes.get(i).hit(x, y)) {
 				selected = i;
@@ -237,6 +304,7 @@ public final class HubScreen extends Canvas {
 
 	@Override
 	public void onClose() {
+		if (group != null) { HudBridge.show(Minecraft.getInstance(), parent); return; }
 		if (vanilla != null) {
 			HudBridge.show(Minecraft.getInstance(), null);
 		} else super.onClose();
@@ -244,4 +312,14 @@ public final class HubScreen extends Canvas {
 
 	@Override
 	public boolean isPauseScreen() { return vanilla != null || super.isPauseScreen(); }
+
+	/** Esc while Nexus is open closes Nexus instead of pausing (GuiMixin). */
+	public static boolean escapeClosesNexus() {
+		if (!NexusController.open()) return false;
+		NexusController.close();
+		return true;
+	}
+
+	/** The vanilla pause screen behind the rail (submenus press its buttons). */
+	PauseScreen vanilla() { return vanilla; }
 }

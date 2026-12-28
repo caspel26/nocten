@@ -5,7 +5,6 @@ import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
 import java.util.Collection;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -36,17 +35,34 @@ final class HudExtras {
 
 	static boolean critical(Player p) { return p.getHealth() + p.getAbsorptionAmount() <= 6; }
 
+	/** {@code dy} shifts the bottom-anchored parts (see NoctenHud.bottomShift); top-anchored parts stay put. */
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, HotbarLayout lay, Themes.Colors c,
-			int cx, double u, boolean combat, long now) {
+			int cx, double u, float dy, boolean combat, long now) {
 		Settings.Features f = prof.features();
-		Font font = mc.font;
+		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
+		g.pose().pushMatrix();
+		g.pose().translate(0, dy);
 		if (f.offhand()) at(g, "offhand", u, () -> offhand(g, p, lay, cx, u));
 		if (f.equipment()) at(g, "equipment", u, () -> equipment(g, mc, p, f, lay, c, cx, u, now));
-		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
-		if (f.effects() && chrome) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u));
+		if (f.effects()) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, true));
+		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
+		g.pose().popMatrix();
+		if (f.effects() && chrome) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, false));
 		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
 		if (f.biomeTitle()) at(g, "biome", u, () -> biome(g, mc, p, c, cx, u, now));
-		if (critical(p)) criticalHealth(g, mc, p, f, prof, lay, c, cx, u, now);
+		if (f.performance() && chrome) performance(g, mc, p, u);
+		if (critical(p)) criticalBorders(g, f, prof, c, now);
+	}
+
+	/** FPS and ping, top left, off by default (DESIGN_SPEC "Laterali"). Ping only on a server. */
+	private static void performance(GuiGraphicsExtractor g, Minecraft mc, Player p, double u) {
+		String t = mc.getFps() + " fps";
+		var conn = mc.getConnection();
+		if (conn != null && !mc.isLocalServer()) {
+			var info = conn.getPlayerInfo(p.getUUID());
+			if (info != null) t += "   " + info.getLatency() + " ms";
+		}
+		NoctenHud.text(g, t, 12, 10.6, 0.86f, Ui.WHITE, u);
 	}
 
 	private static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) { NoctenHud.item(g, mc, st, x, y, u); }
@@ -85,7 +101,7 @@ final class HudExtras {
 		}
 	}
 
-	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {
+	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, boolean bottom) {
 		Collection<MobEffectInstance> list = p.getActiveEffects();
 		int w = g.guiWidth(), longRow = 0, shortRow = 0;
 		for (MobEffectInstance e : list) {
@@ -96,6 +112,7 @@ final class HudExtras {
 			boolean shortLeft = !e.isInfiniteDuration() && e.getDuration() <= 200;
 			String t = e.isInfiniteDuration() ? "∞" : time(e.getDuration());
 			int size = (int) Math.round(11 * u);
+			if (shortLeft != bottom) continue;
 			if (shortLeft) {
 				double gx = 112 + shortRow * 30;
 				int x = cx + (int) Math.round(gx * u), y = (int) Math.round((lay.rowY(gx) - 5.5) * u);
@@ -167,16 +184,17 @@ final class HudExtras {
 		NoctenHud.text(g, biomeName, cx / u - Ui.width(biomeName, Ui.NAMES, k) / 2, 46, k, Ui.alpha(a, 0xFFFFFF), u, Ui.NAMES);
 	}
 
-	private static void criticalHealth(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Features f, Settings.Profile prof,
-			HotbarLayout lay, Themes.Colors c, int cx, double u, long now) {
-		int hp = (int) Math.ceil(p.getHealth());
-		String hpText = Integer.toString(hp);
+	private static void criticalNumber(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {
+		String hpText = Integer.toString((int) Math.ceil(p.getHealth()));
 		NoctenHud.text(g, hpText, cx / u - 101 - Ui.width(hpText, Ui.NAMES, 1.7f), lay.rowY(-96) - 7, 1.7f, 0xFF000000 | c.dangerText(), u, Ui.NAMES);
+	}
+
+	private static void criticalBorders(GuiGraphicsExtractor g, Settings.Features f, Settings.Profile prof, Themes.Colors c, long now) {
 		if (!f.criticalBorders()) return;
 		double pulse = prof.reducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(now / 1000.0 * Math.PI * 2);
 		int a = (int) (60 + 70 * pulse);
 		int col = (a << 24) | c.danger();
-		int w = g.guiWidth(), h = g.guiHeight(), t = Math.max(2, (int) Math.round(3 * u));
+		int w = g.guiWidth(), h = g.guiHeight(), t = Math.max(2, (int) Math.round(3 * h / 360.0));
 		g.fill(0, 0, w, t, col);
 		g.fill(0, h - t, w, h, col);
 		g.fill(0, t, t, h - t, col);

@@ -46,7 +46,7 @@ final class NexusController {
 		VALUES[0] = () -> null;
 		VALUES[1] = () -> SettingsScreen.cap(NoctenState.settings().active().loreMode() == LoreModel.Mode.DISABLED ? "off" : NoctenState.settings().active().loreMode().name());
 		VALUES[2] = () -> null;
-		VALUES[3] = () -> NoctenState.theme().displayName();
+		VALUES[3] = () -> NoctenState.themeName();
 		VALUES[4] = () -> null;
 		VALUES[5] = () -> SettingsScreen.cap(NoctenState.settings().activeProfile());
 		VALUES[6] = () -> null;
@@ -57,6 +57,8 @@ final class NexusController {
 	private NexusController() {}
 
 	static boolean open() { return NEXUS.isOpen(); }
+
+	static void close() { NEXUS.setOpen(false); }
 
 	static void toggle(Minecraft mc) {
 		NEXUS.setOpen(!NEXUS.isOpen());
@@ -81,14 +83,14 @@ final class NexusController {
 			mc.player.getInventory().setSelectedSlot(restore);
 		}
 		for (int i = 0; i < 9; i++) {
-			boolean k = InputConstants.isKeyDown(49 + i);
+			boolean k = InputConstants.isKeyDown(InputConstants.KEY_1 + i);
 			if (k && !down[i]) { down[i] = true; run(i); return; }
 			if (!k) down[i] = false;
 		}
-		boolean enter = InputConstants.isKeyDown(257) || InputConstants.isKeyDown(335);
+		boolean enter = InputConstants.isKeyDown(InputConstants.KEY_RETURN) || InputConstants.isKeyDown(InputConstants.KEY_NUMPADENTER);
 		if (enter && !enterDown) { enterDown = true; run(cursor); return; }
 		if (!enter) enterDown = false;
-		if (InputConstants.isKeyDown(256)) NEXUS.setOpen(false);
+		if (InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) NEXUS.setOpen(false);
 	}
 
 	static int cursor() { return cursor; }

@@ -1,4 +1,7 @@
 {
-	"key.nocten.settings": "Open Nocten settings",
+	"key.nocten.settings": "Open the Nocten menu",
+	"key.nocten.nexus": "Nexus",
+	"key.nocten.expand": "Read the full lore",
+	"key.nocten.shift": "Switch profile (Shift)",
 	"key.category.nocten.main": "Nocten"
 }

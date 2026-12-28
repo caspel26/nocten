@@ -35,7 +35,7 @@ public final class EchoScreen extends Canvas {
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		Ui.veil(g, W, H, 0x78);
+		Ui.veil(g, W, H, 0xA0);
 		List<String[]> list = NoctenState.echo();
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));

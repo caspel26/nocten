@@ -4,7 +4,20 @@
       "name": "Nocten",
       "enabled": {
         "name": "Enabled",
-        "description": "Enable or disable Nocten HUD widgets."
+        "description": "Nocten replaces the vanilla hotbar with its thread, lore pennant and status modules."
+      },
+      "openMenu": {
+        "name": "Nocten menu",
+        "description": "Theme, lore, curvature, profiles, modules, layout and keys are set in Nocten's own screens (Minecraft 26.3).",
+        "text": "Open"
+      },
+      "hideReplacedWidgets": {
+        "name": "LabyMod widgets Nocten replaces",
+        "description": "Turns off LabyMod's Main Hand, Off Hand, armour and Potion Effects widgets, which sit next to the vanilla hotbar. Nocten shows these itself. They can be turned on again in the widget editor.",
+        "text": "Turn off"
+      },
+      "widgets": {
+        "name": "HUD widgets (other Minecraft versions)"
       },
       "curvature": {
         "name": "Curvature",

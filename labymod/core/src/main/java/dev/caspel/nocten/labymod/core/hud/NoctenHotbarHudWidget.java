@@ -108,7 +108,9 @@ public final class NoctenHotbarHudWidget extends SimpleHudWidget<HudWidgetConfig
 
   @Override
   public boolean isVisibleInGame() {
-    return Boolean.TRUE.equals(this.addon.configuration().enabled().get())
+    // Where the full Nocten client runs (26.3), it already draws the hotbar in place of vanilla's.
+    return this.addon.runtime() == null
+        && Boolean.TRUE.equals(this.addon.configuration().enabled().get())
         && this.labyAPI.minecraft().getClientPlayer() != null;
   }
 

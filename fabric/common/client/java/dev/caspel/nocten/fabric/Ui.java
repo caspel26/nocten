@@ -1,5 +1,6 @@
 package dev.caspel.nocten.fabric;
 
+import dev.caspel.nocten.core.ThemeStyle;
 import dev.caspel.nocten.core.Themes;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,8 +24,33 @@ final class Ui {
 		boolean hit(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
 	}
 
-	// Brand type: Space Grotesk titles, IBM Plex Sans Condensed text, Grenze for item names.
-	static final Style TEXT = font("ui"), STRONG = font("strong"), TITLE = font("title"), NAMES = font("names");
+	// Brand type: Space Grotesk titles, IBM Plex Sans Condensed text, Grenze for display numbers. The Theme editor's
+	// Type tab can swap each role among the bundled faces, so these follow the theme ({@link #sync()}).
+	static Style TEXT = font("ui"), STRONG = font("strong"), TITLE = font("title"), NAMES = font("names"), ITEM = STRONG;
+	private static ThemeStyle.Type synced;
+
+	/** Picks the faces of the theme in effect. Cheap; called once per frame by the HUD and by every screen. */
+	static void sync() {
+		ThemeStyle.Type t = NoctenState.style().type();
+		if (t.equals(synced)) return;
+		synced = t;
+		TEXT = t.text() == ThemeStyle.Face.PLEX ? font("ui") : face(t.text(), false);
+		STRONG = face(t.text(), t.semibold());
+		TITLE = face(t.titles(), true);
+		ITEM = face(t.names(), t.semibold());
+	}
+
+	static Style face(ThemeStyle.Face f, boolean semibold) {
+		return switch (f) {
+			case GROTESK -> font("title");
+			case PLEX -> font(semibold ? "strong" : "ui");
+			case GRENZE -> font("names");
+			case MINECRAFT -> Style.EMPTY;
+		};
+	}
+
+	static ThemeStyle.Material material() { return NoctenState.style().material(); }
+	static boolean sharp() { return NoctenState.style().shape().corners() == ThemeStyle.Corners.SHARP; }
 	/** Type scale in gu: title 11, heading 10, body 8.6, small 7.6. Fonts are authored at 9 to 10 gu. */
 	static final float H1 = 1.22f, H2 = 1.1f, BODY = 0.92f, SMALL = 0.82f;
 
@@ -140,9 +166,30 @@ final class Ui {
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h) { glass(g, x, y, w, h, 0xD8); }
 
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h, int a) {
+		glassShape(g, x, y, w, h, alpha(tinted(a), glassFill()), alpha(edge(0x1E), 0xFFFFFF));
+	}
+
+	/** Glass alpha scaled by the Material tint (100% = as designed). */
+	static int tinted(int a) { return (int) Math.clamp(Math.round(a * material().tintScale()), 0, 255); }
+	/** Edge-light alpha scaled by the Material edge light. */
+	static int edge(int a) { return (int) Math.clamp(Math.round(a * material().edgeScale()), 0, 255); }
+	/** Shadow alpha scaled by the Material shadow. */
+	static float shade(float a) { return (float) Math.clamp(a * material().shadowScale(), 0, 1); }
+
+	/** A glass body and its edge, with round or sharp corners (Shape tab). Colours are final ARGB. */
+	static void glassShape(GuiGraphicsExtractor g, float x, float y, float w, float h, int fill, int ring) {
 		int ix = Math.round(x), iy = Math.round(y), iw = Math.round(w), ih = Math.round(h);
-		sprite(g, "glass", ix, iy, iw, ih, alpha(a, glassFill()));
-		sprite(g, "glass_ring", ix, iy, iw, ih, alpha(0x1E, 0xFFFFFF));
+		if (sharp()) {
+			rect(g, ix, iy, iw, ih, fill);
+			if ((ring >>> 24) == 0) return;
+			rect(g, ix, iy, iw, 1, ring);
+			rect(g, ix, iy + ih - 1, iw, 1, ring);
+			rect(g, ix, iy + 1, 1, ih - 2, ring);
+			rect(g, ix + iw - 1, iy + 1, 1, ih - 2, ring);
+			return;
+		}
+		sprite(g, "glass", ix, iy, iw, ih, fill);
+		if ((ring >>> 24) != 0) sprite(g, "glass_ring", ix, iy, iw, ih, ring);
 	}
 
 	/** Soft darkening of the whole screen so text on the blurred world stays legible. */
@@ -165,7 +212,7 @@ final class Ui {
 
 	/** Diamond knob: white with a dark edge (on), or dark with a light ring (off). */
 	static void knob(GuiGraphicsExtractor g, float cx, float cy, float size, boolean on) {
-		diamond(g, cx, cy, size + 1.6f, alpha(0x90, colors().shadow()));
+		diamond(g, cx, cy, size + 1.6f, alpha(shade(0x90 / 255f), colors().shadow()));
 		if (on) diamond(g, cx, cy, size, WHITE);
 		else {
 			diamond(g, cx, cy, size, solid(mix(colors().deep(), colors().background(), 0.5f)));

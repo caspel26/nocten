@@ -21,6 +21,19 @@ final class Backdrop {
 			g.nextStratum();
 			g.blurBeforeThisStratum();
 			blurred = true;
+			// ui/02: the blur covers only the menu side; the world comes back sharp towards the right.
+			if (s instanceof Canvas cv && cv.frosted() != null) {
+				g.nextStratum();
+				float k = g.guiHeight() / Canvas.H;
+				java.util.List<float[]> gui = new java.util.ArrayList<>();
+				for (float[] f : cv.frosted()) gui.add(new float[] {f[0] * k, f[1] * k, f[2] * k, f[3] * k});
+				SharpWorld.drawExcept(g, gui);
+			} else if (s instanceof Canvas cv && cv.sharpWorld() != null) {
+				float[] f = cv.sharpWorld();
+				g.nextStratum();
+				SharpWorld.draw(g, f[0], f[1]);
+			}
+			if (s instanceof Canvas cv) cv.drawBackdrop(g);
 		}
 	}
 

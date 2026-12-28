@@ -1,5 +1,6 @@
 package dev.caspel.nocten.fabric;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -32,6 +33,29 @@ abstract class Canvas extends NoctenScreen {
 	/** Whether the HUD's top chrome (compass, effects) stays visible under this screen. ui/08 and ui/09 hide it. */
 	boolean hudChrome() { return true; }
 
+	/** {fadeStart, fadeEnd} in GUI units where the blurred world turns sharp again, or null for a full blur. */
+	float[] sharpWorld() { return null; }
+
+	/** Panels ({x, y, w, h} in gu) that stay frosted while the rest of the world is sharp (ui/09), or null. */
+	java.util.List<float[]> frosted() { return null; }
+
+	/** Drawn under the HUD, right after the blur (Backdrop), in gu. Returns true if it drew; see {@link #backdropDrawn}. */
+	protected void backdrop(GuiGraphicsExtractor g) {}
+
+	/** True when this frame's backdrop already ran under the HUD; screens then skip drawing it themselves. */
+	boolean backdropDrawn;
+
+	void drawBackdrop(GuiGraphicsExtractor g) {
+		Ui.sync();
+		float s = g.guiHeight() / H;
+		W = g.guiWidth() / s;
+		g.pose().pushMatrix();
+		g.pose().scale(s, s);
+		backdrop(g);
+		g.pose().popMatrix();
+		backdropDrawn = true;
+	}
+
 	@Override
 	protected final void draw(GuiGraphicsExtractor g) {
 		float s = g.guiHeight() / H;
@@ -42,6 +66,7 @@ abstract class Canvas extends NoctenScreen {
 		long now = System.nanoTime();
 		dt = lastNanos == 0 ? 0 : Math.min(0.1, (now - lastNanos) / 1e9);
 		lastNanos = now;
+		Ui.sync();
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
 		paint(g);
@@ -50,12 +75,52 @@ abstract class Canvas extends NoctenScreen {
 
 	protected abstract void paint(GuiGraphicsExtractor g);
 
+	/**
+	 * Stable mouse buttons for {@link #click} and {@link #drag}: {@link #LEFT} 0, {@link #RIGHT} 1, {@link #MIDDLE} 2.
+	 * Minecraft 26.x numbers buttons the SDL way (InputConstants.MOUSE_BUTTON_LEFT = 1, RIGHT = 3), so a raw
+	 * {@code button == 0} test never sees a real left click; {@link #button(int)} translates.
+	 */
+	protected static final int LEFT = 0, RIGHT = 1, MIDDLE = 2;
+
+	static int button(int raw) {
+		if (raw == InputConstants.MOUSE_BUTTON_LEFT) return LEFT;
+		if (raw == InputConstants.MOUSE_BUTTON_RIGHT) return RIGHT;
+		if (raw == InputConstants.MOUSE_BUTTON_MIDDLE) return MIDDLE;
+		return 10 + raw;
+	}
+
 	protected boolean click(double x, double y, int button) { return false; }
 	protected boolean drag(double x, double y, int button) { return false; }
 	protected void release(double x, double y) {}
 	protected boolean scroll(double x, double y, double amount) { return false; }
-	/** Key codes are GLFW/SDL numbers (265 up, 264 down, 263 left, 262 right, 257 enter, 258 tab, 259 backspace). */
+	/**
+	 * Screens receive stable key numbers: 265 up, 264 down, 263 left, 262 right, 257 enter, 335 keypad enter, 258 tab,
+	 * 259 backspace, 261 delete, 256 escape, 32 space, 'A'..'Z' and '0'..'9' as ASCII. Minecraft 26.x reports SDL
+	 * scancodes (Down = 81, Esc = 41), which {@link #legacy(int)} translates. {@link #rawKey} keeps the real code.
+	 */
 	protected boolean key(int key, int mods) { return false; }
+
+	/** The scancode of the key being handled (for rebinding). */
+	protected int rawKey;
+
+	static int legacy(int sdl) {
+		return switch (sdl) {
+			case InputConstants.KEY_UP -> 265;
+			case InputConstants.KEY_DOWN -> 264;
+			case InputConstants.KEY_LEFT -> 263;
+			case InputConstants.KEY_RIGHT -> 262;
+			case InputConstants.KEY_RETURN -> 257;
+			case InputConstants.KEY_NUMPADENTER -> 335;
+			case InputConstants.KEY_TAB -> 258;
+			case InputConstants.KEY_BACKSPACE -> 259;
+			case InputConstants.KEY_DELETE -> 261;
+			case InputConstants.KEY_ESCAPE -> 256;
+			case InputConstants.KEY_SPACE -> 32;
+			case InputConstants.KEY_0 -> 48;
+			default -> sdl >= InputConstants.KEY_A && sdl <= InputConstants.KEY_A + 25 ? 'A' + (sdl - InputConstants.KEY_A)
+				: sdl >= InputConstants.KEY_1 && sdl <= InputConstants.KEY_9 ? '1' + (sdl - InputConstants.KEY_1) : sdl;
+		};
+	}
 	protected boolean typed(String s) { return false; }
 
 	protected static boolean shift(int mods) { return (mods & 1) != 0; }
@@ -64,12 +129,12 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
-		return click(e.x() / k(), e.y() / k(), e.button()) || super.mouseClicked(e, doubleClick);
+		return click(e.x() / k(), e.y() / k(), button(e.button())) || super.mouseClicked(e, doubleClick);
 	}
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
-		return drag(e.x() / k(), e.y() / k(), e.button()) || super.mouseDragged(e, dx, dy);
+		return drag(e.x() / k(), e.y() / k(), button(e.button())) || super.mouseDragged(e, dx, dy);
 	}
 
 	@Override
@@ -85,7 +150,8 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent e) {
-		return key(e.key(), e.modifiers()) || super.keyPressed(e);
+		rawKey = e.key();
+		return key(legacy(e.key()), e.modifiers()) || super.keyPressed(e);
 	}
 
 	@Override
@@ -105,6 +171,7 @@ abstract class Canvas extends NoctenScreen {
 	/** Critically damped spring step (MOTION.md), or a jump with reduced motion. Returns {x, v}. */
 	protected static double[] spring(double x, double v, double to, double omega, double dt) {
 		if (NoctenState.settings().active().reducedMotion() || dt <= 0) return new double[] {to, 0};
+		omega *= NoctenState.style().motion().scale();
 		double a = x - to, b = v + omega * a, e = Math.exp(-omega * dt);
 		return new double[] {to + (a + b * dt) * e, (v - omega * b * dt) * e};
 	}

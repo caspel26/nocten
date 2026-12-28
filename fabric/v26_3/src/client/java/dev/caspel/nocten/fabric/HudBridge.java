@@ -28,10 +28,14 @@ public final class HudBridge {
 		c.visit(sink, net.minecraft.network.chat.Style.EMPTY);
 	}
 
-	/** Moves vanilla health, armor, food and air rows up to the design's row height, keeping vanilla behaviour. */
+	/**
+	 * Hearts, armour and food are drawn by Nocten (StatusRows), so the vanilla rows are removed. Air bubbles and a
+	 * ridden animal's health stay vanilla, moved up to the design's row height.
+	 */
 	static void liftStatusRows() {
-		for (Identifier id : new Identifier[] {VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR,
-				VanillaHudElements.AIR_BAR, VanillaHudElements.MOUNT_HEALTH}) {
+		for (Identifier id : new Identifier[] {VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR})
+			HudElementRegistry.replaceElement(id, prev -> (g, d) -> {});
+		for (Identifier id : new Identifier[] {VanillaHudElements.AIR_BAR, VanillaHudElements.MOUNT_HEALTH}) {
 			HudElementRegistry.replaceElement(id, prev -> (g, d) -> {
 				g.pose().pushMatrix();
 				g.pose().translate(0f, NoctenHud.statusLift(g.guiHeight()));
@@ -76,5 +80,11 @@ public final class HudBridge {
 			}
 			@Override protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput out) { defaultButtonNarrationText(out); }
 		};
+	}
+
+	/** Tinted blit of a GPU texture view (the sharp world copy), x0/y0/x1/y1 in the current pose. */
+	static void blitView(net.minecraft.client.gui.GuiGraphicsExtractor g, com.mojang.renderpearl.api.textures.GpuTextureView view,
+			com.mojang.renderpearl.api.textures.GpuSampler sampler, int x0, int y0, int x1, int y1, float u0, float u1, float v0, float v1, int argb) {
+		((dev.caspel.nocten.fabric.mixin.GuiBlitInvoker) g).nocten$innerBlit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, view, sampler, x0, y0, x1, y1, u0, u1, v0, v1, argb);
 	}
 }

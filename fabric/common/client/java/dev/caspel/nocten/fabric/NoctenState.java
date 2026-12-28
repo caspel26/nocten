@@ -21,6 +21,8 @@ public final class NoctenState {
 	private static final Path LAYOUT = FabricLoader.getInstance().getConfigDir().resolve("nocten-layout.properties");
 	private static final Path ECHO = FabricLoader.getInstance().getConfigDir().resolve("nocten-echo.properties");
 	private static final Path ONBOARDED = FabricLoader.getInstance().getConfigDir().resolve("nocten-onboarded");
+	private static final Path SEEN = FabricLoader.getInstance().getConfigDir().resolve("nocten-seen.properties");
+	private static SeenItems seen;
 	private static WidgetOffsets offsets = new WidgetOffsets();
 	private static final List<String[]> echo = new ArrayList<>(); // label, start, end (newest first)
 	private static String echoLabel;
@@ -38,7 +40,38 @@ public final class NoctenState {
 		controller = null;
 		try { offsets = WidgetOffsets.load(LAYOUT); } catch (IOException e) { offsets = new WidgetOffsets(); lastError = "Could not read layout: " + e.getMessage(); }
 		loadEcho();
+		ClientPrefs.load();
+		if (!onboarded() && ClientPrefs.pulseSeen() == null) ClientPrefs.pulseSeen(Pulse.release());
 	}
+
+	// ---- Seen items: content hashes only, kept across sessions in config/nocten-seen.properties (bounded, atomic).
+	private static SeenItems seen() {
+		int cap = settings.active().seenCapacity();
+		if (seen == null || seen.capacity() != cap) {
+			SeenItems s = new SeenItems(cap);
+			try { s.restore(dev.caspel.nocten.core.SeenStore.load(SEEN, cap)); }
+			catch (IOException e) { lastError = "Could not read seen items: " + e.getMessage(); }
+			if (seen != null) s.restore(seen.snapshot());
+			seen = s;
+		}
+		return seen;
+	}
+
+	/** Writes the seen-items list; called when leaving a world and when the game closes. */
+	public static void saveSeen() {
+		if (seen == null || !settings.active().trackSeen()) return;
+		try { dev.caspel.nocten.core.SeenStore.save(SEEN, seen.snapshot(), seen.capacity()); }
+		catch (IOException e) { lastError = "Could not save seen items: " + e.getMessage(); }
+	}
+
+	/** Forget every seen item (Settings > Item lore). */
+	public static void clearSeen() {
+		if (seen != null) seen.clear();
+		try { java.nio.file.Files.deleteIfExists(SEEN); } catch (IOException ignored) { /* nothing to forget */ }
+		controller = null;
+	}
+
+	public static int seenCount() { return seen == null ? 0 : seen.size(); }
 
 	public static WidgetOffsets offsets() { return offsets; }
 
@@ -90,13 +123,60 @@ public final class NoctenState {
 		} catch (IOException ignored) { /* history is a convenience */ }
 	}
 
-	public static Settings settings() { return settings; }
+	/** The settings in effect: the Theme editor's uncommitted draft while it is open, otherwise the saved settings. */
+	public static Settings settings() { return draft != null ? draft : settings; }
 
-	/** Theme being browsed in the Theme screen, shown live on the HUD until applied or cancelled. */
+	/** The saved settings, ignoring any draft. */
+	public static Settings saved() { return settings; }
+
+	/**
+	 * Theme editor draft: shown live on the HUD and in every screen, never written until {@link #commitDraft()}.
+	 * {@link #cancelDraft()} (Esc) brings the saved settings back.
+	 */
+	private static Settings draft;
+
+	static void draft(Settings s) {
+		boolean rebuild = draft == null || s == null || !draft.active().loreDuration().equals(s.active().loreDuration())
+			|| draft.active().reducedMotion() != s.active().reducedMotion();
+		draft = s;
+		if (rebuild) controller = null;
+	}
+
+	static void commitDraft() {
+		if (draft == null) return;
+		settings = draft;
+		draft = null;
+		controller = null;
+		try { settings.save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save settings: " + e.getMessage(); }
+	}
+
+	static void cancelDraft() {
+		if (draft == null) return;
+		draft = null;
+		controller = null;
+	}
+
+	/** A preset being browsed (onboarding), shown live on the HUD until applied or cancelled. */
 	private static dev.caspel.nocten.core.Themes preview;
 	static void preview(dev.caspel.nocten.core.Themes t) { preview = t; }
-	static dev.caspel.nocten.core.Themes theme() { return preview != null ? preview : settings.active().theme(); }
-	public static dev.caspel.nocten.core.Themes.Colors colors() { return theme().colors(); }
+
+	/** The theme in effect: the profile's style, or the browsed preset with the profile's material, shape and type. */
+	public static dev.caspel.nocten.core.ThemeStyle style() {
+		var s = settings().active().style();
+		return preview != null && preview != s.base() ? s.withBase(preview) : s;
+	}
+
+	/** Theme name for the pause rail and the hub: the preset's name, or "Custom". */
+	static String themeName() { return style().displayName(); }
+	public static dev.caspel.nocten.core.Themes.Colors colors() { return style().colors(); }
+	/** The menu blur radius to render with: the theme's Blur while a Nocten screen is open, vanilla's otherwise. */
+	public static int menuBlur(int vanilla) {
+		if (vanilla < 1) return vanilla;
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		if (mc == null || mc.gui == null || !(mc.gui.screen() instanceof Canvas)) return vanilla;
+		return style().material().blur();
+	}
+
 	public static String lastError() { return lastError; }
 
 	/** Replaces the active profile and saves. The controller is rebuilt on the next frame. */
@@ -113,6 +193,23 @@ public final class NoctenState {
 		}
 	}
 
+	/** Switches the active profile without writing the settings file (Shift does this on its own). */
+	static void activate(String profileId) {
+		if (profileId.equals(settings.activeProfile()) || !settings.profiles().containsKey(profileId)) return;
+		settings = new Settings(profileId, settings.profiles());
+		if (draft != null) draft = new Settings(profileId, draft.profiles());
+		controller = null;
+	}
+
+	/** Applies a change to one profile, or to every profile when {@code id} is null, and saves. */
+	public static void update(String id, java.util.function.UnaryOperator<Settings.Profile> change) {
+		var profiles = new java.util.HashMap<>(settings.profiles());
+		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
+		settings = new Settings(settings.activeProfile(), profiles);
+		controller = null;
+		try { settings.save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save settings: " + e.getMessage(); }
+	}
+
 	public static void select(String profileId) {
 		settings = new Settings(profileId, settings.profiles());
 		controller = null;
@@ -121,12 +218,12 @@ public final class NoctenState {
 
 	static SlotSwitchController controller(int selected) {
 		if (controller == null) {
-			Settings.Profile p = settings.active();
+			Settings.Profile p = settings().active();
 			controller = new SlotSwitchController(selected + 1, p.loreDuration(),
-				new SeenItems(p.trackSeen() ? p.seenCapacity() : 0), p.reducedMotion());
+				p.trackSeen() ? seen() : new SeenItems(0), p.reducedMotion());
 		}
 		return controller;
 	}
 
-	static LoreModel.Mode mode() { return settings.active().loreMode(); }
+	static LoreModel.Mode mode() { return settings().active().loreMode(); }
 }

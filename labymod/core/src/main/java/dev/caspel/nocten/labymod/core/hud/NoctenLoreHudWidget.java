@@ -297,7 +297,8 @@ public final class NoctenLoreHudWidget extends SimpleHudWidget<HudWidgetConfig> 
 
   @Override
   public boolean isVisibleInGame() {
-    if (!Boolean.TRUE.equals(this.addon.configuration().enabled().get())) {
+    if (this.addon.runtime() != null
+        || !Boolean.TRUE.equals(this.addon.configuration().enabled().get())) {
       return false;
     }
     if (this.addon.configuration().loreMode().get() == LoreModel.Mode.DISABLED) {

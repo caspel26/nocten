@@ -2,7 +2,20 @@
 
 Standalone LabyGradle addon project in [`labymod/`](../labymod/), based on `LabyMod/addon-template`.
 
-> **Verification status:** Verified by compilation (`./gradlew build`) and local release packaging (`./gradlew createReleaseJar`) only. **Nothing has been verified in game yet.** Visual appearance, Widget Editor behavior, item tooltip extraction, and runtime event firing have not been tested inside a live Minecraft / LabyMod 4 client.
+> **Verification status (2026-12-28):** `./gradlew build` and `./gradlew createReleaseJar` pass. The addon was
+> **run in LabyMod's dev client** (`./gradlew :game-runner:client_v26.3`, offline dev account, singleplayer
+> world) and checked with screenshots: onboarding, HUD (thread, slots, node, XP level, hearts/food, lore
+> pennant, compass), Nexus, Nocten pause rail, Settings, Theme, the LabyMod "Enabled" switch (vanilla hotbar
+> comes back when off) and the Nocten key mappings (N, V). Not checked in game: HUD Studio, Prism, Echo, Pulse,
+> Shift switching, combat state, critical health, mounts, the release jar installed in a real LabyMod launcher
+> profile, and every Minecraft version other than 26.3.
+
+## What runs where
+
+| Minecraft | What Nocten does under LabyMod |
+| --- | --- |
+| **26.3** | The full Nocten client, the same code as the Fabric build: vanilla hotbar, XP bar/level, held-item name, hearts, armour and food rows are removed; Nocten draws the thread, nine slots, diamond node, XP on the thread, status rows, offhand/equipment/effects/compass/biome modules, lore pennant, Nexus, and opens its own screens (pause rail, Settings, Theme, HUD Studio, Prism, Echo, Pulse, onboarding). Brand fonts and sprites are the Fabric build's. |
+| other registered versions (1.8.9 to 26.1.2) | Only the two version-independent LabyMod HUD widgets (`Nocten Hotbar`, `Nocten Item Lore`), placed by the user in LabyMod's widget editor. The vanilla hotbar stays. |
 
 ## Toolchain and Compatibility
 
@@ -13,94 +26,135 @@ Standalone LabyGradle addon project in [`labymod/`](../labymod/), based on `Laby
 | Gradle plugin | `net.labymod.labygradle.settings` `0.11.0` |
 | Gradle wrapper | `9.7.1` (`labymod/gradlew`) |
 | Build JDK | Java 25 (`$HOME/.local/jdk/jdk-25.0.5.1+2`) |
-| Compiled bytecode target | Java 21 (`sourceCompatibility = targetCompatibility = VERSION_21`, classfile major version 65) |
+| Compiled bytecode target | Java 21 |
 | Resolved LabyMod 4 API | `net.labymod.labymod4:api:51.7-internal-ff02b0f3` (`requiredLabyModBuild: 3837`) |
 | Registered Minecraft versions | `1.8.9` through `26.3` (from `LabyMod/addon-template`; `26.4` is not listed by the template) |
-| Version-dependent code / Mixins | None currently (`compatibleMinecraftVersions: "*"`, `permissions: []`) |
+| Version-dependent code / Mixins | `game-runner/src/v26_3` (mixins in `dev.caspel.nocten.labymod.v26_3.mixins`, picked up by LabyMod automatically) |
+| `addon.json` permissions | `["file_system"]` (Nocten's own settings, layout, Echo and seen-items files) |
 
-### Build commands
+### Build and run
 
 ```bash
 export JAVA_HOME="$HOME/.local/jdk/jdk-25.0.5.1+2"
 export PATH="$JAVA_HOME/bin:$PATH"
 cd labymod
 ./gradlew build
-./gradlew createReleaseJar   # optional local release bundle: labymod/build/libs/nocten-release.jar
+./gradlew createReleaseJar                      # labymod/build/libs/nocten-release.jar
+./gradlew :game-runner:client_v26.3             # LabyMod dev client, offline account
+./gradlew :game-runner:client_v26.3 -Pnocten.quickPlay="World"   # dev only: opens run/client/saves/World
 ```
 
-Note on clean builds: run `./gradlew clean` and `./gradlew build` as two separate commands. In LabyGradle 0.11.0, running `clean build` in a single Gradle invocation deletes project metadata written during configuration before `:core:compileJava` runs.
+The dev client starts LabyMod's automation bridge (`run/client/labymod-neo/laby-client-mcp.json`, local HTTP,
+bearer token), which was used for the screenshots (`op: screenshot`, `key`, `chat`, `setting_set`).
 
-## Shared `dev.caspel.nocten.core` Reuse
+Run `./gradlew clean` and `./gradlew build` as two separate commands (LabyGradle 0.11.0 deletes metadata written
+during configuration if both run in one invocation).
 
-The LabyMod addon reuses the pure-Java core from `../core` (`dev.caspel.nocten.core`) **without forking source files into `labymod/core/src` and without modifying `../core`**:
+## Shared code, never forked
 
-- **Why not `includeBuild` or a sibling Gradle project dependency?**
-  1. `../core/build.gradle` is not a standalone Gradle build (it has no `settings.gradle` and reads `junit_version` from the root Fabric/Loom build's `gradle.properties`).
-  2. Including the root build (`..`) would couple `labymod/` to Fabric Loom `1.20-SNAPSHOT` and Gradle `9.9.4`.
-  3. LabyGradle packages `:api`, `:core`, and `:game-runner` into the addon JAR while expecting external dependencies to be published Maven artifacts declared via `addonMavenDependency`.
-- **How it works (`syncNoctenCore`):**
-  `labymod/core/build.gradle.kts` defines a Gradle `Sync` task `syncNoctenCore` that copies the six pure-Java core files used by the addon from `../core/src/main/java` into `labymod/core/build/generated/sources/noctenCore/java` (a gitignored build directory) and registers that task output on `:core`'s `main` Java source set:
-  - `HotbarLayout.java`
-  - `LoreModel.java`
-  - `SeenItems.java`
-  - `SlotSwitchController.java`
-  - `Spring.java`
-  - `Themes.java`
-- Unused core files such as `Settings.java` (which uses `java.nio.file.Files`) are intentionally excluded because LabyMod manages configuration via `AddonConfig`; excluding them keeps LabyGradle's static permission scanner clean (`"permissions": []` in `addon.json` instead of triggering `file_system`).
+Nothing from `../core` or `../fabric` is copied into `labymod/**/src`. Gradle `Sync` tasks copy it into `build/`
+at build time:
 
-## Addon Components and Verified LabyMod 4 APIs
+| Task | From | To | Notes |
+| --- | --- | --- | --- |
+| `:core:syncNoctenCore` | `core/src/main/java/dev/caspel/nocten/core/**` | `:core` main sources | all of core (Settings, Themes, LoreModel, Nexus, StudioLayout, ...) |
+| `:core:syncNoctenAssets` | `fabric/common/resources` (`assets/nocten/font`, `textures/gui`, `lang`, `licenses`) | `:core` main resources | fonts (Space Grotesk, IBM Plex Sans Condensed, Grenze) and GUI sprites |
+| `:game-runner:syncNoctenClientV26_3` | `fabric/common/client/java/dev/caspel/nocten/fabric/*.java` and `mixin/*.java`, `fabric/v26_3/.../mixin/*.java`, `fabric/v26_3/.../NoctenScreen.java` | `v26_3` sources, package `dev.caspel.nocten.labymod.v26_3.client` (mixins: `...v26_3.mixins`) | `import net.fabricmc.*` lines are dropped and `FabricLoader` becomes `LabyLoader`; `NoctenScreen` is renamed `NoctenScreenBase` |
 
-All LabyMod APIs used were verified against the resolved `net.labymod.labymod4:api` JAR (`51.7-internal-ff02b0f3`) and `LabyMod/labymod4-api-wiki`.
+Fabric-only pieces are replaced by LabyMod code in `labymod/game-runner/src/v26_3`:
 
-### Settings Category (`NoctenConfiguration`)
+| Fabric | LabyMod 26.3 |
+| --- | --- |
+| `NoctenClient` (entry point, Fabric API events, key mappings) | `client/NoctenLaby` (tick, join/leave, Echo, Shift, onboarding), `client/NoctenClient` (the same four `KeyMapping`s), `mixins/MixinOptions` (adds them to `Options.keyMappings`, like Fabric API's `KeyMappingHelper`), core listeners (`GameTickEvent`, `ShutdownEvent`) |
+| `v26_3/HudBridge` (Fabric `HudElementRegistry`) | `client/HudBridge` (same plain-Minecraft helpers) + `mixins/MixinHud` |
+| `mixin/GuiMixin` (pause menu becomes the Nocten rail) | `mixins/MixinGui` (same, but only while Nocten is enabled) |
+| `FabricLoader` (config dir, mod list, version) | `client/LabyLoader` (`labymod-neo/configs/nocten`, LabyMod add-ons, add-on version) |
+| `v26_3/NoctenScreen` | synced as `NoctenScreenBase`; `client/NoctenScreen` adds the LabyMod theme-background fix below |
 
-Registered via `LabyAddon#registerSettingCategory()` (`@ConfigName("settings")`):
+The core addon talks to the version code through a `@Referenceable` interface
+(`core/runtime/NoctenRuntime`, implemented by `v26_3/VersionedNoctenRuntime` with `@Implements`), obtained from
+`DefaultReferenceStorage#noctenRuntime()`; it is `null` on versions without an implementation.
 
-- **Enabled** (`@SwitchSetting`, `ConfigProperty<Boolean>`, default `true`)
-- **Curvature** (`@SliderSetting(min = 0.0F, max = 1.6F, steps = 0.05F)`, `ConfigProperty<Float>`, default `1.0F`)
-- **Lore Mode** (`@DropdownSetting`, `ConfigProperty<LoreModel.Mode>`, default `COMPACT`: Compact, Expanded, Original, Structured, Disabled)
-- **Lore Duration (ms)** (`@SliderSetting(min = 500, max = 6000, steps = 100)`, `ConfigProperty<Integer>`, default `4000`, configures `LoreModel.DurationPolicy`)
-- **Reduced Motion** (`@SwitchSetting`, `ConfigProperty<Boolean>`, default `false`)
+Because the Fabric client code is compiled as is, a change in `fabric/common/client` that adds a new Fabric-only
+call (Fabric API, a new `HudBridge` method, a new field on `NoctenClient`) breaks the LabyMod build until the
+matching shim is added in `labymod/game-runner/src/v26_3`. This happened twice while this port was written
+(`HudBridge.blitView`, `NoctenClient.expandLore`, `FabricLoader` in `Pulse`/`ModList`/`ClientPrefs`).
 
-Translations live in `labymod/core/src/main/resources/assets/nocten/i18n/en_us.json`.
+## Hiding the vanilla hotbar
 
-### Shared State (`NoctenHotbarState`, `LoreComponentMapper`, `NoctenStateListener`)
+LabyMod 4's version-independent API cannot hide the hotbar: `IngameOverlayElementRenderEvent.OverlayElementType`
+has `CROSSHAIR, SCOREBOARD, OFFHAND_*, BOSS_BAR, POTION_EFFECTS, ATTACK_INDICATOR, TITLE, ACTION_BAR, FOOD, HEARTS,
+HOTBAR_ATTACK_INDICATOR, ARMOR` but no hotbar, `HotbarSlotRenderEvent` and `SelectedItemNameRenderEvent` are not
+cancellable, and `HotbarRenderer` only draws LabyMod's own hotbar copy. The documented route for such cases is
+version-dependent code with Mixins ([labymod4-api-wiki: version-dependent.md](https://github.com/LabyMod/labymod4-api-wiki/blob/master/docs/pages/addon/features/version-dependent.md)).
+`mixins/MixinHud` (target `net.minecraft.client.gui.Hud`, 26.3 names) does what the Fabric build does with
+`HudElementRegistry`:
 
-- Subscribes to `GameTickEvent` (`Phase.POST`), `ClientHotbarSlotChangeEvent`, and `InventorySetSlotEvent`.
-- Reads `ClientPlayer#inventory()` (`Inventory#getSelectedIndex()` and `Inventory#itemStackAt(0..8)`), caches per-slot `ItemStack` snapshots using `ItemStack.matches(...)` / `ItemStack.isSameItem(...)`, and feeds `SlotSwitchController`.
-- Converts LabyMod `Component` trees into `LoreModel.Segment` runs via `ComponentFlattener.BASIC` while preserving inherited RGB color, bold, and italic decorations.
-- Steps `SlotSwitchController` smoothly per frame with `TimeUtil.getNanoTime()` (clamped `dt <= 0.1s`) and updates `reducedMotion` / `loreDurationMs` live via `ConfigProperty#addChangeListener(...)`.
+| Fabric element | LabyMod 26.3 mixin |
+| --- | --- |
+| `HOTBAR` removed | `@Inject` HEAD `extractItemHotbar`, cancel |
+| `HELD_ITEM_TOOLTIP` removed | `@Inject` HEAD `extractSelectedItemName`, cancel |
+| `INFO_BAR`, `EXPERIENCE_LEVEL` removed | `@WrapWithCondition` on `ContextualBar.extractBackground/extractRenderState/extractExperienceLevel` in `extractHotbarAndDecorations` |
+| `HEALTH_BAR`, `ARMOR_BAR`, `FOOD_BAR` removed (Nocten's StatusRows) | `@WrapWithCondition` on `extractHearts`, `extractArmor`, `extractFood` in `extractPlayerHealth` |
+| `AIR_BAR`, `MOUNT_HEALTH` lifted | `@WrapOperation` around `extractAirBubbles` and `extractVehicleHealth`, pose translated by `NoctenHud.statusLift` |
+| `MOB_EFFECTS` replaced when the effects module is on | `@Inject` HEAD `extractEffects`, cancel |
+| `CROSSHAIR` hidden under screens | `@Inject` HEAD `extractCrosshair`, cancel |
+| Nocten layer before `CHAT` | `@Inject` before `extractChat` in `extractRenderState` -> `NoctenHud.extract` |
+| Backdrop after `MISC_OVERLAYS` | `@Inject` before `extractCrosshair` in `extractRenderState` -> `Backdrop.hud` |
 
-### HUD Widgets (category `HudWidgetCategory("nocten")`)
+Every injection checks `NoctenLaby.active()`, so LabyMod's **Enabled** switch brings the vanilla HUD back at
+once (checked in game). All mixins applied without conflicts with LabyMod's own `Hud` mixins
+(`Mixing MixinHud from 26.3-nocten-0.mixins.json into net.minecraft.client.gui.Hud`).
 
-1. **`NoctenHotbarHudWidget` (`nocten_hotbar`, extends `SimpleHudWidget<HudWidgetConfig>`):**
-   - Renders the hyperbolic curved thread using `HotbarLayout#base(double)` via `ScreenCanvas#submitLine(...)` with edge alpha fade, shadow under-stroke, and a peak bump under the spring selection node.
-   - Renders 9 curved slot seats (`HotbarLayout.slotX(1..9)` / `slotY`) using `ScreenCanvas#submitRelativeRoundedRect(...)` and draws live hotbar `ItemStack`s via `ScreenCanvas#submitItem(stack, x, y, true)` (with stack count and durability decorations).
-   - Renders a translucent arrival seat marker when `SlotSwitchController#arrivalSeatOpacity() > 0`, and draws the spring-animated selection diamond around `SlotSwitchController#nodeX()` in the `Themes.DEFAULT` (Lilac Nights) palette.
-   - In LabyMod's Widget Editor (`isEditorContext == true`), renders styled placeholder slot markers with slot 5 selected so the curved thread and diamond remain visible while positioning.
+## LabyMod-specific fixes
 
-2. **`NoctenLoreHudWidget` (`nocten_lore`, extends `SimpleHudWidget<HudWidgetConfig>`):**
-   - Renders a rounded dark glass pennant card (`ScreenCanvas#submitRelativeRoundedRect(...)`) with a leading-edge accent bar positioned by `LoreModel.View#direction()`.
-   - Uses `SlotSwitchController` (`visibleItem`, `changedLine`, `linesReady`, `nameOnly`) and `LoreModel#view(...)` to render item name, lore rows, single-line update previews, two-column key/value alignment in `STRUCTURED` mode, WCAG 5.2:1 contrast lifting via `LoreModel.lift(...)`, Alt-held expansion (`Key.L_ALT` / `Key.R_ALT`), `"Alt · N more"` footer hints, and 300 ms fade-out (disabled under `reducedMotion`).
-   - In LabyMod's Widget Editor (`isEditorContext == true`), renders a deterministic sample `LoreModel` card (or a small disabled placeholder when `loreMode == DISABLED`) so changing `loreMode` updates the preview immediately.
+- **Theme background.** In game, LabyMod's theme (`MixinScreen#renderThemeBackground` ->
+  `VanillaScreenBackgroundRenderer`) draws a dark gradient behind every screen and cancels vanilla's
+  `extractBackground`, so Nocten screens greyed out the whole world and HUD. `client/NoctenScreen` overrides
+  `extractBackground` with vanilla's sequence; the pause rail now matches ui/02 (blurred rail, sharp world).
+  Users can get the same with LabyMod's *Hide Menu Background*, but Nocten does not change that setting.
+- **Resource index.** LabyMod only exposes files listed in `assets/nocten/resources_index.json` to Minecraft's
+  resource manager. LabyGradle builds that index from `src/main/resources` only, so fonts and sprites showed as
+  missing glyphs / magenta squares. `:core:processResources` now rewrites the index over everything in
+  `assets/nocten`.
+- **Keys on 26.3 are SDL scancodes.** `InputConstants.KEY_N` is 17, not GLFW 78; "unbound" is
+  `InputConstants.UNKNOWN` (0). `-1` crashes `KeyMapping.setAll` (`IndexOutOfBoundsException` in
+  `InputConstants.isKeyDown`, reproduced). LabyMod's `NoctenClient` uses the vanilla constants.
+- **LabyMod's own HUD widgets.** LabyMod's default profile docks Main Hand, Off Hand, armour and Potion Effects
+  widgets next to the vanilla hotbar position; they stay visible next to Nocten's thread. The Nocten settings
+  page has a button that turns exactly these off (on request; they can be re-enabled in the widget editor).
 
-## Known Limits, Stubs, and What Could Not Be Verified
+## Settings
 
-1. **Not verified in game (critical limit):**
-   - Neither a live LabyMod 4 client nor Minecraft `runClient` was launched.
-   - Visual proportions, `ScreenCanvas#submitLine` thickness/anti-aliasing, `RoundedData` border appearance, `ScreenCanvas#submitItem` layering relative to the diamond outline, `Icon.svg` loading in the Widget Editor, and actual in-game `ClientHotbarSlotChangeEvent` / `InventorySetSlotEvent` ordering are **unverified in game**.
-2. **Vanilla hotbar and held-item tooltip are NOT hidden:**
-   - LabyMod 4's version-independent API does not expose a cancellable vanilla hotbar render event, and `SelectedItemNameRenderEvent` is not cancellable.
-   - Consequently, the Nocten widgets currently render as draggable LabyMod HUD widgets alongside vanilla's hotbar unless the user hides/moves them or version-dependent Mixins are later added under `labymod/game-runner/`.
-3. **Lore line availability depends on LabyMod's per-version `ItemStack#getTooltipLines(boolean)` implementation:**
-   - On `net.labymod.api.client.world.item.ItemStack`, `getTooltipLines(boolean)` has a default method returning an empty list unless overridden by LabyMod's version bridge.
-   - If a given Minecraft version returns empty tooltip lines, `LoreComponentMapper` falls back to `ItemStack#getDisplayName()` (so only the item name renders, with no lore lines). This behavior has not been verified across versions in game.
-4. **Widget-local layout rather than full-screen 360 gu grid:**
-   - `NoctenHotbarHudWidget` maps `HotbarLayout` (`PITCH = 24 gu`) to a 20 px slot pitch inside a draggable `224 px`-wide HUD widget so it works naturally with LabyMod's Widget Editor positioning and built-in widget scale slider, rather than pinning to screen-bottom 360 gu coordinates.
-5. **Features from `core` / Fabric design not yet wired in LabyMod (stubs / omitted):**
-   - **Theme selection:** Uses `Themes.DEFAULT` (Lilac Nights) only; no theme dropdown yet.
-   - **Combat state & Alt-scroll:** Passes `combat = false` and `scroll = 0` to `LoreModel#view(...)` (holding Alt expands Compact lore, but scroll-wheel paging is not wired).
-   - **Seen-items LRU:** `SlotSwitchController` is initialized with `new SeenItems(0)` (disabled).
-   - **Original font flag:** `LoreModel.Mode.ORIGINAL` renders all lines, but LabyMod's `RenderableComponent` uses the active LabyMod text renderer rather than explicitly forcing a separate Minecraft resource-pack font.
-   - **Other Nocten HUD & UI modules:** Hearts/food/XP rows along the curve, Nexus, Shift, Studio, Prism, and Echo screens are not implemented in the LabyMod addon.
-   - **Minecraft 26.4:** Not included because `LabyMod/addon-template` (LabyGradle `0.11.0`) lists Minecraft versions up to `26.3`.
+LabyMod's add-on settings (`NoctenConfiguration`): **Enabled**, **Nocten menu** (button, opens the Nocten rail),
+**LabyMod widgets Nocten replaces** (button), and a *HUD widgets (other Minecraft versions)* section (curvature,
+lore mode, lore duration, reduced motion) used only by the fallback widgets. On 26.3 every Nocten option is in
+Nocten's own Settings / Theme / Studio screens and stored in `labymod-neo/configs/nocten/` (`nocten.properties`,
+`nocten-layout.properties`, `nocten-echo.properties`, `nocten-client.properties`, `nocten-onboarded`). The four
+keys (`key.nocten.settings` N, `key.nocten.nexus` V, `key.nocten.expand` Left Alt, `key.nocten.shift` unbound)
+are vanilla key mappings: Controls and Nocten's Settings > Keys, saved in `options.txt`.
+
+## Fallback HUD widgets (versions other than 26.3)
+
+`NoctenHotbarHudWidget` (`nocten_hotbar`) and `NoctenLoreHudWidget` (`nocten_lore`) in category `nocten`,
+built on `SimpleHudWidget` and `ScreenCanvas` only (no Minecraft classes). They are hidden where the full client
+runs. They draw the thread, slots, node and a lore card in the Lilac Nights colours with LabyMod's text renderer;
+they are not a match for the Fabric look and do not hide the vanilla hotbar.
+
+## Known problems and open points
+
+1. **Mouse buttons on 26.3 (shared Fabric code).** 26.3 reads the mouse through SDL: left is
+   `InputConstants.MOUSE_BUTTON_LEFT` = 1, right = 3. `HubScreen.click` returns early for `button != 0`, so a
+   left click only moves the focus in the pause rail and does not open the entry (seen in the LabyMod client:
+   `mouseClicked 40.0 79.0 1`); `SettingsScreen`/`ThemeScreen` treat `button == 1` as a right click. Keyboard
+   works. This is in `fabric/common/client` and affects the Fabric 26.3 build the same way; LabyMod picks up the
+   fix with the next build.
+2. Other Minecraft versions only get the fallback widgets. Porting the full client to another version needs a
+   `src/<version>` with `HudBridge`, `NoctenScreen`, `NoctenClient` and `MixinHud`/`MixinGui`/`MixinOptions`
+   for that version's names (or the experimental `shared` source set).
+3. `26.4` (Fabric's other target) is not registered in the LabyMod template; LabyMod builds for it were not
+   available.
+4. LabyMod's main menu replaces vanilla's title screen, so Fabric's title-screen "Nocten" entry is not added;
+   the Nocten menu is reachable with N, from the pause menu, and from the add-on settings.
+5. Not run in game: HUD Studio, Prism, Echo, Pulse, Shift, combat, critical health, mounts, multiplayer, the
+   release jar in a normal LabyMod installation.

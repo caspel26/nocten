@@ -1,0 +1,103 @@
+package dev.caspel.nocten.fabric;
+
+import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.Themes;
+import java.util.Locale;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+
+/**
+ * Hearts, absorption and food drawn by Nocten (DESIGN_SPEC "Vita, livello, fame", prototype hud.js): 9x9 sprites from
+ * the approved prototype on the row 35.5 gu above the thread, hearts from x = -92 and food from x = 20 with a step of 8,
+ * a 1 gu dark drop shadow, lost hearts held white for 350 ms then drained at 22 HP/s, absorption one row (8 gu) higher,
+ * more than 20 HP compacted to ten hearts with "hp / max" on the left, and a shake at 4 HP or less. Poison, wither and
+ * frost swap or tint the heart sprite; the Hunger effect uses the pale food sprite. The armour points row is not drawn:
+ * the prototype shows armour only as the critical piece on the left (HudExtras), see docs/status.md.
+ */
+final class StatusRows {
+	private static float ghost = -1, lastHp = -1;
+	private static long holdUntil, lastNanos;
+
+	private StatusRows() {}
+
+	static void draw(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, long now, boolean reduced) {
+		float hp = Math.max(0, p.getHealth()), max = Math.max(1, p.getMaxHealth()), abs = p.getAbsorptionAmount();
+		long nanos = System.nanoTime();
+		double dt = lastNanos == 0 ? 0 : Math.min(0.1, (nanos - lastNanos) / 1e9);
+		lastNanos = nanos;
+		// Damage: the lost part stays white for 350 ms, then drains at 22 HP/s (MOTION.md).
+		if (lastHp < 0 || ghost < 0) ghost = hp;
+		if (hp < lastHp) { ghost = Math.max(ghost, lastHp); holdUntil = now + 350; }
+		if (hp >= ghost || reduced) ghost = hp;
+		else if (now >= holdUntil) ghost = (float) Math.max(hp, ghost - 22 * dt);
+		lastHp = hp;
+
+		boolean compact = max > 20;
+		int hearts = compact ? 10 : (int) Math.ceil(max / 2);
+		float unit = compact ? max / 10f : 2f;
+		String kind = p.hasEffect(MobEffects.WITHER) ? "wither" : p.hasEffect(MobEffects.POISON) ? "poison" : "red";
+		int tint = p.isFullyFrozen() ? 0xFFA9DCFF : Ui.WHITE;
+		double t = now / 1000.0;
+		boolean shake = hp <= 4 && !reduced;
+		for (int i = 0; i < hearts; i++) {
+			double x = HotbarLayout.heartX(i), y = lay.rowY(x);
+			if (shake) y += Math.round(Math.sin(i * 7 + t * 18)) * 0.7;
+			double v = hp / unit - i, gv = ghost / unit - i;
+			String s = v >= 1 ? "heart_" + kind : v >= 0.5 ? "heart_" + kind + "_half" : "heart_empty";
+			sprite(g, s, cx, x, y, u, tint, true);
+			if (v < 0.99 && gv > v + 0.01 && gv >= 0.5) sprite(g, "heart_flash", cx, x, y, u, Ui.alpha(0xE6, 0xFFFFFF), false);
+		}
+		if (abs > 0) {
+			float aUnit = abs > 20 ? abs / 10f : 2f;
+			for (int i = 0; i < 10; i++) {
+				double a = abs / aUnit - i;
+				if (a < 0.5) break;
+				double x = HotbarLayout.heartX(i);
+				sprite(g, a >= 1 ? "heart_gold" : "heart_gold_half", cx, x, lay.rowY(x) - 8, u, Ui.WHITE, true);
+			}
+			if (abs > 20) {
+				String n = "+" + fmt(abs);
+				NoctenHud.text(g, n, cx / u - 100 - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(-96) - 8 - 3.6, 0.86f, Ui.solid(0xFFD86B), u);
+			}
+		}
+		if (compact && !HudExtras.critical(p)) {
+			String n = fmt(hp) + " / " + fmt(max);
+			NoctenHud.text(g, n, cx / u - 100 - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(-96) - 3.6, 0.86f, Ui.WHITE, u);
+		}
+		// Food, emptied from the left like vanilla. A ridden animal shows its own health instead (vanilla row, lifted).
+		if (!(p.getVehicle() instanceof LivingEntity)) {
+			int food = p.getFoodData().getFoodLevel();
+			String f = p.hasEffect(MobEffects.HUNGER) ? "food_low" : "food_full";
+			for (int i = 0; i < 10; i++) {
+				double x = HotbarLayout.foodX(i), v = food / 2.0 - (9 - i);
+				sprite(g, v >= 1 ? f : v >= 0.5 ? f + "_half" : "food_empty", cx, x, lay.rowY(x), u, Ui.WHITE, true);
+			}
+		}
+	}
+
+	private static String fmt(float v) {
+		return Math.abs(v - Math.round(v)) < 0.05 ? Integer.toString(Math.round(v)) : String.format(Locale.ROOT, "%.1f", v);
+	}
+
+	/** A 9x9 gu sprite centred on (x, y) gu, snapped to whole pixels, with the prototype's 1 gu dark shadow. */
+	static void sprite(GuiGraphicsExtractor g, String name, int cx, double xGu, double yGu, double u, int argb, boolean shadow) {
+		double px = pixel(cx + (xGu - 4.5) * u), py = pixel((yGu - 4.5) * u);
+		if (shadow) blit(g, name, px, pixel(py + u), u, 0x8C08040F);
+		blit(g, name, px, py, u, argb);
+	}
+
+	private static double pixel(double gui) {
+		double s = net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale();
+		return Math.round(gui * s) / s;
+	}
+
+	private static void blit(GuiGraphicsExtractor g, String name, double x, double y, double u, int argb) {
+		g.pose().pushMatrix();
+		g.pose().translate((float) x, (float) y);
+		g.pose().scale((float) u, (float) u);
+		Ui.sprite(g, "hud/" + name, 0, 0, 9, 9, argb);
+		g.pose().popMatrix();
+	}
+}

@@ -11,7 +11,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.TitleScreen;
 
 public final class NoctenClient implements ClientModInitializer {
-	public static KeyMapping openSettings, openNexus;
+	public static KeyMapping openSettings, openNexus, expandLore, shiftProfile;
 
 	@Override
 	public void onInitializeClient() {
@@ -21,20 +21,28 @@ public final class NoctenClient implements ClientModInitializer {
 		HudBridge.liftStatusRows();
 		HudBridge.effectsWrapper();
 		openSettings = KeyMappingHelper.registerKeyMapping(
-			new KeyMapping("key.nocten.settings", InputConstants.Type.KEYBOARD, 78 /* N */, KeyMapping.Category.MISC));
+			new KeyMapping("key.nocten.settings", InputConstants.Type.KEYBOARD, InputConstants.KEY_N, KeyMapping.Category.MISC));
 		openNexus = KeyMappingHelper.registerKeyMapping(
-			new KeyMapping("key.nocten.nexus", InputConstants.Type.KEYBOARD, 86 /* V */, KeyMapping.Category.MISC));
+			new KeyMapping("key.nocten.nexus", InputConstants.Type.KEYBOARD, InputConstants.KEY_V, KeyMapping.Category.MISC));
+		expandLore = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.nocten.expand", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, KeyMapping.Category.MISC));
+		shiftProfile = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.nocten.shift", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC));
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			while (openSettings.consumeClick()) if (mc.gui.screen() == null) HudBridge.show(mc, new HubScreen(null));
 			while (openNexus.consumeClick()) if (mc.gui.screen() == null && mc.player != null) NexusController.toggle(mc);
+			while (shiftProfile.consumeClick()) ShiftController.cycle();
 			NexusController.tick(mc);
+			ShiftController.tick(mc);
 		});
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> NoctenState.saveSeen());
 		// First world: a one-time welcome.
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
 			NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer");
+			ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 			if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
 		});
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> NoctenState.echoEnd());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> { NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); });
 		// Branded entry on the title screen. In game, the pause menu itself becomes the Nocten rail (GuiMixin).
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (screen instanceof TitleScreen)

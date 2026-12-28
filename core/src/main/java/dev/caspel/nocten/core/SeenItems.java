@@ -24,5 +24,15 @@ public final class SeenItems {
     }
 
     public int size() { return size; }
+    public int capacity() { return hashes.length; }
+
+    /** Hashes from most to least recently visited. */
+    public long[] snapshot() { return java.util.Arrays.copyOf(hashes, size); }
+
+    /** Replaces the contents with hashes ordered most recent first; extra entries beyond capacity are dropped. */
+    public void restore(long[] recentFirst) {
+        size = 0;
+        for (int i = Math.min(recentFirst.length, hashes.length) - 1; i >= 0; i--) visit(recentFirst[i]);
+    }
     public void clear() { size = 0; }
 }

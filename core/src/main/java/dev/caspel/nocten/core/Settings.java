@@ -17,35 +17,64 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
     public static final String EXPLORATION = "exploration";
     public static final String COMBAT = "combat";
 
-    /** Optional HUD elements. Every flag is a plain on/off preference. */
+    /**
+     * Optional HUD elements. Every flag is a plain on/off preference; {@code size} is the HUD size in physical pixels
+     * per design unit (0 = automatic, screen height / 360, otherwise 2, 3 or 4).
+     */
     public record Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
-                           boolean offhand, boolean biomeTitle, boolean fullEquipmentSet) {
-        public static final Features DEFAULT = new Features(true, true, true, true, true, true, false);
-        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet); }
-        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet); }
-        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet); }
-        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet); }
-        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet); }
-        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet); }
-        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v); }
-    }
+                           boolean offhand, boolean biomeTitle, boolean fullEquipmentSet,
+                           boolean performance, boolean strongSelection, int size) {
+        public static final Features DEFAULT = new Features(true, true, true, true, true, true, false, false, false, 0);
 
-    public record Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
-                          boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration, Features features) {
-        public Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
-                       boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration) {
-            this(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, Features.DEFAULT);
+        public Features {
+            size = size == 2 || size == 3 || size == 4 ? size : 0;
         }
 
-        public Profile withTheme(Themes v) { return new Profile(v, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features); }
-        public Profile withLoreMode(LoreModel.Mode v) { return new Profile(theme, v, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features); }
-        public Profile withCurvature(double v) { return new Profile(theme, loreMode, v, reducedMotion, trackSeen, seenCapacity, loreDuration, features); }
-        public Profile withReducedMotion(boolean v) { return new Profile(theme, loreMode, curvature, v, trackSeen, seenCapacity, loreDuration, features); }
-        public Profile withTrackSeen(boolean v) { return new Profile(theme, loreMode, curvature, reducedMotion, v, seenCapacity, loreDuration, features); }
-        public Profile withLoreDuration(LoreModel.DurationPolicy v) { return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, v, features); }
+        public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
+                        boolean offhand, boolean biomeTitle, boolean fullEquipmentSet) {
+            this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, false, false, 0);
+        }
+
+        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size); }
+        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size); }
+        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size); }
+        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size); }
+        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size); }
+        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size); }
+        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size); }
+        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size); }
+        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size); }
+        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v); }
+    }
+
+    /**
+     * A complete set of HUD preferences. {@code style} is the theme as the Theme editor edits it; its base is always
+     * {@code theme} (the preset it starts from).
+     */
+    public record Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
+                          boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration, Features features,
+                          ThemeStyle style) {
+        public Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
+                       boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration) {
+            this(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, Features.DEFAULT, null);
+        }
+
+        public Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
+                       boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration, Features features) {
+            this(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features, null);
+        }
+
+        /** A preset: its colours, with the current material, shape, type and motion. */
+        public Profile withTheme(Themes v) { return new Profile(v, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features, style.withBase(v)); }
+        public Profile withStyle(ThemeStyle v) { return new Profile(v.base(), loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features, v); }
+        public Profile withLoreMode(LoreModel.Mode v) { return new Profile(theme, v, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, features, style); }
+        public Profile withCurvature(double v) { return new Profile(theme, loreMode, v, reducedMotion, trackSeen, seenCapacity, loreDuration, features, style); }
+        public Profile withReducedMotion(boolean v) { return new Profile(theme, loreMode, curvature, v, trackSeen, seenCapacity, loreDuration, features, style); }
+        public Profile withTrackSeen(boolean v) { return new Profile(theme, loreMode, curvature, reducedMotion, v, seenCapacity, loreDuration, features, style); }
+        public Profile withLoreDuration(LoreModel.DurationPolicy v) { return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, v, features, style); }
 
         public Profile withFeatures(Features f) {
-            return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, f);
+            return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, f, style);
         }
 
         public Profile {
@@ -53,6 +82,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             Objects.requireNonNull(theme);
             Objects.requireNonNull(loreMode);
             Objects.requireNonNull(loreDuration);
+            if (style == null) style = ThemeStyle.of(theme);
+            else if (style.base() != theme) style = style.withBase(theme);
             int base = Math.clamp(loreDuration.baseMs(), 0, 60000);
             loreDuration = new LoreModel.DurationPolicy(base,
                     Math.clamp(loreDuration.perCharacterMs(), 0, 1000),
@@ -60,6 +91,9 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             curvature = HotbarLayout.clampCurvature(curvature);
             seenCapacity = Math.clamp(seenCapacity, 0, 4096);
         }
+
+        /** The palette this profile draws with (the preset, or the custom colours derived from it). */
+        public Themes.Colors colors() { return style.colors(); }
     }
 
     public static final Profile DEFAULT_PROFILE = new Profile(Themes.DEFAULT, LoreModel.Mode.COMPACT,
@@ -121,7 +155,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         int base = Math.max(0, integer(data, p + "baseMs", d.baseMs()));
         int perChar = Math.max(0, integer(data, p + "perCharacterMs", d.perCharacterMs()));
         int max = Math.max(base, integer(data, p + "maxMs", d.maxMs()));
-        return new Profile(enumValue(data, p + "theme", defaults.theme()),
+        Themes theme = enumValue(data, p + "theme", defaults.theme());
+        return new Profile(theme,
                 enumValue(data, p + "loreMode", defaults.loreMode()),
                 decimal(data, p + "curvature", defaults.curvature()),
                 bool(data, p + "reducedMotion", defaults.reducedMotion()),
@@ -134,7 +169,11 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                         bool(data, p + "equipment", defaults.features().equipment()),
                         bool(data, p + "offhand", defaults.features().offhand()),
                         bool(data, p + "biomeTitle", defaults.features().biomeTitle()),
-                        bool(data, p + "fullEquipmentSet", defaults.features().fullEquipmentSet())));
+                        bool(data, p + "fullEquipmentSet", defaults.features().fullEquipmentSet()),
+                        bool(data, p + "performance", defaults.features().performance()),
+                        bool(data, p + "strongSelection", defaults.features().strongSelection()),
+                        integer(data, p + "size", defaults.features().size())),
+                ThemeStyle.read(data, p + "style.", theme));
     }
 
     public void save(Path file) throws IOException {
@@ -176,6 +215,10 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty(p + "offhand", Boolean.toString(f.offhand()));
         data.setProperty(p + "biomeTitle", Boolean.toString(f.biomeTitle()));
         data.setProperty(p + "fullEquipmentSet", Boolean.toString(f.fullEquipmentSet()));
+        data.setProperty(p + "performance", Boolean.toString(f.performance()));
+        data.setProperty(p + "strongSelection", Boolean.toString(f.strongSelection()));
+        data.setProperty(p + "size", Integer.toString(f.size()));
+        profile.style().write(data, p + "style.");
     }
 
     private static boolean validId(String id) { return id.matches("[a-zA-Z0-9_-]{1,48}"); }

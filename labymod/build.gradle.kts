@@ -17,6 +17,9 @@ labyMod {
                 getByName("client") {
                     // When the property is set to true, you can log in with a Minecraft account
                     // devLogin = true
+
+                    // Dev only: -Pnocten.quickPlay="World" opens that singleplayer world from run/client/saves.
+                    providers.gradleProperty("nocten.quickPlay").orNull?.let { args("--quickPlaySingleplayer", it) }
                 }
             }
         }

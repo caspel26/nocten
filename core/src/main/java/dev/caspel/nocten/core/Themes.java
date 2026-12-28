@@ -10,11 +10,15 @@ public enum Themes {
 
     public static final Themes DEFAULT = LILAC_NIGHTS;
 
+    /** Every colour role the HUD and the screens draw with. Presets use the shared shadow and danger tones. */
     public record Colors(int structure, int accent, int secondary, int deep, int background,
-                         int highlight, int selection) {
-        public int shadow() { return 0x08040F; }
-        public int danger() { return 0xFF6B7D; }
-        public int dangerText() { return 0xFF9AA8; }
+                         int highlight, int selection, int shadow, int danger, int dangerText) {
+        public static final int SHADOW = 0x08040F, DANGER = 0xFF6B7D, DANGER_TEXT = 0xFF9AA8;
+
+        public Colors(int structure, int accent, int secondary, int deep, int background, int highlight, int selection) {
+            this(structure, accent, secondary, deep, background, highlight, selection, SHADOW, DANGER, DANGER_TEXT);
+        }
+
         public int durabilityOk() { return 0xE9E4F4; }
         public int durabilityLow() { return 0xFFC45E; }
     }
