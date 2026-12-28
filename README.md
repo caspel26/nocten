@@ -2,103 +2,199 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/lockup-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/lockup-light.svg">
-    <img src="docs/assets/readme/lockup-light.svg" alt="Nocten" width="340">
+    <img src="docs/assets/readme/lockup-light.svg" alt="Nocten" width="300">
   </picture>
 </p>
 
-<h3 align="center">Your world, in focus.</h3>
-
 <p align="center">
-  <img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-e3c29b?labelColor=1d1a24">
-  <img alt="Fabric 26.4.1 and 26.3" src="https://img.shields.io/badge/Fabric-26.4.1%20%7C%2026.3-7a55c4?labelColor=1d1a24">
-  <img alt="Java 25" src="https://img.shields.io/badge/java-25-7a55c4?labelColor=1d1a24">
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7a55c4?labelColor=1d1a24"></a>
+  <strong>Your world, in focus.</strong><br>
+  <sub>A client-side HUD suite for Minecraft Java Edition</sub>
 </p>
 
 <p align="center">
-  <a href="#build-and-run">Build</a> ·
+  <a href="#compatibility"><img alt="Minecraft 26.4.1 and 26.3" src="https://img.shields.io/badge/Minecraft-26.4.1%20%7C%2026.3-B9A0E7?labelColor=291F43"></a>
+  <a href="#quick-start"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-B9A0E7?labelColor=291F43"></a>
+  <a href="#quick-start"><img alt="Fabric Loader 0.20.1+" src="https://img.shields.io/badge/Fabric-0.20.1%2B-B9A0E7?labelColor=291F43"></a>
+  <a href="docs/labymod.md"><img alt="LabyMod 4 on 26.3" src="https://img.shields.io/badge/LabyMod%204-26.3-B9A0E7?labelColor=291F43"></a>
+  <a href="#licence"><img alt="Code licence MIT" src="https://img.shields.io/badge/code-MIT-F1E9FF?labelColor=291F43"></a>
+  <a href="#status-and-roadmap"><img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-FF687C?labelColor=0E0D12"></a>
+</p>
+
+<p align="center">
   <a href="#modules">Modules</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#shortcuts">Shortcuts</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#compatibility">Compatibility</a> ·
-  <a href="docs/status.md">Status</a> ·
-  <a href="docs/compatibility.md">Sources</a> ·
-  <a href="#legal">Legal</a>
+  <a href="#status-and-roadmap">Status</a> ·
+  <a href="#accessibility">Accessibility</a>
 </p>
 
-Nocten is a client-side HUD suite for Minecraft Java. It replaces the hotbar area with a curved thread and a
-diamond selection node, and shows item lore as a short-lived pennant that never covers the crosshair.
-It is a mod, not a resource pack, and it draws the items your client and resource packs already provide.
+<a href="docs/assets/ingame/night-slot5-lore.png"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten by Caspel. At night, the diamond marks slot five and the Haunted Scythe’s damage bonus appears above it."></a>
+<p align="center"><sub>Real in-game captures · Fabric 26.4.1 · Night HUD cropped with a lilac gradient and lockup</sub></p>
 
-> [!WARNING]
-> **Not released.** No build has been published and the LabyMod 4 addon is not finished. Evaluate from a source
-> checkout and keep your real worlds out of it.
+## Why Nocten
 
-## In game
+**Keep your bearings.** Nine slots stay put while a diamond tracks your selection along a curved thread.<br>
+**Read your gear.** Switch slots for a brief lore preview above the item. Hold Left Alt for the full text.<br>
+**Make room for combat.** Shift hides the compass and trims lore to the item name when a fight starts.
 
-<sub>Real captures from Minecraft 26.4.1 with the Fabric build, 1920×1080, GUI scale 3, a throwaway test world. Item lore is a test item, not server data.</sub>
+## Modules
 
-<img src="docs/assets/ingame/day-slot5-lore.png" alt="Nocten HUD in game: curved thread, diamond selection on slot 5 and the item lore pennant" width="900">
+| | Module | What you can do |
+|:--:|:--|:--|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/HUD-24.svg"><img src="brand/modules/light/HUD-24.svg" alt="" width="24"></picture> | **HUD** | Track XP along the thread and spot low health by the red edge and large health number. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Item-Lore-24.svg"><img src="brand/modules/light/Item-Lore-24.svg" alt="" width="24"></picture> | **Item lore** | See the first lore line and a count of hidden lines without covering the crosshair. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Studio-24.svg"><img src="brand/modules/light/Studio-24.svg" alt="" width="24"></picture> | **HUD Studio** | Move widgets over the live world and choose whether to show the full armour set. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Theme-24.svg"><img src="brand/modules/light/Theme-24.svg" alt="" width="24"></picture> | **Theme** | Start with Lilac Nights or four other presets, edit colours and preview each profile. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Nexus-24.svg"><img src="brand/modules/light/Nexus-24.svg" alt="" width="24"></picture> | **Nexus** | Put nine commands on your own hotbar keys and rearrange them in Settings. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Shift-24.svg"><img src="brand/modules/light/Shift-24.svg" alt="" width="24"></picture> | **Shift** | Switch between Exploration and Combat automatically, manually or by server. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Pulse-24.svg"><img src="brand/modules/light/Pulse-24.svg" alt="" width="24"></picture> | **Pulse** | Read the changelog bundled with the mod and see what changed since your last version. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Prism-24.svg"><img src="brand/modules/light/Prism-24.svg" alt="" width="24"></picture> | **Prism** | Pick which pack supplies blocks, items or sounds. Apply the mix with a reload on Fabric. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Echo-24.svg"><img src="brand/modules/light/Echo-24.svg" alt="" width="24"></picture> | **Echo** | Compare recent play sessions by duration on a local timeline. |
 
-| | |
-|---|---|
-| <img src="docs/assets/ingame/pause.png" alt="Pause menu with the Nocten left rail and thread"> | <img src="docs/assets/ingame/theme.png" alt="Theme screen with presets, colour roles and contrast thumbnails"> |
-| **Pause rail** | **Theme** |
-| <img src="docs/assets/ingame/settings.png" alt="Settings with search, categories, toggles and a help column"> | <img src="docs/assets/ingame/onboarding.png" alt="First-run onboarding cards"> |
-| **Settings** | **Onboarding** |
-| <img src="docs/assets/ingame/nexus.png" alt="Nexus command panel"> | <img src="docs/assets/ingame/prism.png" alt="Prism resource pack read-out"> |
-| **Nexus** | **Prism** |
+## Screenshots
 
-## Build and run
+Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) with a custom test item. Select a screen for the full 1920 × 1080 capture.
 
-Java 25 is required (Minecraft 26.x runs on it). Gradle is provided by the wrapper.
+<table>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/day-slot5-lore.png"><img src="docs/assets/ingame/day-slot5-lore.png" alt="Item lore" width="100%"></a><br><strong>Item lore</strong> · Read a bonus above the selected slot</td>
+    <td width="50%"><a href="docs/assets/ingame/pause-description.jpg"><img src="docs/assets/ingame/pause-description.jpg" alt="Pause rail" width="100%"></a><br><strong>Pause rail</strong> · Browse tools with the world still in view</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/theme.png"><img src="docs/assets/ingame/theme.png" alt="Theme" width="100%"></a><br><strong>Theme</strong> · Compare colours across scenes</td>
+    <td width="50%"><a href="docs/assets/ingame/settings.png"><img src="docs/assets/ingame/settings.png" alt="Settings" width="100%"></a><br><strong>Settings</strong> · See help beside the active control</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/prism-many-packs.jpg"><img src="docs/assets/ingame/prism-many-packs.jpg" alt="Prism" width="100%"></a><br><strong>Prism</strong> · Trace each asset to its pack</td>
+    <td width="50%"><a href="docs/assets/ingame/onboarding.png"><img src="docs/assets/ingame/onboarding.png" alt="First run" width="100%"></a><br><strong>First run</strong> · Preview three HUD layouts</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/nexus.png"><img src="docs/assets/ingame/nexus.png" alt="Nexus" width="100%"></a><br><strong>Nexus</strong> · Choose a command from the hotbar</td>
+    <td width="50%"><a href="docs/assets/ingame/studio.png"><img src="docs/assets/ingame/studio.png" alt="HUD Studio" width="100%"></a><br><strong>HUD Studio</strong> · Position widgets over the world</td>
+  </tr>
+</table>
+
+<details>
+<summary>Compare health states and resource packs</summary>
+
+Real in-game captures, cropped and framed in pairs.
+
+![Absorption and poison on the left, critical health at five HP on the right](docs/assets/readme/health.jpg)
+
+**Health** · [Absorption and poison](docs/assets/ingame/absorption-poison.png) beside [critical health](docs/assets/ingame/critical-health.png).
+
+![Plain grass on the left and a checkerboard grass texture on the right](docs/assets/readme/blocks.jpg)
+
+**Prism** · [Default blocks](docs/assets/ingame/prism-world-default-blocks.png) beside [Meadow blocks](docs/assets/ingame/prism-world-meadow.png). Both use Softline items.
+
+</details>
+
+## Shortcuts
+
+| Default | Action |
+| --- | --- |
+| <kbd>N</kbd> | Open the Nocten menu, including Echo. |
+| <kbd>V</kbd> | Open or close Nexus. Use your hotbar keys (normally 1–9) or ← / → and Enter to run a command. |
+| Hold <kbd>Left Alt</kbd> | Read the full lore. |
+| Unbound | Assign **Switch profile (Shift)** in Settings → Keys to cycle profiles. |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search Settings. Try `hp`, `coords` or `contrast`. |
+| <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd> | Undo / redo in Settings, Theme or Prism. |
+| <kbd>R</kbd> | Apply and reload a Prism mix on Fabric. |
+
+## Quick start
+
+**Pre-release.** No build has been published. Use a separate client profile and a disposable world. Install **JDK 25** and point `JAVA_HOME` at it. Both builds include a Gradle wrapper.
+
+### Fabric
 
 ```sh
-git clone https://github.com/caspel26/nocten
+git clone https://github.com/caspel26/nocten.git
 cd nocten
 ./gradlew :core:test :fabric-26.4:build :fabric-26.3:build
 ./gradlew :fabric-26.4:runClient
 ```
 
-Jars land in `fabric/v26_4/build/libs` and `fabric/v26_3/build/libs`. Real in-game screenshots come from
-`./gradlew :fabric-26.4:runClientGameTest -Pnocten.eula=true`; see [docs/screenshots.md](docs/screenshots.md).
+For Minecraft 26.3, run `./gradlew :fabric-26.3:runClient` instead.
 
-## Modules
+To install locally, set up Fabric Loader and the matching Fabric API from the table below. Copy the mod JAR from `fabric/v26_4/build/libs/` or `fabric/v26_3/build/libs/` into the profile’s `mods/` folder alongside Fabric API. Skip the `-sources.jar`.
 
-| | Module | What it does |
-|---|---|---|
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/HUD-24.svg"><img src="brand/modules/light/HUD-24.svg" alt="" width="24"></picture> | **HUD** | Curved thread, nine stable slots, diamond selection node. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Item-Lore-24.svg"><img src="brand/modules/light/Item-Lore-24.svg" alt="" width="24"></picture> | **Item Lore** | Pennant that fades in on slot change and keeps the crosshair free. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Studio-24.svg"><img src="brand/modules/light/Studio-24.svg" alt="" width="24"></picture> | **Studio** | Place, snap, resize and undo every widget on the live world. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Theme-24.svg"><img src="brand/modules/light/Theme-24.svg" alt="" width="24"></picture> | **Theme** | Lilac Nights, Ember, Tide, Orchard and Paper. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Nexus-24.svg"><img src="brand/modules/light/Nexus-24.svg" alt="" width="24"></picture> | **Nexus** | Nine commands on the hotbar keys. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Shift-24.svg"><img src="brand/modules/light/Shift-24.svg" alt="" width="24"></picture> | **Shift** | Priority rules with a manual override. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Pulse-24.svg"><img src="brand/modules/light/Pulse-24.svg" alt="" width="24"></picture> | **Pulse** | State travelling along the thread. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Prism-24.svg"><img src="brand/modules/light/Prism-24.svg" alt="" width="24"></picture> | **Prism** | Resource pack order and compatibility. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Echo-24.svg"><img src="brand/modules/light/Echo-24.svg" alt="" width="24"></picture> | **Echo** | Local-only play sessions. |
+<details>
+<summary><strong>LabyMod 4</strong> · Build the addon and run the 26.3 dev client</summary>
 
-Each row is a design target. Implementation state per module lives in [docs/status.md](docs/status.md).
+From the repository root, switch to the [standalone addon project](docs/labymod.md).
+
+```sh
+cd labymod
+./gradlew build
+./gradlew createReleaseJar
+./gradlew :game-runner:client_v26.3
+```
+
+The packaged addon is `labymod/build/libs/nocten-release.jar`. Installation in a normal launcher profile remains unverified.
+
+</details>
 
 ## Compatibility
 
-| Platform | Minecraft | State |
-|---|---|---|
-| Fabric | 26.4.1 | HUD, lore pennant and settings file verified in game (client game test) |
-| Fabric | 26.3 | builds; not launched yet |
-| LabyMod 4 | up to 26.3 | builds and packages, not verified in a client; the official addon template does not list 26.4 yet |
+| Client | Minecraft Java | Dependencies | In-game checks |
+| --- | --- | --- | --- |
+| Fabric | 26.4.1 | Loader 0.20.1+, Fabric API `0.170.1+26.4.1` | Client game test |
+| Fabric | 26.3 | Loader 0.20.1+, Fabric API `0.170.0+26.3` | Client game test |
+| LabyMod 4 | 26.3 | Standalone addon | Dev client only, singleplayer |
 
-Version sources and the one API difference between 26.3 and 26.4 are in [docs/compatibility.md](docs/compatibility.md).
+On LabyMod, Prism saves mixes but cannot apply them, and Theme uses the vanilla blur radius. The addon template does not list 26.4.
 
-## Architecture
+## Status and roadmap
 
-`core` holds state, layout, springs, themes and lore logic in plain Java 21 with no Minecraft dependency.
-Each platform and version family has a thin renderer adapter on top, so a new Minecraft release touches one small file.
+- **Verified in game** · [Both Fabric targets](docs/status.md) ran the client game test. The [capture log](docs/screenshots.md) covers the HUD, menus, combat switching and pack reloads.
+- **Verified in the LabyMod dev client** · [26.3 checks](docs/labymod.md) covered onboarding, HUD and lore, Nexus, pause rail, Settings, Theme, the Enabled switch and N/V bindings.
+- **Unit-tested** · The [Java core](docs/core.md) suite passed, including contrast checks and Prism reload failure handling. Simulated server transitions are unit tests.
+- **Still to verify** · LabyMod Studio, Prism, Echo, Pulse, Shift, combat, critical health, mounts, multiplayer and the packaged addon in a regular launcher profile.
 
-## Design
+Known issue on Fabric: Nexus can briefly select a hotbar slot for one tick before restoring it. [Open design work](docs/design-audit.md) includes HUD rendering, Studio controls and configuration recovery.
 
-Brand assets are in [`brand/`](brand) and mockups in [`ui/`](ui). The mockups are design references, not in-game screenshots.
-Nocten ships no telemetry and no Mojang assets.
+## Performance and privacy
+
+Nocten sends **no telemetry by default**. Pulse reads a bundled file. Echo stores sessions locally. Seen-item history stores bounded content hashes and can be cleared under **Settings → Item lore → Forget seen items**.
+
+Core layout queries and animation steps avoid per-frame allocations. Settings sliders preview changes in memory and save after editing. **Settings → HUD → Performance** shows FPS and server ping.
+
+## Accessibility
+
+Under **Settings → Accessibility**, enable High contrast or Reduced motion, toggle red edges at low health or replay the introduction. The critical-health number stays visible.
+
+Use Tab or Shift+Tab between areas, arrows within them, Enter or Space to act and Esc to go back. Minecraft’s narrator can read focused controls. The [contrast report](docs/accessibility.md) explains how backgrounds affect readability.
+
+## Contributing
+
+For a visual bug, include the loader, Minecraft version, resolution, GUI scale, active packs and steps to reproduce it. Attach a real capture and note which checks you ran.
+
+<details>
+<summary>Project structure and test commands</summary>
+
+| Path | Purpose |
+| --- | --- |
+| [core/](core/) | Java 21 layout, lore, profiles and state without Minecraft dependencies |
+| [fabric/common/](fabric/common/) | Shared client screens, rendering, resources and game tests |
+| [fabric/v26_4/](fabric/v26_4/) · [fabric/v26_3/](fabric/v26_3/) | Version-specific bridges |
+| [labymod/](labymod/) | Separate LabyGradle build and client integration |
+| [brand/](brand/) · [product/](product/) · [ui/](ui/) | Identity, specifications and design references |
+
+Run `./gradlew :core:test` from the root. For client checks, follow the [capture guide](docs/screenshots.md) and review the Minecraft EULA before launching.
+
+```sh
+./gradlew :fabric-26.4:runClientGameTest
+./gradlew :fabric-26.3:runClientGameTest
+```
+
+</details>
+
+## Licence
+
+Code is licensed under [MIT](LICENSE). All rights reserved for [brand assets](brand/). Bundled fonts are licensed under the SIL Open Font License (OFL).
 
 ## Legal
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
-
-Code is MIT. Brand assets in `brand/` are all rights reserved. The name has not been checked for conflicts.
