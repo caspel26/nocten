@@ -39,4 +39,16 @@ public final class HudBridge {
 	static void show(net.minecraft.client.Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
 		mc.setScreenAndShow(screen);
 	}
+
+	/** Sprite blit: the pipeline type differs between 26.3 (RenderPipeline) and 26.4 (GuiPipeline). */
+	static void blit(net.minecraft.client.gui.GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h) {
+		g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, sprite, x, y, w, h);
+	}
+
+	/** Keeps vanilla mob effect icons when the Nocten effects module is off. */
+	static void effectsWrapper() {
+		HudElementRegistry.replaceElement(VanillaHudElements.MOB_EFFECTS, prev -> (g, d) -> {
+			if (!dev.caspel.nocten.fabric.NoctenState.settings().active().features().effects()) prev.extractRenderState(g, d);
+		});
+	}
 }

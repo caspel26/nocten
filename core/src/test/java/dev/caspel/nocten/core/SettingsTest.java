@@ -56,4 +56,19 @@ class SettingsTest {
         Files.writeString(file, "version=99");
         assertThrows(IOException.class, () -> Settings.load(file));
     }
+
+	@org.junit.jupiter.api.Test
+	void featuresRoundTripAndDefaultOn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		Settings d = Settings.defaults();
+		org.junit.jupiter.api.Assertions.assertTrue(d.active().features().criticalBorders());
+		Settings.Profile off = d.active().withFeatures(d.active().features().withCriticalBorders(false).withCompass(false));
+		java.util.Map<String, Settings.Profile> m = new java.util.HashMap<>(d.profiles());
+		m.put(d.activeProfile(), off);
+		java.nio.file.Path f = dir.resolve("s.properties");
+		new Settings(d.activeProfile(), m).save(f);
+		Settings back = Settings.load(f);
+		org.junit.jupiter.api.Assertions.assertFalse(back.active().features().criticalBorders());
+		org.junit.jupiter.api.Assertions.assertFalse(back.active().features().compass());
+		org.junit.jupiter.api.Assertions.assertTrue(back.active().features().effects());
+	}
 }

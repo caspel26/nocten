@@ -17,9 +17,32 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
     public static final String EXPLORATION = "exploration";
     public static final String COMBAT = "combat";
 
+    /** Optional HUD elements. Every flag is a plain on/off preference. */
+    public record Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
+                           boolean offhand, boolean biomeTitle, boolean fullEquipmentSet) {
+        public static final Features DEFAULT = new Features(true, true, true, true, true, true, false);
+        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet); }
+        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet); }
+        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet); }
+        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet); }
+        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet); }
+        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet); }
+        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v); }
+    }
+
     public record Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
-                          boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration) {
+                          boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration, Features features) {
+        public Profile(Themes theme, LoreModel.Mode loreMode, double curvature, boolean reducedMotion,
+                       boolean trackSeen, int seenCapacity, LoreModel.DurationPolicy loreDuration) {
+            this(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, Features.DEFAULT);
+        }
+
+        public Profile withFeatures(Features f) {
+            return new Profile(theme, loreMode, curvature, reducedMotion, trackSeen, seenCapacity, loreDuration, f);
+        }
+
         public Profile {
+            if (features == null) features = Features.DEFAULT;
             Objects.requireNonNull(theme);
             Objects.requireNonNull(loreMode);
             Objects.requireNonNull(loreDuration);
@@ -97,7 +120,14 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                 bool(data, p + "reducedMotion", defaults.reducedMotion()),
                 bool(data, p + "trackSeen", defaults.trackSeen()),
                 integer(data, p + "seenCapacity", defaults.seenCapacity()),
-                new LoreModel.DurationPolicy(base, perChar, max));
+                new LoreModel.DurationPolicy(base, perChar, max),
+                new Features(bool(data, p + "criticalBorders", defaults.features().criticalBorders()),
+                        bool(data, p + "compass", defaults.features().compass()),
+                        bool(data, p + "effects", defaults.features().effects()),
+                        bool(data, p + "equipment", defaults.features().equipment()),
+                        bool(data, p + "offhand", defaults.features().offhand()),
+                        bool(data, p + "biomeTitle", defaults.features().biomeTitle()),
+                        bool(data, p + "fullEquipmentSet", defaults.features().fullEquipmentSet())));
     }
 
     public void save(Path file) throws IOException {
@@ -131,6 +161,14 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty(p + "baseMs", Integer.toString(profile.loreDuration().baseMs()));
         data.setProperty(p + "perCharacterMs", Integer.toString(profile.loreDuration().perCharacterMs()));
         data.setProperty(p + "maxMs", Integer.toString(profile.loreDuration().maxMs()));
+        Features f = profile.features();
+        data.setProperty(p + "criticalBorders", Boolean.toString(f.criticalBorders()));
+        data.setProperty(p + "compass", Boolean.toString(f.compass()));
+        data.setProperty(p + "effects", Boolean.toString(f.effects()));
+        data.setProperty(p + "equipment", Boolean.toString(f.equipment()));
+        data.setProperty(p + "offhand", Boolean.toString(f.offhand()));
+        data.setProperty(p + "biomeTitle", Boolean.toString(f.biomeTitle()));
+        data.setProperty(p + "fullEquipmentSet", Boolean.toString(f.fullEquipmentSet()));
     }
 
     private static boolean validId(String id) { return id.matches("[a-zA-Z0-9_-]{1,48}"); }

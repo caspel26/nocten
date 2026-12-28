@@ -32,9 +32,16 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			give(sp, 7, "minecraft:water_bucket");
 			give(sp, 8, "minecraft:torch 64");
 			sp.getServer().runCommand("xp set @p 27 levels");
+			sp.getServer().runCommand("item replace entity @p armor.feet with minecraft:diamond_boots[damage=400]");
+			sp.getServer().runCommand("item replace entity @p armor.chest with minecraft:iron_chestplate");
+			sp.getServer().runCommand("item replace entity @p weapon.offhand with minecraft:shield");
+			sp.getServer().runCommand("effect give @p minecraft:speed 90 1");
+			sp.getServer().runCommand("effect give @p minecraft:night_vision 40 0");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
 			context.waitTicks(100);
 			context.takeScreenshot("day-slot5-settled");
+			context.waitTicks(100);
+			context.takeScreenshot("day-full-hud");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(0));
 			context.waitTicks(6);
 			context.takeScreenshot("day-slot1-switching");

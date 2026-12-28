@@ -15,6 +15,7 @@ public final class NoctenClient implements ClientModInitializer {
 		HudBridge.register();
 		HudBridge.hideVanillaHotbar();
 		HudBridge.liftStatusRows();
+		HudBridge.effectsWrapper();
 		openSettings = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.nocten.settings", InputConstants.Type.KEYBOARD, 78 /* N */, KeyMapping.Category.MISC));
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {

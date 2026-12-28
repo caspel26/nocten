@@ -53,6 +53,7 @@ final class NoctenHud {
 		sync(mc, p, ctl, sel, now);
 		ctl.step(dt);
 
+		boolean crit = HudExtras.critical(p);
 		// Thread: dark stroke, light stroke, diamond bump under the node.
 		double nodeX = ctl.nodeX();
 		for (int sx = (int) (-HotbarLayout.THREAD_EXTENT * u); sx <= HotbarLayout.THREAD_EXTENT * u; sx++) {
@@ -60,7 +61,8 @@ final class NoctenHud {
 			int y = (int) Math.round((lay.base(gx) - bump) * u);
 			float fade = (float) Math.min(1, (HotbarLayout.THREAD_EXTENT - Math.abs(gx)) / 40);
 			g.fill(cx + sx, y - 1, cx + sx + 1, y + 2, alpha(0.45f * fade, c.shadow()));
-			g.fill(cx + sx, y, cx + sx + 1, y + 1, alpha((d < 15 ? 1f : 0.62f) * fade, d < 15 ? c.selection() : 0xFFFFFF));
+			boolean red = crit && gx < -18 && prof.features().criticalBorders();
+			g.fill(cx + sx, y, cx + sx + 1, y + 1, alpha((d < 15 ? 1f : 0.62f) * fade, red ? c.danger() : d < 15 ? c.selection() : 0xFFFFFF));
 		}
 		// Experience stroke (structure colour), from x = -106 to the progress point.
 		float xp = p.experienceProgress;
@@ -97,6 +99,7 @@ final class NoctenHud {
 			String lv = Integer.toString(p.experienceLevel);
 			g.text(mc.font, lv, cx - mc.font.width(lv) / 2, (int) Math.round(lay.levelY() * u) - 4, 0xFF000000 | c.selection(), true);
 		}
+		HudExtras.draw(g, mc, p, prof, lay, c, cx, u, combat, now);
 		pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now);
 	}
 
