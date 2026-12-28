@@ -8,5 +8,6 @@ public final class NoctenClient implements ClientModInitializer {
 		NoctenState.load();
 		HudBridge.register();
 		HudBridge.hideVanillaHotbar();
+		HudBridge.liftStatusRows();
 	}
 }

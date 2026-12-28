@@ -13,11 +13,26 @@ final class HudBridge {
 
 	static void hideVanillaHotbar() {
 		HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, prev -> (g, d) -> {});
+		HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR, prev -> (g, d) -> {});
+		HudElementRegistry.replaceElement(VanillaHudElements.EXPERIENCE_LEVEL, prev -> (g, d) -> {});
 		HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, prev -> (g, d) -> {});
 	}
 
 	/** Walks styled text runs. Renamed to visitUnbounded in 26.4. */
 	static void visitStyled(net.minecraft.network.chat.Component c, net.minecraft.network.chat.FormattedText.StyledContentConsumer<net.minecraft.util.Unit> sink) {
 		c.visit(sink, net.minecraft.network.chat.Style.EMPTY);
+	}
+
+	/** Moves vanilla health, armor, food and air rows up to the design's row height, keeping vanilla behaviour. */
+	static void liftStatusRows() {
+		for (Identifier id : new Identifier[] {VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR,
+				VanillaHudElements.AIR_BAR, VanillaHudElements.MOUNT_HEALTH}) {
+			HudElementRegistry.replaceElement(id, prev -> (g, d) -> {
+				g.pose().pushMatrix();
+				g.pose().translate(0f, NoctenHud.statusLift(g.guiHeight()));
+				prev.extractRenderState(g, d);
+				g.pose().popMatrix();
+			});
+		}
 	}
 }

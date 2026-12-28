@@ -32,6 +32,12 @@ It is a mod, not a resource pack, and it draws the items your client and resourc
 > **Not released.** No build has been published and the LabyMod 4 addon is not finished. Evaluate from a source
 > checkout and keep your real worlds out of it.
 
+## In game
+
+<sub>Real captures from Minecraft 26.4.1 with the Fabric build, 1920×1080, GUI scale 3, a throwaway test world. Item lore is a test item, not server data.</sub>
+
+<img src="docs/assets/ingame/day-slot5-lore.png" alt="Nocten HUD in game: curved thread, diamond selection on slot 5, item lore pennant growing to the right with a swallowtail end" width="900">
+
 ## Build and run
 
 Java 25 is required (Minecraft 26.x runs on it). Gradle is provided by the wrapper.
@@ -66,8 +72,8 @@ Each row is a design target. Implementation state per module lives in [docs/stat
 
 | Platform | Minecraft | State |
 |---|---|---|
-| Fabric | 26.4.1 | builds, HUD slice implemented, not yet verified in game |
-| Fabric | 26.3 | builds, HUD slice implemented, not yet verified in game |
+| Fabric | 26.4.1 | HUD, lore pennant and settings file verified in game (client game test) |
+| Fabric | 26.3 | builds; not launched yet |
 | LabyMod 4 | up to 26.3 | builds and packages, not verified in a client; the official addon template does not list 26.4 yet |
 
 Version sources and the one API difference between 26.3 and 26.4 are in [docs/compatibility.md](docs/compatibility.md).

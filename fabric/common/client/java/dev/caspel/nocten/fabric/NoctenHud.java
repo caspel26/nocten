@@ -29,6 +29,11 @@ final class NoctenHud {
 	private static long lastFrame, combatUntil;
 	private static int lastSelected = -1;
 
+	/** GUI-unit lift for vanilla status rows so they sit 35.5 gu above the thread, like the design. */
+	static float statusLift(int guiHeight) {
+		return -(float) (44.5 * guiHeight / 360.0 - 34.5);
+	}
+
 	static void extract(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		Player p = mc.player;
@@ -57,6 +62,15 @@ final class NoctenHud {
 			g.fill(cx + sx, y - 1, cx + sx + 1, y + 2, alpha(0.45f * fade, c.shadow()));
 			g.fill(cx + sx, y, cx + sx + 1, y + 1, alpha((d < 15 ? 1f : 0.62f) * fade, d < 15 ? c.selection() : 0xFFFFFF));
 		}
+		// Experience stroke (structure colour), from x = -106 to the progress point.
+		float xp = p.experienceProgress;
+		int xpEnd = (int) Math.round((-106 + 212 * xp) * u);
+		for (int sx = (int) Math.round(-106 * u); sx <= xpEnd; sx++) {
+			double gx = sx / u, d = Math.abs(gx - nodeX);
+			if (d < 15) continue;
+			int y = (int) Math.round(lay.base(gx) * u);
+			g.fill(cx + sx, y, cx + sx + 1, y + 1, 0xFF000000 | c.structure());
+		}
 		double ny = (lay.base(nodeX) - 15) * u;
 		int ncx = cx + (int) Math.round(nodeX * u), nyi = (int) Math.round(ny - 14.5 * u + 15 * u);
 		int r = (int) Math.round(15 * u);
@@ -70,8 +84,18 @@ final class NoctenHud {
 			ItemStack st = p.getInventory().getItem(s - 1);
 			int ix = cx + (int) Math.round((HotbarLayout.slotX(s) - 8) * u);
 			int iy = (int) Math.round((lay.slotY(s) - 8) * u);
-			g.item(st, ix, iy);
-			g.itemDecorations(mc.font, st, ix, iy);
+			// An item is 16 GUI units; the design wants 16 gu. Scale when the GUI scale is not the ideal one.
+			float k = (float) u;
+			g.pose().pushMatrix();
+			g.pose().translate(ix, iy);
+			g.pose().scale(k, k);
+			g.item(st, 0, 0);
+			g.itemDecorations(mc.font, st, 0, 0);
+			g.pose().popMatrix();
+		}
+		if (p.experienceLevel > 0) {
+			String lv = Integer.toString(p.experienceLevel);
+			g.text(mc.font, lv, cx - mc.font.width(lv) / 2, (int) Math.round(lay.levelY() * u) - 4, 0xFF000000 | c.selection(), true);
 		}
 		pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now);
 	}
@@ -146,10 +170,10 @@ final class NoctenHud {
 		int rowH = f.lineHeight + 1;
 		int width = f.width(Component.literal(v.name().text()));
 		for (var row : rows) width = Math.max(width, lineWidth(f, row.line()));
-		boolean left = v.direction() == LoreModel.Direction.LEFT;
+		boolean left = v.direction() == LoreModel.Direction.RIGHT; // stem on the left, text grows right
 		int footerH = v.footer().isEmpty() || !lines ? 0 : rowH;
 		int bodyH = rowH + 2 + rows.size() * rowH + footerH;
-		int bottom = (int) Math.round(base * u), top = bottom - bodyH;
+		int bottom = (int) Math.round((base - 6) * u), top = bottom - bodyH;
 		int x0 = left ? slotX : slotX - width - 10;
 		x0 = Math.max(4, Math.min(x0, g.guiWidth() - width - 14));
 		long life = ctl.visibleItem(now) == null ? 0 : 1;
