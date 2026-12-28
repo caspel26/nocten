@@ -15,4 +15,9 @@ final class HudBridge {
 		HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, prev -> (g) -> {});
 		HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, prev -> (g) -> {});
 	}
+
+	/** Walks styled text runs. Renamed to visitUnbounded in 26.4. */
+	static void visitStyled(net.minecraft.network.chat.Component c, net.minecraft.network.chat.FormattedText.StyledContentConsumer<net.minecraft.util.Unit> sink) {
+		c.visitUnbounded(sink, net.minecraft.network.chat.Style.EMPTY);
+	}
 }

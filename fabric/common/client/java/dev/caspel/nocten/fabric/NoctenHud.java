@@ -125,7 +125,7 @@ final class NoctenHud {
 			}
 			return java.util.Optional.empty();
 		};
-		comp.visit(sink, Style.EMPTY);
+		HudBridge.visitStyled(comp, sink);
 		return out;
 	}
 
