@@ -108,4 +108,52 @@ for scene in ["day", "snow", "night", "combat"]:
     crop.save(OUT / f"scene_{scene}.png")
     px = list(crop.resize((1, 1), Image.BOX).getdata())[0]
     print(f"scene {scene} average #{px[0]:02X}{px[1]:02X}{px[2]:02X}")
+# Menu kit (design audit wave 1): a vertical fade, a soft shadow, the switch track, search / clear / check icons.
+from PIL import ImageFilter
+save("fade_v", ramp(4, 128, horizontal=False))
+
+def soft(w, h, r, blur):
+    """A rounded rectangle blurred outwards: soft shadows and local text backing. Nine-sliced, so it stretches."""
+    pad = blur * 2
+    W, H = (w + 2 * pad) * K, (h + 2 * pad) * K
+    big = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(big).rounded_rectangle([pad * K, pad * K, W - 1 - pad * K, H - 1 - pad * K], radius=r * K, fill=255)
+    big = big.filter(ImageFilter.GaussianBlur(blur * K / 2))
+    img = Image.new("RGBA", big.size, (255, 255, 255, 0)); img.putalpha(big)
+    return img
+
+save("soft", soft(16, 16, 6, 5), nine(36, 36, 15))
+save("track", rounded(24, 10, 5))  # always drawn at 24 x 10 gu: stretched, not sliced
+save("track_ring", rounded(24, 10, 5, ring=1))
+
+def glyph(n, draw):
+    W = n * K * SS
+    big = Image.new("L", (W, W), 0)
+    draw(ImageDraw.Draw(big), W)
+    mask = big.resize((n * K, n * K), Image.LANCZOS)
+    img = Image.new("RGBA", mask.size, (255, 255, 255, 0)); img.putalpha(mask)
+    return img
+
+def search(d, W):
+    s = W / 16
+    d.ellipse([2 * s, 2 * s, 11 * s, 11 * s], outline=255, width=round(1.6 * s))
+    d.line([(9.6 * s, 9.6 * s), (14 * s, 14 * s)], fill=255, width=round(1.9 * s))
+
+def close(d, W):
+    s = W / 16
+    d.line([(4 * s, 4 * s), (12 * s, 12 * s)], fill=255, width=round(1.6 * s))
+    d.line([(12 * s, 4 * s), (4 * s, 12 * s)], fill=255, width=round(1.6 * s))
+
+def check(d, W):
+    s = W / 16
+    d.line([(3 * s, 8.5 * s), (6.5 * s, 12 * s), (13 * s, 4.5 * s)], fill=255, width=round(1.8 * s), joint="curve")
+
+def folder(d, W):
+    s = W / 16
+    d.polygon([(2 * s, 4 * s), (6.5 * s, 4 * s), (8 * s, 5.5 * s), (14 * s, 5.5 * s), (14 * s, 13 * s), (2 * s, 13 * s)], outline=255, width=round(1.4 * s))
+
+save("icon_search", glyph(16, search))
+save("icon_close", glyph(16, close))
+save("icon_check", glyph(16, check))
+save("icon_folder", glyph(16, folder))
 print("sprites written to", OUT)

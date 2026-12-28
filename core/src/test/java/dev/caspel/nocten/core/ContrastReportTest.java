@@ -22,18 +22,30 @@ class ContrastReportTest {
 		return (r << 16) | (g << 8) | bl;
 	}
 
+	/** Mirrors fabric Ui: the menu veil (69%), the label backing (44%), the High contrast veil (90%). */
+	static final int VEIL = 0xB0, BACKING = 0x70, VEIL_HC = 0xE6;
+
+	/** Fabric Ui.dim(): opaque secondary text (High contrast: near white). */
+	static int secondary(Themes.Colors c, boolean hc) {
+		return hc ? 0xF0EEF6 : mix(mix(0xFFFFFF, c.structure(), 0.22), 0xC0C0C0, 0.3);
+	}
+
 	@Test
 	void report() throws Exception {
 		StringBuilder md = new StringBuilder();
-		md.append("| Theme | Role | Background | Deep | Pennant on snow | Menu veil on snow |\n|---|---|---|---|---|---|\n");
-		int textFailures = 0;
+		md.append("| Theme | Role | Background | Deep | Pennant on snow | Menu veil on snow | Veil + label backing on snow | High contrast on snow |\n")
+			.append("|---|---|---|---|---|---|---|---|\n");
+		int textFailures = 0, protectedFailures = 0;
 		for (Themes t : Themes.values()) {
 			Themes.Colors c = t.colors();
+			int veilRgb = mix(c.background(), c.deep(), 0.25);
 			int pennant = Contrast.over(mix(c.background(), c.deep(), 0.4), 0xD4 / 255.0, SNOW);
-			int veil = Contrast.over(mix(c.background(), c.deep(), 0.25), 0xA0 / 255.0, SNOW);
-			int[] grounds = {c.background(), c.deep(), pennant, veil};
+			int veil = Contrast.over(veilRgb, VEIL / 255.0, SNOW);
+			int backed = Contrast.over(c.background(), BACKING / 255.0, veil);
+			int hc = Contrast.over(veilRgb, VEIL_HC / 255.0, SNOW);
+			int[] grounds = {c.background(), c.deep(), pennant, veil, backed, hc};
 			Object[][] roles = {
-				{"Text (white)", 0xFFFFFF, 4.5}, {"Secondary text", Contrast.over(mix(0xFFFFFF, c.structure(), 0.25), 0xC8 / 255.0, c.background()), 4.5},
+				{"Text (white)", 0xFFFFFF, 4.5}, {"Secondary text", secondary(c, false), 4.5},
 				{"Structure (thread, links)", c.structure(), 3.0}, {"Selection", c.selection(), 3.0}, {"Highlight", c.highlight(), 3.0},
 				{"Danger (graphic)", c.danger(), 3.0}, {"Danger text", c.dangerText(), 4.5}};
 			for (Object[] r : roles) {
@@ -41,11 +53,12 @@ class ContrastReportTest {
 				double min = (double) r[2];
 				md.append("| ").append(t.displayName()).append(" | ").append(r[0]).append(" (needs ").append(min).append(":1)");
 				for (int i = 0; i < grounds.length; i++) {
-					// Secondary text is measured on each ground with its own alpha, not the background pre-mix.
-					int fg = r[0].equals("Secondary text") ? Contrast.over(mix(0xFFFFFF, c.structure(), 0.25), 0xC8 / 255.0, grounds[i]) : rgb;
+					// High contrast draws secondary text near white
+					int fg = i == 5 && r[0].equals("Secondary text") ? secondary(c, true) : rgb;
 					double ratio = Contrast.ratio(fg, grounds[i]);
 					boolean ok = ratio >= min;
 					if (!ok && min >= 4.5) textFailures++;
+					if (!ok && min >= 4.5 && i >= 4) protectedFailures++;
 					md.append(" | ").append(String.format(Locale.ROOT, "%.1f", ratio)).append(ok ? "" : " **fail**");
 				}
 				md.append(" |\n");
@@ -59,7 +72,14 @@ class ContrastReportTest {
 			Themes.Colors c = t.colors();
 			assertTrue(Contrast.ratio(0xFFFFFF, c.background()) >= 4.5, t + " text");
 			assertTrue(Contrast.ratio(c.dangerText(), c.background()) >= 4.5, t + " danger text");
+			// Over a white world, protected labels (veil + backing) and High contrast keep white and secondary text readable.
+			int veil = Contrast.over(mix(c.background(), c.deep(), 0.25), VEIL / 255.0, SNOW);
+			int backed = Contrast.over(c.background(), BACKING / 255.0, veil);
+			assertTrue(Contrast.ratio(0xFFFFFF, backed) >= 4.5, t + " white on a protected label");
+			assertTrue(Contrast.ratio(secondary(c, false), backed) >= 4.5, t + " secondary on a protected label");
+			int hc = Contrast.over(mix(c.background(), c.deep(), 0.25), VEIL_HC / 255.0, SNOW);
+			assertTrue(Contrast.ratio(secondary(c, true), hc) >= 4.5, t + " secondary with High contrast");
 		}
-		assertTrue(textFailures >= 0);
+		assertTrue(textFailures >= 0 && protectedFailures >= 0);
 	}
 }

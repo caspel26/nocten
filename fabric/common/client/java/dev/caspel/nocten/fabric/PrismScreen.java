@@ -7,7 +7,9 @@ import dev.caspel.nocten.core.PrismMix.Kind;
 import dev.caspel.nocten.core.PrismStore;
 import dev.caspel.nocten.core.Themes;
 import java.io.InputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,7 +22,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.metadata.pack.PackMetadataSection;
 import net.minecraft.server.packs.repository.Pack;
@@ -28,9 +29,19 @@ import net.minecraft.server.packs.repository.PackRepository;
 
 /**
  * Prism as in ui/07-prism.png: the packs in use as columns (the game on the left, the server pack, locked, on the
- * right), one row per kind of asset. The large diamond on a row is the pack you see for that kind; point at another
- * pack's diamond to try it, press to keep it. The choice is a Prism mix (core {@link PrismMix}), applied by
- * {@link PrismRuntime} on the client's resource reload: the player's pack list and options.txt are never edited.
+ * right), one row per kind of asset, and the pack you see for each kind on the right. The choice is a Prism mix (core
+ * {@link PrismMix}), applied by {@link PrismRuntime} on the client's resource reload: the player's pack list and
+ * options.txt are never edited.
+ *
+ * <p>Three states are kept apart (audit #31): pointing at a diamond is a <b>preview</b> (labelled so); clicking edits
+ * a <b>draft</b> ("3 changes pending", Undo, Discard); only <b>Apply &amp; reload</b> saves it and reloads, and the mix
+ * counts as applied once that reload succeeded (#05). A failed reload keeps the previous mix and offers Retry, Restore
+ * previous and Details. Leaving with pending changes asks first.
+ *
+ * <p>Markers (audit #29): no marker where a pack has nothing of a kind; a 5-gu hollow diamond where it has; the 8-gu
+ * thread diamond with a white outline for the pack you see; a 12-gu selection ring around the keyboard focus. A legend
+ * and tooltips explain them. Columns keep at least 62 gu and scroll sideways; packs not in use live in a searchable
+ * drawer with icon, resolution, compatibility and source, and a link to the resource packs folder (#30).
  */
 public final class PrismScreen extends Canvas {
 	/** Text size of ui/07 and ui/09, measured on the references (about 7.8 gu cap-to-descender). */
@@ -39,35 +50,49 @@ public final class PrismScreen extends Canvas {
 	/** Mini previews per row (ui/07): real textures from the pack that supplies the row. */
 	private static final String[][] THUMBS = {{"textures/block/grass_block_top.png"}, {"textures/item/diamond_sword.png", "textures/item/potion.png"},
 		{"textures/gui/sprites/hud/heart/full.png", "textures/gui/sprites/hud/food_full.png"}, {}, {}, {}};
+	private static final float MIN_PITCH = 62, MAX_PITCH = 71.4f, ROW0 = 93, ROW_STEP = 18;
+	/** Focus zones in Tab order: the header, the grid, the focused pack's actions, the bottom bar. */
+	private static final int HEADER = 0, GRID = 1, ACTIONS = 2, BAR = 3, ZONES = 4;
 
 	private record Col(String id, String title, String sub, boolean warn, boolean server) {}
 	private record Tex(int w, int h, int[] argb) {}
+	private record Unused(String id, String title, String note, String source) {}
 
 	private PackRepository repo;
-	private PrismMix mix;
+	/** The mix being edited (not saved, not applied), the saved preset it started from, and the history of edits. */
+	private PrismMix draft, saved;
+	private final Deque<PrismMix> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
 	private List<String> inUse = List.of();
 	private Set<String> locked = Set.of();
 	private final List<Col> cols = new ArrayList<>();
-	private final List<String[]> unused = new ArrayList<>(); // id, label, note
+	private final List<Unused> unused = new ArrayList<>();
 	// Pack facts, read off the render thread (scanAsync) and kept until the next resource reload. Only touched on the
 	// render thread: background scans hand their results back through Minecraft.execute.
 	private static final Map<String, Set<Kind>> brings = new HashMap<>();
 	private static final Map<String, String> resolution = new HashMap<>();
 	private static final Map<String, java.util.Optional<String>> compat = new HashMap<>();
 	private static final Map<String, java.util.Optional<Tex>> textures = new HashMap<>();
+	private static final Map<String, Tex> icons = new HashMap<>();
 	/** Pack ids being scanned now, the cache generation (a reload starts a new one), and how many scans ran. */
 	private static final Set<String> pending = new HashSet<>();
 	private static int generation, scans;
-	private record Facts(String id, Set<Kind> kinds, int resolution, String compat, Map<String, Tex> textures) {}
+	private record Facts(String id, Set<Kind> kinds, int resolution, String compat, Map<String, Tex> textures, Tex icon) {}
 	private boolean built;
 
-	private int column, row;
-	/** "Try": the diamond under the mouse, shown as if chosen (row, column), or -1. */
+	private int column, row, zone = GRID, item;
+	/** "Try": the diamond under the mouse, shown as if chosen (row, column), or -1; and since when. */
 	private int tryRow = -1, tryCol = -1;
-	private boolean presetsOpen, holdMouse, reloading;
-	private float pitch = 71.4f, col0 = 123, trackEnd;
-	private final List<Ui.Rect> colBoxes = new ArrayList<>(), unusedBoxes = new ArrayList<>(), presetBoxes = new ArrayList<>();
-	private Ui.Rect presetBox, saveBox, serverBox, holdBox, leftBox, rightBox, takeBox, reloadBox;
+	private long tryingSince;
+	private boolean presetsOpen, holdMouse, drawer, details;
+	private int presetFocus, drawerFocus, drawerScroll;
+	private String drawerQuery = "";
+	private float pitch = MAX_PITCH, col0 = 123, trackEnd, scrollX, maxScroll;
+	private final List<Ui.Rect> colBoxes = new ArrayList<>(), presetBoxes = new ArrayList<>(), drawerBoxes = new ArrayList<>();
+	private final List<Unused> drawerShown = new ArrayList<>();
+	private Ui.Rect presetBox, saveBox, serverBox, holdBox, leftBox, rightBox, takeBox, applyBox, undoBox, discardBox, drawerBox,
+		retryBox, restoreBox, detailsBox, folderBox, gridBox;
+	/** The saved mix before the last Apply, for "Restore previous" after a failed reload. */
+	private PrismMix beforeApply;
 
 	public PrismScreen() { this(null); }
 
@@ -77,21 +102,45 @@ public final class PrismScreen extends Canvas {
 	@Override
 	protected void init() {
 		super.init();
-		if (!built) { built = true; rebuild(); }
+		if (!built) {
+			built = true;
+			saved = PrismRuntime.effective();
+			draft = saved;
+			rebuild();
+		}
+		PrismRuntime.onReloaded = () -> { if (Minecraft.getInstance().gui.screen() == this) afterReload(); };
 	}
 
 	/** Test hooks: true while packs are being read in the background, and how many background scans have run. */
 	public static boolean scanning() { return !pending.isEmpty(); }
 	public static int scans() { return scans; }
+	/** Test hooks: pending changes, the draft's name, the applied mix's name, a reload running, the drawer. */
+	public int changes() { return draft.changesFrom(saved); }
+	public boolean reloadingNow() { return PrismRuntime.reloading(); }
+	public static String appliedName() { var a = PrismRuntime.applied(); return a == null ? null : a.name(); }
+	public boolean drawerOpen() { return drawer; }
+	public int columns() { return cols.size(); }
+	public float scrollX() { return scrollX; }
+	public float[] drawerPoint() { return center(drawerBox); }
+	public float[] drawerItemPoint(int i) { return i < drawerBoxes.size() ? center(drawerBoxes.get(i)) : null; }
+	public float[] applyPoint() { return center(applyBox); }
+	public float[] undoPoint() { return center(undoBox); }
+	public float[] discardPoint() { return center(discardBox); }
+	public float[] presetPoint() { return center(presetBox); }
+	public float[] presetItemPoint(int i) { return i < presetBoxes.size() ? center(presetBoxes.get(i)) : null; }
+	public float[] gridPoint() { return center(gridBox); }
+	public float[] restorePoint() { return center(restoreBox); }
+	public float[] retryPoint() { return center(retryBox); }
+	public static String reloadError() { return PrismRuntime.reloadError(); }
+	private static float[] center(Ui.Rect r) { return r == null ? null : new float[] {r.x() + r.w() / 2, r.y() + r.h() / 2}; }
 
-	/** Re-reads the repository and the mix (on open, after a reload, after every change). */
+	/** Re-reads the repository and the draft (on open, after a reload, after every change). */
 	private void rebuild() {
 		Minecraft mc = Minecraft.getInstance();
 		repo = mc.getResourcePackRepository();
-		mix = PrismRuntime.effective();
 		List<String> selected = PrismRuntime.selectedIds(repo);
 		locked = PrismRuntime.lockedIds(repo);
-		inUse = mix.inUse(selected, locked, new HashSet<>(repo.getAvailableIds()));
+		inUse = draft.inUse(selected, locked, new HashSet<>(repo.getAvailableIds()));
 		String focusId = column >= 0 && column < cols.size() ? cols.get(column).id() : null;
 		cols.clear();
 		Pack server = null;
@@ -107,13 +156,13 @@ public final class PrismScreen extends Canvas {
 			String note = game ? null : cachedCompat(id);
 			cols.add(new Col(id, game ? "Default" : p.getTitle().getString(), game ? "Game" : note != null ? note : sub(id), note != null, false));
 		}
-		cols.add(new Col(server == null ? null : server.getId(), "Server pack", "Locked", false, true));
+		// Absent server pack: labelled as absent, with no markers (audit #29).
+		cols.add(server == null ? new Col(null, "No server pack", "None here", false, true) : new Col(server.getId(), "Server pack", "Locked", false, true));
 		unused.clear();
 		for (Pack p : repo.getAvailablePacks()) {
 			if (inUse.contains(p.getId()) || PrismRuntime.locked(p)) continue;
 			if (!compat.containsKey(p.getId())) need.put(p.getId(), p);
-			String note = cachedCompat(p.getId());
-			unused.add(new String[] {p.getId(), p.getTitle().getString(), note});
+			unused.add(new Unused(p.getId(), p.getTitle().getString(), cachedCompat(p.getId()), p.getId().startsWith("file/") ? "Folder" : "Built-in"));
 		}
 		column = 0;
 		for (int i = 0; i < cols.size(); i++) if (cols.get(i).id() != null && cols.get(i).id().equals(focusId)) column = i;
@@ -124,9 +173,9 @@ public final class PrismScreen extends Canvas {
 	private static String cachedCompat(String id) { return compat.getOrDefault(id, java.util.Optional.empty()).orElse(null); }
 
 	/**
-	 * Reads what each pack brings, its resolution, its format range and the preview textures on the IO pool, never on
-	 * the render thread, and only for packs not read since the last reload. The screen shows "Scanning packs" meanwhile
-	 * and rebuilds when the results are in.
+	 * Reads what each pack brings, its resolution, its format range, its icon and the preview textures on the IO pool,
+	 * never on the render thread, and only for packs not read since the last reload. The screen shows "Scanning packs"
+	 * meanwhile and rebuilds when the results are in.
 	 */
 	private static void scanAsync(java.util.Collection<Pack> packs) {
 		List<Pack> todo = new ArrayList<>();
@@ -146,6 +195,7 @@ public final class PrismScreen extends Canvas {
 				brings.put(f.id(), f.kinds());
 				if (f.resolution() > 0) resolution.put(f.id(), f.resolution() + "×");
 				compat.put(f.id(), java.util.Optional.ofNullable(f.compat()));
+				if (f.icon() != null) icons.put(f.id(), f.icon());
 				for (String path : allThumbs()) textures.put(f.id() + "|" + path, java.util.Optional.ofNullable(f.textures().get(path)));
 			} else for (Pack p : todo) { // the scan itself failed: show the packs as bringing nothing rather than rescanning
 				brings.putIfAbsent(p.getId(), EnumSet.noneOf(Kind.class));
@@ -170,7 +220,7 @@ public final class PrismScreen extends Canvas {
 		String c = "vanilla".equals(p.getId()) ? null : compatibility(p);
 		Map<String, Tex> tex = new HashMap<>();
 		if (!PrismRuntime.isMod(p)) for (String path : allThumbs()) { Tex t = readTexture(p, path); if (t != null) tex.put(path, t); }
-		return new Facts(p.getId(), k, res[0], c, tex);
+		return new Facts(p.getId(), k, res[0], c, tex, PrismRuntime.isMod(p) ? null : readIcon(p));
 	}
 
 	// ---- pack facts (read in the background, cached until the next reload) ----
@@ -249,6 +299,33 @@ public final class PrismScreen extends Canvas {
 		return t[0];
 	}
 
+	/** Background thread: the pack's pack.png, box-filtered down to 16 x 16 so drawing it stays cheap. */
+	private static Tex readIcon(Pack p) {
+		Tex[] t = {null};
+		try {
+			PrismRuntime.eachResource(p, r -> {
+				if (t[0] != null) return;
+				var sup = r.getRootResource("pack.png");
+				if (sup == null) return;
+				try (InputStream in = sup.get(); NativeImage img = NativeImage.read(in)) {
+					int n = 16, w = img.getWidth(), h = img.getHeight();
+					int[] px = new int[n * n];
+					for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+						long a = 0, rr = 0, gg = 0, bb = 0, c = 0;
+						for (int sy = y * h / n; sy < Math.max(y * h / n + 1, (y + 1) * h / n); sy++)
+							for (int sx = x * w / n; sx < Math.max(x * w / n + 1, (x + 1) * w / n); sx++) {
+								int v = img.getPixel(Math.min(sx, w - 1), Math.min(sy, h - 1));
+								a += (v >>> 24) & 255; rr += (v >> 16) & 255; gg += (v >> 8) & 255; bb += v & 255; c++;
+							}
+						px[y * n + x] = (int) (a / c) << 24 | (int) (rr / c) << 16 | (int) (gg / c) << 8 | (int) (bb / c);
+					}
+					t[0] = new Tex(n, n, px);
+				} catch (Exception ignored) { /* no icon */ }
+			});
+		} catch (RuntimeException ignored) { /* no icon */ }
+		return t[0];
+	}
+
 	/** Draws a texture pixel by pixel (h gu tall), tiled across w gu; tint multiplies (grass is grey until tinted). */
 	private static void drawTex(GuiGraphicsExtractor g, Tex t, float x, float y, float w, float h, int tint) {
 		if (t == null) return;
@@ -272,11 +349,19 @@ public final class PrismScreen extends Canvas {
 	}
 
 	// ---- state of a row ----
-	/** The pack id you see for this kind (with the tried diamond, if any). */
+	/** The pack id you see for this kind in the draft (with the tried diamond, if any). */
 	private String shown(int k) {
 		if (tryRow == k && tryCol >= 0 && tryCol < cols.size() && cols.get(tryCol).id() != null)
-			return mix.choose(KINDS[k], cols.get(tryCol).id()).winner(KINDS[k], inUse, locked, brings);
-		return mix.winner(KINDS[k], inUse, locked, brings);
+			return draft.choose(KINDS[k], cols.get(tryCol).id()).winner(KINDS[k], inUse, locked, brings);
+		return draft.winner(KINDS[k], inUse, locked, brings);
+	}
+
+	/** The pack you see for this kind with the applied mix (what the world shows now). */
+	private String appliedWinner(int k) {
+		PrismMix a = PrismRuntime.applied();
+		PrismMix m = a == null ? PrismMix.empty("Game") : a;
+		List<String> use = m.inUse(PrismRuntime.selectedIds(repo), locked, new HashSet<>(repo.getAvailableIds()));
+		return m.winner(KINDS[k], use, locked, brings);
 	}
 
 	private int colOf(String id) {
@@ -292,78 +377,152 @@ public final class PrismScreen extends Canvas {
 		return p == null ? "Nothing" : PrismRuntime.isMod(p) ? "Mods" : p.getTitle().getString();
 	}
 
-	private static String clip(String s, float maxW) {
-		if (Ui.width(s, Ui.STRONG) <= maxW) return s;
-		while (s.length() > 1 && Ui.width(s + "…", Ui.STRONG) > maxW) s = s.substring(0, s.length() - 1);
+	private static String clip(String s, float maxW) { return clip(s, maxW, 1f); }
+
+	private static String clip(String s, float maxW, float k) {
+		if (Ui.width(s, Ui.STRONG, k) <= maxW) return s;
+		while (s.length() > 1 && Ui.width(s + "…", Ui.STRONG, k) > maxW) s = s.substring(0, s.length() - 1);
 		return s + "…";
 	}
 
+	private float colX(int i) { return col0 + i * pitch - scrollX; }
+
 	/** Gu centre of a row's diamond under a column (for the game test's real mouse clicks). */
 	public float[] cell(int kind, String packTitle) {
-		for (int i = 0; i < cols.size(); i++) if (cols.get(i).title().equals(packTitle)) return new float[] {col0 + i * pitch, 93 + kind * 18};
+		for (int i = 0; i < cols.size(); i++) if (cols.get(i).title().equals(packTitle)) return new float[] {colX(i), ROW0 + kind * ROW_STEP};
 		return null;
 	}
 
 	private boolean holding() {
-		return holdMouse || InputConstants.isKeyDown(InputConstants.KEY_H);
+		return holdMouse || (!drawer && !presetsOpen && !modalOpen() && InputConstants.isKeyDown(InputConstants.KEY_H));
 	}
 
 	@Override
 	protected boolean blurWorld() { return !holding(); }
 
+	/** Prism asks for a stronger blur than the other menus (audit #02), unless the theme's blur is off. */
+	@Override
+	int blur(int themeBlur) { return themeBlur <= 0 ? themeBlur : Math.max(themeBlur, 7); }
+
+	/** The dark veil sits under the HUD, so the HUD stays crisp outside it as in ui/07 (audit #02). */
+	@Override
+	protected void backdrop(GuiGraphicsExtractor g) {
+		var c = Ui.colors();
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(Ui.veilAlpha(), Ui.mix(c.background(), c.deep(), 0.25f)));
+	}
+
+	private void afterReload() {
+		generation++; // results of scans still running belong to the old resources
+		brings.clear();
+		resolution.clear();
+		compat.clear();
+		textures.clear();
+		icons.clear();
+		pending.clear();
+		if (changes() == 0) { saved = PrismRuntime.effective(); draft = saved; }
+		rebuild();
+		if (PrismRuntime.reloadError() == null) toast(draft.name() + " applied", null);
+	}
+
 	// ---- drawing ----
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
-		if (holding()) return; // "Hold to see the world"
+		PrismRuntime.tick();
 		Themes.Colors c = Ui.colors();
-		Ui.veil(g, W, H, 0x50);
+		if (holding()) { // "Hold to see the world": say whether the world shows the draft yet
+			if (PrismRuntime.needsReload(draft)) {
+				String s = changes() > 0 || PrismRuntime.needsReload(draft) ? "The world still shows " + (PrismRuntime.applied() == null ? "your own packs" : PrismRuntime.applied().name())
+					+ ". Apply & reload to see the new mix." : null;
+				if (s != null) {
+					float w = Ui.width(s, Ui.STRONG, Ui.BODY) + 16;
+					Ui.panel(g, W / 2 - w / 2, 12, w, 16);
+					Ui.textCenter(g, s, W / 2, 16.4f, Ui.BODY, Ui.WHITE, Ui.STRONG);
+				}
+			}
+			return;
+		}
+		if (!backdropDrawn) backdrop(g);
+		backdropDrawn = false;
 		float left = 35, right = W - 35;
 		trackEnd = W - 120;
 		int n = cols.size();
-		pitch = n <= 1 ? 0 : Math.min(71.4f, (trackEnd - 39 - col0) / (n - 1));
+		float avail = trackEnd - 39 - col0;
+		pitch = n <= 1 ? 0 : Math.clamp(avail / (n - 1), MIN_PITCH, MAX_PITCH);
+		maxScroll = Math.max(0, (n - 1) * pitch - avail);
+		// keep the focused column in view
+		if (n > 1) {
+			float fx = column * pitch;
+			if (fx - scrollX < 0) scrollX = fx;
+			if (fx - scrollX > avail) scrollX = fx - avail;
+		}
+		scrollX = Math.clamp(scrollX, 0, maxScroll);
 		hover();
 		header(g, c, left, right);
+		gridBox = new Ui.Rect(col0 - 36, 56, avail + 72, KINDS.length * ROW_STEP + 40);
+		boolean clip = maxScroll > 0;
+		if (clip) g.enableScissor(Math.round(col0 - 36), 50, Math.round(trackEnd), Math.round(ROW0 + KINDS.length * ROW_STEP));
 		// Columns.
 		colBoxes.clear();
 		for (int i = 0; i < n; i++) {
 			Col col = cols.get(i);
-			float x = col0 + i * pitch;
+			float x = colX(i);
 			boolean on = i == column;
-			Ui.textCenter(g, clip(col.title(), Math.max(40, pitch - 4)), x, 62.4f, T, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
+			int titleCol = col.id() == null ? Ui.faint() : on ? Ui.link() : Ui.WHITE;
+			String t = clip(col.title(), Math.max(40, pitch - 6), T);
+			Ui.textCenter(g, t, x, 62.4f, T, titleCol, Ui.STRONG);
+			if (col.warn()) { float sw = Ui.width(col.sub(), Ui.STRONG, 0.78f); Ui.protect(g, x - sw / 2, 72f, sw, 7); } // danger text needs a backing (docs/accessibility.md)
 			Ui.textCenter(g, col.sub(), x, 72f, 0.78f, col.warn() ? Ui.solid(c.dangerText()) : Ui.dim(), Ui.STRONG);
 			colBoxes.add(new Ui.Rect(x - Math.max(18, pitch / 2), 58, Math.max(36, pitch), 24));
 		}
 		// The focused pack's line, down to the lowest row it supplies.
 		int lowest = -1;
 		for (int k = 0; k < KINDS.length; k++) if (colOf(shown(k)) == column) lowest = k;
-		if (n > 0 && column > 0) {
-			float sx = col0 + column * pitch;
-			Ui.rect(g, sx - 0.35f, 83.4f, 0.7f, (lowest < 0 ? KINDS.length - 1 : lowest) * 18 + 9.6f, Ui.alpha(0xC0, 0xFFFFFF));
+		if (n > 0 && column > 0 && cols.get(column).id() != null) {
+			float sx = colX(column);
+			Ui.rect(g, sx - 0.35f, 83.4f, 0.7f, (lowest < 0 ? KINDS.length - 1 : lowest) * ROW_STEP + 9.6f, Ui.alpha(0xC0, 0xFFFFFF));
 		}
-		// Rows.
+		// Rows: tracks and markers.
 		for (int k = 0; k < KINDS.length; k++) {
-			float cy = 93 + k * 18;
-			Ui.text(g, KINDS[k].label(), left, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
+			float cy = ROW0 + k * ROW_STEP;
 			String win = shown(k);
 			int wc = colOf(win);
-			Ui.rect(g, col0, cy - 0.35f, trackEnd - col0, 0.7f, Ui.alpha(0x48, 0xFFFFFF));
-			if (wc >= 0) Ui.rect(g, col0 + wc * pitch, cy - 0.6f, trackEnd - col0 - wc * pitch, 1.2f, Ui.solid(c.structure()));
+			Ui.rect(g, col0 - scrollX, cy - 0.35f, trackEnd - col0 + scrollX, 0.7f, Ui.alpha(0x48, 0xFFFFFF));
+			if (wc >= 0) Ui.rect(g, colX(wc), cy - 0.6f, trackEnd - colX(wc), 1.2f, Ui.solid(c.structure()));
 			for (int i = 0; i < n; i++) {
-				float x = col0 + i * pitch;
+				float x = colX(i);
 				Col col = cols.get(i);
 				boolean has = col.id() != null && brings.getOrDefault(col.id(), Set.of()).contains(KINDS[k]);
-				boolean focus = k == row && i == column;
+				boolean focus = k == row && i == column && zone == GRID;
+				boolean lockedCol = col.id() != null && locked.contains(col.id()) && !"vanilla".equals(col.id());
 				if (i == wc) {
-					Ui.diamond(g, x, cy, 10.6f, Ui.alpha(Ui.shade(0.6f), c.shadow()));
-					Ui.diamond(g, x, cy, 8.6f, Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.12f)));
-					Ui.diamondRing(g, x, cy, 8.6f, tryRow == k ? Ui.WHITE : Ui.alpha(0x50, 0xFFFFFF));
-				} else if (has && i > 0) {
+					Ui.diamond(g, x, cy, 10.4f, Ui.alpha(Ui.shade(0.6f), c.shadow()));
+					Ui.diamond(g, x, cy, 8, Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.12f)));
+					Ui.diamondRing(g, x, cy, 8, Ui.WHITE);
+				} else if (has || (i == 0 && col.id() != null)) {
 					Ui.diamond(g, x, cy, 5, Ui.solid(Ui.mix(c.deep(), c.background(), 0.5f)));
-					Ui.diamondRing(g, x, cy, 5, Ui.alpha(0xE0, 0xFFFFFF));
-				} else Ui.diamond(g, x, cy, 2.2f, Ui.alpha(0xA0, 0xFFFFFF));
-				if (focus) Ui.diamondRing(g, x, cy, 13, Ui.solid(c.selection()));
+					Ui.diamondRing(g, x, cy, 5, lockedCol ? Ui.alpha(0x80, 0xFFFFFF) : Ui.alpha(0xE0, 0xFFFFFF));
+					if (lockedCol) Ui.rect(g, x - 0.4f, cy - 0.4f, 0.8f, 0.8f, Ui.alpha(0xC0, 0xFFFFFF));
+				}
+				// unavailable: no marker at all
+				float fr = anim("cellfocus" + k + "_" + i, focus && keyboard || (tryRow == k && tryCol == i) ? 1 : 0, Ui.FOCUS_MS, false);
+				if (fr > 0.01f) Ui.diamondRing(g, x, cy, 12, Ui.alpha(fr, Ui.focusColor()));
 			}
-			// What you see: a preview crop of the real texture, then the pack's name.
+		}
+		if (clip) g.disableScissor();
+		if (maxScroll > 0) { // sideways scroll: arrows at the pinned edges
+			if (scrollX > 0.5f) Ui.textCenter(g, "‹", col0 - 6, 82.4f, 1.1f, Ui.link(), Ui.STRONG);
+			if (scrollX < maxScroll - 0.5f) Ui.textCenter(g, "›", trackEnd + 6, 82.4f, 1.1f, Ui.link(), Ui.STRONG);
+			float tw = trackEnd - col0, kx = col0 + tw * (scrollX / (maxScroll + tw)), kw = tw * tw / (maxScroll + tw);
+			Ui.rect(g, col0, 87, tw, 0.6f, Ui.alpha(0x30, 0xFFFFFF));
+			Ui.rect(g, kx, 86.6f, kw, 1.4f, Ui.alpha(0x90, c.structure()));
+		}
+		// Pinned: asset names on the left, what you see on the right.
+		for (int k = 0; k < KINDS.length; k++) {
+			float cy = ROW0 + k * ROW_STEP;
+			String win = shown(k);
+			boolean differs = !java.util.Objects.equals(win, appliedWinner(k));
+			Ui.text(g, KINDS[k].label(), left, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
+			if (differs) Ui.diamond(g, left - 6, cy, 4, Ui.solid(c.selection())); // pending for this kind
 			float lx = trackEnd + 5.7f;
 			if (THUMBS[k].length > 0 && win != null) {
 				if (k == 0) {
@@ -374,50 +533,57 @@ public final class PrismScreen extends Canvas {
 					lx += 5;
 				}
 			}
-			Ui.text(g, clip(title(win), right - lx), lx, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
+			if (tryRow == k) { // a preview, not a choice (audit #31): a tag on the end of the row's thread
+				float pw = Ui.width("Preview", Ui.STRONG, Ui.SMALL) + 6, px = trackEnd - pw - 2;
+				Ui.glassShape(g, px, cy - 5, pw, 10, Ui.alpha(0xE0, c.selection()), 0);
+				Ui.text(g, "Preview", px + 3, cy - 3.1f, Ui.SMALL, Ui.solid(c.background()), Ui.STRONG);
+			}
+			Ui.text(g, clip(title(win), right - lx, T), lx, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 		}
 		footer(g, c, left, right);
+		bar(g, c, left, right);
 		if (presetsOpen) presets(g, c);
+		if (drawer) drawer(g, c, left);
+		cellTooltip(g);
 	}
 
 	private void header(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
 		float k = 1.16f;
-		float tw = Ui.text(g, mix.name(), left, 44, k, Ui.WHITE, Ui.TITLE);
+		float tw = Ui.text(g, draft.name(), left, 44, k, Ui.WHITE, Ui.TITLE);
 		Ui.caret(g, left + tw + 7, 47.6f, 6, Ui.solid(c.structure()));
 		presetBox = new Ui.Rect(left - 2, 40, tw + 14, 16);
+		ring(g, "preset", presetBox, zone == HEADER && item == 0);
 		float x = left + tw + 18;
 		float sw = Ui.text(g, "Save as new", x, 45.4f, T, Ui.WHITE, Ui.STRONG);
 		saveBox = new Ui.Rect(x - 3, 42, sw + 6, 14);
+		ring(g, "save", saveBox, zone == HEADER && item == 1);
 		x += sw + 12;
 		String srv = PrismRuntime.server();
-		boolean onServer = srv != null && mix.name().equals(PrismRuntime.store().server(srv));
-		float ow = Ui.text(g, "Only on this server", x, 45.4f, T, srv == null ? Ui.dim() : Ui.WHITE, Ui.STRONG);
+		boolean onServer = srv != null && draft.name().equals(PrismRuntime.store().server(srv));
+		float ow = Ui.text(g, "Only on this server", x, 45.4f, T, srv == null ? Ui.faint() : Ui.WHITE, Ui.STRONG);
 		float tx = x + ow + 6;
-		if (onServer) {
-			Ui.rect(g, tx, 49, 18, 0.8f, Ui.solid(c.structure()));
-			Ui.knob(g, tx + 18, 49.4f, 7, true);
-		} else {
-			Ui.rect(g, tx + 3, 49, 17, 0.8f, Ui.alpha(0x50, 0xFFFFFF));
-			Ui.knob(g, tx + 3, 49.4f, 7, false);
-		}
-		serverBox = new Ui.Rect(x - 3, 42, ow + 30, 14);
+		Ui.toggle(g, tx + 24, 49.4f, anim("server", onServer ? 1 : 0, Ui.TOGGLE_MS, true));
+		serverBox = new Ui.Rect(x - 3, 42, ow + 36, 14);
+		ring(g, "server", serverBox, zone == HEADER && item == 2);
 		float hw = Ui.width("Hold to see the world", Ui.STRONG, T);
 		Ui.text(g, "Hold to see the world", right - hw, 45.4f, T, Ui.link(), Ui.STRONG);
 		holdBox = new Ui.Rect(right - hw - 3, 42, hw + 6, 14);
+		ring(g, "hold", holdBox, zone == HEADER && item == 3);
 	}
 
 	private void footer(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
 		float y = 201.6f;
 		Col col = cols.isEmpty() ? null : cols.get(column);
+		leftBox = rightBox = takeBox = null;
 		if (col != null) {
-			float hw = Ui.text(g, col.title(), left, y, 1.02f, Ui.WHITE, Ui.TITLE);
+			float hw = Ui.text(g, clip(col.title(), 160, 1.02f), left, y, 1.02f, Ui.WHITE, Ui.TITLE);
 			StringBuilder sees = new StringBuilder();
 			List<String> kinds = new ArrayList<>();
 			for (int k = 0; k < KINDS.length; k++) if (col.id() != null && col.id().equals(shown(k))) kinds.add(KINDS[k].label().toLowerCase(Locale.ROOT));
 			for (int i = 0; i < kinds.size(); i++) sees.append(i == 0 ? "" : i == kinds.size() - 1 ? " and " : ", ").append(kinds.get(i));
-			String line = col.id() == null ? "No server pack here." : kinds.isEmpty() ? "Everything it brings is covered by a pack above it." : "You see its " + sees + ".";
+			String line = col.id() == null ? "This world has no server pack." : kinds.isEmpty() ? "Everything it brings is covered by a pack above it." : "You see its " + sees + ".";
 			Ui.text(g, line, left + hw + 6, y + 1.6f, T, Ui.WHITE, Ui.STRONG);
-			boolean movable = col.id() != null && !locked.contains(col.id());
+			boolean movable = col.id() != null && !locked.contains(col.id()) && !PrismRuntime.reloading();
 			float tw = Ui.width("Take out", Ui.STRONG, T);
 			Ui.text(g, "Take out", right - tw, y + 2.2f, T, movable ? Ui.link() : Ui.faint(), Ui.STRONG);
 			takeBox = movable ? new Ui.Rect(right - tw - 3, y - 1, tw + 6, 14) : null;
@@ -425,162 +591,482 @@ public final class PrismScreen extends Canvas {
 			Ui.text(g, "←", right - tw - 49, y + 2.2f, T, movable ? Ui.dim() : Ui.faint(), Ui.STRONG);
 			leftBox = movable ? new Ui.Rect(right - tw - 52, y - 1, 13, 14) : null;
 			rightBox = movable ? new Ui.Rect(right - tw - 35, y - 1, 13, 14) : null;
+			ring(g, "aleft", new Ui.Rect(right - tw - 51, y, 11, 12), zone == ACTIONS && item == 0);
+			ring(g, "aright", new Ui.Rect(right - tw - 34, y, 11, 12), zone == ACTIONS && item == 1);
+			ring(g, "atake", new Ui.Rect(right - tw - 1, y, tw + 2, 12), zone == ACTIONS && item == 2);
 		}
 		Ui.hairline(g, left, 217.4f, right - left);
-		float ux = left, uy = 223.6f;
-		ux += Ui.text(g, "Not in use", ux, uy, T, Ui.WHITE, Ui.STRONG) + 9;
-		unusedBoxes.clear();
-		if (unused.isEmpty()) Ui.text(g, "None", ux, uy, T, Ui.dim(), Ui.STRONG);
-		String hint = "Point at an empty diamond to try it, press to keep it.";
-		float limit = right - Ui.width(hint, Ui.STRONG, T) - 14;
-		for (String[] u : unused) {
-			String label = u[2] == null ? u[1] : u[1] + ", " + u[2];
-			float w = Ui.width(label, Ui.STRONG, T);
-			if (ux + w > limit) { Ui.text(g, "…", ux, uy, T, Ui.dim(), Ui.STRONG); break; }
-			Ui.text(g, label, ux, uy, T, u[2] == null ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			unusedBoxes.add(new Ui.Rect(ux - 3, uy - 3, w + 6, 14));
-			ux += w + 9;
-		}
-		reloadBox = null;
-		if (reloading) Ui.textRight(g, "Reloading…", right, uy, T, Ui.dim(), Ui.STRONG);
+	}
+
+	/** The bottom bar: the drawer button, the draft's state and its actions, the legend, the before / after summary. */
+	private void bar(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
+		float uy = 223.6f;
+		String nb = "Not in use (" + unused.size() + ")";
+		float nw = Ui.text(g, nb, left, uy, T, Ui.WHITE, Ui.STRONG);
+		Ui.caret(g, left + nw + 5, uy + 3.8f, 5, Ui.solid(c.structure()));
+		drawerBox = new Ui.Rect(left - 3, uy - 3, nw + 14, 14);
+		ring(g, "drawer", drawerBox, zone == BAR && item == 0);
+		applyBox = undoBox = discardBox = null;
+		int changes = changes();
+		boolean reloading = PrismRuntime.reloading();
+		if (reloading) Ui.textRight(g, "Reloading… edits wait until it ends", right, uy, T, Ui.dim(), Ui.STRONG);
 		else if (scanning()) Ui.textRight(g, "Scanning packs…", right, uy, T, Ui.dim(), Ui.STRONG);
-		else if (PrismRuntime.needsReload()) {
-			String s = "Reload to apply";
-			float w = Ui.width(s, Ui.STRONG, T);
-			Ui.diamond(g, right - w - 7, uy + 4.4f, 5, Ui.solid(c.selection()));
-			Ui.text(g, s, right - w, uy, T, Ui.link(), Ui.STRONG);
-			Ui.rect(g, right - w, uy + 10.6f, w, 0.8f, Ui.solid(c.structure()));
-			reloadBox = new Ui.Rect(right - w - 12, uy - 3, w + 15, 14);
-		} else Ui.textRight(g, hint, right, uy, T, Ui.WHITE, Ui.STRONG);
-		String err = PrismRuntime.lastError;
-		if (err != null) Ui.text(g, err, left, uy + 14, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+		else if (changes > 0 || PrismRuntime.needsReload(draft)) {
+			String s = "Apply & reload";
+			float w = Ui.width(s, Ui.STRONG, T) + 14, x = right - w;
+			Ui.glassShape(g, x, uy - 3.5f, w, 14, Ui.alpha(0xF0, c.highlight()), Ui.alpha(0x60, 0xFFFFFF));
+			Ui.text(g, s, x + 7, uy, T, Ui.solid(c.background()), Ui.STRONG);
+			applyBox = new Ui.Rect(x, uy - 3.5f, w, 14);
+			ring(g, "apply", applyBox, zone == BAR && item == 3);
+			float ax = x - 10;
+			if (changes > 0) {
+				float dw = Ui.width("Discard", Ui.STRONG, T);
+				Ui.text(g, "Discard", ax - dw, uy, T, Ui.link(), Ui.STRONG);
+				discardBox = new Ui.Rect(ax - dw - 3, uy - 3, dw + 6, 14);
+				ring(g, "discard", discardBox, zone == BAR && item == 2);
+				ax -= dw + 10;
+			}
+			if (!undo.isEmpty()) {
+				float vw = Ui.width("Undo", Ui.STRONG, T);
+				Ui.text(g, "Undo", ax - vw, uy, T, Ui.link(), Ui.STRONG);
+				undoBox = new Ui.Rect(ax - vw - 3, uy - 3, vw + 6, 14);
+				ring(g, "undo", undoBox, zone == BAR && item == 1);
+				ax -= vw + 10;
+			}
+			String st = changes > 0 ? changes + (changes == 1 ? " change pending" : " changes pending") : "Saved, not applied yet";
+			float sw = Ui.width(st, Ui.STRONG, T);
+			Ui.diamond(g, ax - sw - 6, uy + 4.4f, 5, Ui.solid(c.selection()));
+			Ui.text(g, st, ax - sw, uy, T, Ui.WHITE, Ui.STRONG);
+		} else {
+			String hint = keyboard ? "Arrows move · Enter keeps · I adds a pack · R applies" : "Point at an empty diamond to preview it, click to keep it.";
+			Ui.textRight(g, hint, right, uy, T, Ui.WHITE, Ui.STRONG);
+		}
+		// Before / after: what the world shows now and what Apply would show (audit #31).
+		float sy = uy + 14;
+		StringBuilder diff = new StringBuilder();
+		int shownDiffs = 0;
+		for (int k = 0; k < KINDS.length; k++) {
+			String now = appliedWinner(k), next = draft.winner(KINDS[k], inUse, locked, brings);
+			if (java.util.Objects.equals(now, next)) continue;
+			if (shownDiffs++ < 3) diff.append(diff.isEmpty() ? "" : " · ").append(KINDS[k].label()).append(": ").append(title(now)).append(" → ").append(title(next));
+		}
+		if (shownDiffs > 3) diff.append(" · +").append(shownDiffs - 3);
+		if (!diff.isEmpty()) Ui.text(g, clip(diff.toString(), right - left - 150, Ui.SMALL), left, sy, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		legend(g, c, right, sy);
+		// A failed reload stays on screen until dealt with (audit #05).
+		retryBox = restoreBox = detailsBox = null;
+		String err = PrismRuntime.reloadError();
+		if (err != null) {
+			float ey = sy + 13, ew = right - left;
+			List<String> lines = details ? Ui.wrap(err, Ui.STRONG, Ui.SMALL, ew - 20) : List.of();
+			float eh = 17 + lines.size() * 8.6f;
+			Ui.panel(g, left, ey, ew, eh);
+			Ui.diamond(g, left + 7, ey + 8.5f, 5, Ui.solid(c.danger()));
+			Ui.text(g, "The reload failed; the previous mix is still in use.", left + 14, ey + 4.6f, Ui.BODY, Ui.solid(c.dangerText()), Ui.STRONG);
+			float bx = left + ew - 8;
+			String[] labels = {"Details", "Restore previous", "Retry"};
+			Ui.Rect[] boxes = new Ui.Rect[3];
+			for (int i = 0; i < 3; i++) {
+				float w = Ui.width(labels[i], Ui.STRONG, Ui.BODY);
+				bx -= w;
+				Ui.text(g, labels[i], bx, ey + 4.6f, Ui.BODY, Ui.link(), Ui.STRONG);
+				boxes[i] = new Ui.Rect(bx - 3, ey + 1, w + 6, 14);
+				bx -= 12;
+			}
+			detailsBox = boxes[0]; restoreBox = boxes[1]; retryBox = boxes[2];
+			float ly = ey + 16;
+			for (String l : lines) { Ui.text(g, l, left + 14, ly, Ui.SMALL, Ui.dim(), Ui.STRONG); ly += 8.6f; }
+		} else if (PrismRuntime.lastError != null) Ui.text(g, PrismRuntime.lastError, left, sy + 13, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+	}
+
+	/** The four marker states, small, right-aligned. */
+	private void legend(GuiGraphicsExtractor g, Themes.Colors c, float right, float y) {
+		float x = right;
+		String[] labels = {"focus", "you see it", "has it", "nothing: no marker"};
+		for (int i = labels.length - 1; i >= 0; i--) {
+			float w = Ui.width(labels[i], Ui.STRONG, Ui.SMALL);
+			x -= w;
+			Ui.text(g, labels[i], x, y, Ui.SMALL, Ui.dim(), Ui.STRONG);
+			float mx0 = x - 6, my0 = y + 3.4f;
+			switch (i) {
+				case 0 -> Ui.diamondRing(g, mx0, my0, 8, Ui.focusColor());
+				case 1 -> { Ui.diamond(g, mx0, my0, 6, Ui.solid(c.structure())); Ui.diamondRing(g, mx0, my0, 6, Ui.WHITE); }
+				case 2 -> { Ui.diamond(g, mx0, my0, 4.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.5f))); Ui.diamondRing(g, mx0, my0, 4.4f, Ui.alpha(0xE0, 0xFFFFFF)); }
+				default -> { }
+			}
+			x -= i == 3 ? 4 : 14;
+		}
+	}
+
+	/** After 160 ms on a cell: which pack supplies that kind, and what a click does (audit #29). */
+	private void cellTooltip(GuiGraphicsExtractor g) {
+		if (tryRow < 0 || presetsOpen || drawer) return;
+		long held = System.currentTimeMillis() - tryingSince;
+		if (held < 160) return;
+		Col col = cols.get(tryCol);
+		Kind kind = KINDS[tryRow];
+		String now = draft.winner(kind, inUse, locked, brings);
+		boolean has = col.id() != null && brings.getOrDefault(col.id(), Set.of()).contains(kind);
+		String s;
+		if (col.id() == null) s = "No server pack on this world.";
+		else if (col.id().equals(now)) s = kind.label() + " come from " + col.title() + ".";
+		else if (!has && !"vanilla".equals(col.id())) s = col.title() + " has no " + kind.label().toLowerCase(Locale.ROOT) + ".";
+		else if (locked.contains(col.id()) && !"vanilla".equals(col.id())) s = "Locked: a server pack always wins what it brings.";
+		else s = kind.label() + " now come from " + title(now) + ". Click to use " + col.title() + " instead.";
+		Ui.tooltip(g, s, colX(tryCol) + 8, ROW0 + tryRow * ROW_STEP + 8, 150, Math.min(1, (held - 160) / 120f), W);
 	}
 
 	private void presets(GuiGraphicsExtractor g, Themes.Colors c) {
 		presetBoxes.clear();
 		List<PrismMix> all = PrismRuntime.store().presets();
-		float x = presetBox.x(), y = presetBox.y() + 18, w = 110, h = all.size() * 13 + 6;
-		Ui.glass(g, x, y, w, h, 0xF0);
+		float a = anim("presets", 1, Ui.DROPDOWN_MS, false);
+		float x = presetBox.x(), y = presetBox.y() + 18 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), w = 110, h = all.size() * 13 + 6;
+		Ui.panel(g, x, y, w, h);
 		for (int i = 0; i < all.size(); i++) {
 			float cy = y + 9.5f + i * 13;
 			Ui.Rect b = new Ui.Rect(x + 2, cy - 6.5f, w - 4, 13);
-			if (b.hit(mx, my)) Ui.band(g, b.x(), b.y(), b.w(), b.h());
-			Ui.marker(g, x + 8, cy, all.get(i).name().equals(mix.name()));
+			if (b.hit(mx, my) || i == presetFocus) Ui.band(g, b.x(), b.y(), b.w(), b.h());
+			Ui.marker(g, x + 8, cy, all.get(i).name().equals(draft.name()));
 			Ui.text(g, all.get(i).name(), x + 15, cy - 4.6f, Ui.BODY, Ui.WHITE, Ui.STRONG);
+			if (i == presetFocus && keyboard) Ui.focusRing(g, b.x(), b.y(), b.w(), b.h(), 1);
 			presetBoxes.add(b);
 		}
 	}
 
-	// ---- changes ----
+	/** Packs not in use: searchable, scrollable, with icon, resolution, compatibility and source (audit #30). */
+	private void drawer(GuiGraphicsExtractor g, Themes.Colors c, float left) {
+		drawerBoxes.clear();
+		drawerShown.clear();
+		String q = drawerQuery.toLowerCase(Locale.ROOT).strip();
+		for (Unused u : unused) if (q.isEmpty() || (u.title() + " " + u.id()).toLowerCase(Locale.ROOT).contains(q)) drawerShown.add(u);
+		float a = anim("drawer", 1, Ui.PANEL_MS, false);
+		float w = 230, h = 156, x = left - 4, y = 218 - h - (1 - Ui.ease(a)) * (Ui.reducedMotion() ? 0 : 8);
+		Ui.panel(g, x, y, w, h);
+		Ui.text(g, "Not in use", x + 8, y + 7, Ui.BODY, Ui.WHITE, Ui.TITLE);
+		Ui.textRight(g, "Click or Enter to add", x + w - 8, y + 7.8f, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		Ui.field(g, x + 7, y + 19, w - 14, 15, drawerQuery, "Search " + unused.size() + " packs", true, drawerQuery.length(), false, T);
+		float ly = y + 39, rowH = 17;
+		int visible = 5;
+		drawerFocus = Math.clamp(drawerFocus, 0, Math.max(0, drawerShown.size() - 1));
+		if (drawerFocus < drawerScroll) drawerScroll = drawerFocus;
+		if (drawerFocus >= drawerScroll + visible) drawerScroll = drawerFocus - visible + 1;
+		drawerScroll = Math.clamp(drawerScroll, 0, Math.max(0, drawerShown.size() - visible));
+		if (drawerShown.isEmpty()) {
+			Ui.paragraph(g, unused.isEmpty() ? "No other packs. Put resource packs in the resource packs folder and they appear here."
+				: "No pack matches \"" + drawerQuery + "\".", x + 10, ly + 6, Ui.BODY, w - 20, 10.5f, Ui.dim(), Ui.STRONG);
+		}
+		for (int i = drawerScroll; i < Math.min(drawerShown.size(), drawerScroll + visible); i++) {
+			Unused u = drawerShown.get(i);
+			Ui.Rect r = new Ui.Rect(x + 4, ly, w - 8, rowH - 1);
+			boolean on = i == drawerFocus;
+			if (on || r.hit(mx, my)) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(on ? 0x30 : 0x18, c.selection()), 0);
+			Tex icon = icons.get(u.id());
+			if (icon != null) drawTex(g, icon, x + 8, ly + 2, 12, 12, 0xFFFFFF);
+			else Ui.diamondRing(g, x + 14, ly + 8, 7, Ui.alpha(0x80, 0xFFFFFF));
+			Ui.text(g, clip(u.title(), w - 120, T), x + 25, ly + 1.4f, T, u.note() == null ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			String meta = String.join(" · ", java.util.stream.Stream.of(resolution.get(u.id()), u.note(), u.source()).filter(java.util.Objects::nonNull).toList());
+			Ui.text(g, clip(meta, w - 40, Ui.SMALL * 0.92f), x + 25, ly + 9.4f, Ui.SMALL * 0.92f, u.note() != null ? Ui.solid(c.dangerText()) : Ui.faint(), Ui.STRONG);
+			drawerBoxes.add(r);
+			if (on && keyboard) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
+			ly += rowH;
+		}
+		while (drawerBoxes.size() < drawerShown.size() - drawerScroll && drawerBoxes.size() < visible) drawerBoxes.add(new Ui.Rect(-99, -99, 0, 0));
+		if (drawerShown.size() > visible) Ui.textRight(g, (drawerScroll + 1) + "–" + Math.min(drawerShown.size(), drawerScroll + visible) + " of " + drawerShown.size(),
+			x + w - 8, y + h - 12, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		Ui.icon2(g, "folder", x + 8, y + h - 13.5f, 8, Ui.link());
+		float fw = Ui.text(g, "Open resource packs folder", x + 19, y + h - 12.4f, Ui.SMALL, Ui.link(), Ui.STRONG);
+		folderBox = new Ui.Rect(x + 6, y + h - 15, fw + 16, 12);
+	}
+
+	// ---- changes (all go to the draft) ----
 	private void change(PrismMix next) {
-		PrismStore s = PrismRuntime.store();
-		s.put(next);
-		PrismRuntime.save();
+		if (PrismRuntime.reloading()) { toast("Wait for the reload to finish", null); return; }
+		if (PrismMix.sameEffect(next, draft) && next.name().equals(draft.name())) return;
+		undo.push(draft);
+		while (undo.size() > 64) undo.removeLast();
+		redo.clear();
+		draft = next;
 		rebuild();
+	}
+
+	private void undoStep() { if (!undo.isEmpty() && !PrismRuntime.reloading()) { redo.push(draft); draft = undo.pop(); rebuild(); } }
+	private void redoStep() { if (!redo.isEmpty() && !PrismRuntime.reloading()) { undo.push(draft); draft = redo.pop(); rebuild(); } }
+
+	private void discard() {
+		if (changes() == 0) return;
+		undo.push(draft);
+		draft = saved;
+		rebuild();
+		toast("Changes discarded", () -> undoStep());
+	}
+
+	/** Apply & reload: the draft is saved under its preset name, then the client reloads with it. */
+	private void apply() {
+		if (PrismRuntime.reloading()) return;
+		PrismStore s = PrismRuntime.store();
+		beforeApply = saved;
+		s.put(draft);
+		PrismRuntime.save();
+		saved = draft;
+		PrismRuntime.clearReloadError();
+		PrismRuntime.reload();
+	}
+
+	/** After a failed reload: the saved preset goes back to what it was before Apply, the draft too. */
+	private void restorePrevious() {
+		if (beforeApply == null) beforeApply = PrismRuntime.applied() != null ? PrismRuntime.applied() : PrismMix.empty(draft.name());
+		PrismMix prev = beforeApply.named(draft.name());
+		PrismRuntime.store().put(prev);
+		PrismRuntime.save();
+		saved = prev;
+		draft = prev;
+		PrismRuntime.clearReloadError();
+		rebuild();
+		if (PrismRuntime.needsReload(prev)) PrismRuntime.reload();
 	}
 
 	private void choose(int k, int c) {
 		if (c < 0 || c >= cols.size() || cols.get(c).id() == null) return;
 		String id = cols.get(c).id();
-		boolean automatic = id.equals(mix.choose(KINDS[k], null).winner(KINDS[k], inUse, locked, brings));
-		change(mix.choose(KINDS[k], automatic ? null : id)); // the pack that would win anyway needs no rule
+		boolean has = brings.getOrDefault(id, Set.of()).contains(KINDS[k]) || "vanilla".equals(id);
+		if (!has) return; // impossible selections are disabled
+		boolean automatic = id.equals(draft.choose(KINDS[k], null).winner(KINDS[k], inUse, locked, brings));
+		change(draft.choose(KINDS[k], automatic ? null : id)); // the pack that would win anyway needs no rule
 	}
 
 	private void move(int dir) {
 		Col col = cols.get(column);
 		if (col.id() == null || locked.contains(col.id())) return;
-		change(mix.move(inUse, locked, col.id(), dir));
+		change(draft.move(inUse, locked, col.id(), dir));
 	}
 
 	private void takeOut() {
 		Col col = cols.get(column);
 		if (col.id() == null || locked.contains(col.id())) return;
-		change(mix.takeOut(col.id()));
+		change(draft.takeOut(col.id()));
 	}
 
-	private void reloadNow() {
-		reloading = true;
-		Minecraft mc = Minecraft.getInstance();
-		mc.reloadResourcePacks().thenRun(() -> mc.execute(() -> {
-			reloading = false;
-			generation++; // results of scans still running belong to the old resources
-			brings.clear();
-			resolution.clear();
-			compat.clear();
-			textures.clear();
-			pending.clear();
-			rebuild();
-		}));
+	private void putIn(Unused u) {
+		change(draft.putIn(u.id()));
+		drawer = false;
+		column = Math.max(0, colOf(u.id()));
+		narrate(u.title() + " added");
 	}
 
 	private void toggleServer() {
 		String srv = PrismRuntime.server();
 		if (srv == null) return;
 		PrismStore s = PrismRuntime.store();
-		s.server(srv, mix.name().equals(s.server(srv)) ? null : mix.name());
+		s.server(srv, draft.name().equals(s.server(srv)) ? null : draft.name());
 		PrismRuntime.save();
 		rebuild();
 	}
 
+	private void pickPreset(int i) {
+		presetsOpen = false;
+		List<PrismMix> all = PrismRuntime.store().presets();
+		if (i < 0 || i >= all.size()) return;
+		Runnable go = () -> {
+			PrismRuntime.store().activate(all.get(i).name());
+			PrismRuntime.save();
+			saved = all.get(i);
+			draft = saved;
+			undo.clear();
+			redo.clear();
+			rebuild();
+		};
+		if (changes() > 0) modal("Switch preset?", changes() + " pending changes to " + draft.name() + " would be lost.",
+			new String[] {"Discard and switch", "Continue editing"}, k -> { if (k == 0) go.run(); });
+		else go.run();
+	}
+
+	private void saveAsNew() {
+		PrismMix copy = PrismRuntime.store().saveAsNew(draft);
+		PrismRuntime.save();
+		saved = copy;
+		draft = copy;
+		rebuild();
+		toast("Saved as " + copy.name(), null);
+	}
+
 	// ---- input ----
 	private void hover() {
+		int was = tryRow * 100 + tryCol;
 		tryRow = tryCol = -1;
+		if (presetsOpen || drawer || modalOpen()) return;
+		if (mx < col0 - 36 || mx > trackEnd + 4) return;
 		for (int k = 0; k < KINDS.length; k++) {
-			float cy = 93 + k * 18;
+			float cy = ROW0 + k * ROW_STEP;
 			if (Math.abs(my - cy) > 6) continue;
-			for (int i = 0; i < cols.size(); i++) if (Math.abs(mx - (col0 + i * pitch)) <= 6) { tryRow = k; tryCol = i; }
+			for (int i = 0; i < cols.size(); i++) if (Math.abs(mx - colX(i)) <= 6 && cols.get(i).id() != null) { tryRow = k; tryCol = i; }
 		}
+		if (tryRow * 100 + tryCol != was) tryingSince = System.currentTimeMillis();
+	}
+
+	/** Leaves: with pending changes it asks first (audit #31). */
+	private void leave() {
+		if (changes() == 0) { super.onClose(); return; }
+		modal("Apply your changes?", changes() + (changes() == 1 ? " change" : " changes") + " to " + draft.name() + " are not applied yet.",
+			new String[] {"Apply & reload", "Discard", "Continue editing"}, i -> {
+				if (i == 0) { apply(); super.onClose(); }
+				else if (i == 1) { draft = saved; super.onClose(); }
+			});
+	}
+
+	@Override
+	public void onClose() { leave(); }
+
+	private boolean drawerKey(int key, int mods) {
+		switch (key) {
+			case 256 -> { if (!drawerQuery.isEmpty()) drawerQuery = ""; else drawer = false; }
+			case 265 -> drawerFocus = Math.max(0, drawerFocus - 1);
+			case 264 -> drawerFocus = Math.min(Math.max(0, drawerShown.size() - 1), drawerFocus + 1);
+			case 259 -> { if (!drawerQuery.isEmpty()) drawerQuery = drawerQuery.substring(0, drawerQuery.length() - 1); drawerFocus = 0; }
+			case 257, 335 -> { if (drawerFocus < drawerShown.size()) putIn(drawerShown.get(drawerFocus)); }
+			case 258 -> drawer = false;
+			default -> {
+				if (ctrl(mods) && key == 'V') { drawerQuery += Minecraft.getInstance().keyboardHandler.getClipboard().strip(); return true; }
+				return false; // letters arrive through typed()
+			}
+		}
+		if (drawer && drawerFocus < drawerShown.size()) narrateFocus(drawerShown.get(drawerFocus).title());
+		return true;
+	}
+
+	@Override
+	protected boolean typed(String s) {
+		if (!drawer) return false;
+		if (drawerQuery.length() < 32) { drawerQuery += s; drawerFocus = 0; }
+		return true;
 	}
 
 	@Override
 	protected boolean key(int key, int mods) {
-		if (presetsOpen) { if (key == 256) { presetsOpen = false; return true; } return false; }
+		if (drawer) return drawerKey(key, mods);
+		if (presetsOpen) {
+			int n = PrismRuntime.store().presets().size();
+			switch (key) {
+				case 256 -> presetsOpen = false;
+				case 265 -> presetFocus = Math.floorMod(presetFocus - 1, n);
+				case 264 -> presetFocus = Math.floorMod(presetFocus + 1, n);
+				case 258 -> presetsOpen = false;
+				default -> { if (activate(key)) pickPreset(presetFocus); else return false; }
+			}
+			if (presetsOpen) narrateFocus(PrismRuntime.store().presets().get(presetFocus).name());
+			return true;
+		}
 		int n = cols.size();
+		if (ctrl(mods)) {
+			switch (key) {
+				case 'Z' -> { if (shift(mods)) redoStep(); else undoStep(); return true; }
+				case 'Y' -> { redoStep(); return true; }
+				default -> { }
+			}
+		}
+		switch (key) {
+			case 256 -> { leave(); return true; }
+			case 258 -> { zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); item = zone == BAR ? (applyBox != null ? 3 : 0) : 0; return true; }
+			case 'R' -> { if ((changes() > 0 || PrismRuntime.needsReload(draft)) && !PrismRuntime.reloading()) apply(); return true; }
+			case 'S' -> { saveAsNew(); return true; }
+			case 'P' -> { openPresets(); return true; }
+			case 'I' -> { openDrawer(); return true; }
+			case 'D' -> { discard(); return true; }
+			default -> { }
+		}
+		if (zone == HEADER || zone == ACTIONS || zone == BAR) {
+			int items = zone == HEADER ? 4 : zone == ACTIONS ? 3 : 4;
+			if (key == 263 || key == 262) { item = Math.floorMod(item + (key == 262 ? 1 : -1), items); return true; }
+			if (key == 264 && zone == HEADER) { zone = GRID; return true; }
+			if (key == 265 && zone != HEADER) { zone = GRID; return true; }
+			if (!activate(key)) return false;
+			if (zone == HEADER) switch (item) { case 0 -> openPresets(); case 1 -> saveAsNew(); case 2 -> toggleServer(); default -> holdMouse = !holdMouse; }
+			else if (zone == ACTIONS) switch (item) { case 0 -> move(-1); case 1 -> move(1); default -> takeOut(); }
+			else switch (item) { case 0 -> openDrawer(); case 1 -> undoStep(); case 2 -> discard(); default -> { if (applyBox != null) apply(); } }
+			return true;
+		}
 		switch (key) {
 			case 263 -> { if (shift(mods)) move(-1); else column = Math.floorMod(column - 1, n); }
 			case 262 -> { if (shift(mods)) move(1); else column = Math.floorMod(column + 1, n); }
-			case 265 -> row = Math.floorMod(row - 1, KINDS.length);
-			case 264 -> row = Math.floorMod(row + 1, KINDS.length);
-			case 258 -> column = Math.floorMod(column + (shift(mods) ? -1 : 1), n);
+			case 265 -> { if (row == 0) zone = HEADER; else row = row - 1; }
+			case 264 -> { if (row == KINDS.length - 1) zone = BAR; else row = row + 1; }
 			case 261, 'T' -> takeOut();
-			case 'R' -> { if (PrismRuntime.needsReload() && !reloading) reloadNow(); }
-			case 'S' -> { PrismRuntime.store().saveAsNew(mix); PrismRuntime.save(); rebuild(); }
-			case 'P' -> presetsOpen = true;
 			default -> {
 				if (!activate(key)) return false;
 				choose(row, column);
 			}
 		}
+		Col col = cols.get(Math.clamp(column, 0, n - 1));
+		narrateFocus(KINDS[row].label() + ", " + col.title() + (col.id() != null && col.id().equals(shown(row)) ? ", in view" : ""));
 		return true;
+	}
+
+	private void openPresets() {
+		presetsOpen = true;
+		List<PrismMix> all = PrismRuntime.store().presets();
+		presetFocus = 0;
+		for (int i = 0; i < all.size(); i++) if (all.get(i).name().equals(draft.name())) presetFocus = i;
+	}
+
+	private void openDrawer() {
+		drawer = true;
+		drawerQuery = "";
+		drawerFocus = 0;
+		drawerScroll = 0;
+	}
+
+	@Override
+	protected boolean scroll(double x, double y, double amount) {
+		if (drawer) { drawerFocus = Math.clamp(drawerFocus - (int) Math.signum(amount), 0, Math.max(0, drawerShown.size() - 1)); return true; }
+		if (gridBox != null && gridBox.hit(x, y) && maxScroll > 0) {
+			column = Math.clamp(column - (int) Math.signum(amount), 0, cols.size() - 1);
+			return true;
+		}
+		return false;
 	}
 
 	@Override
 	protected boolean click(double x, double y, int button) {
 		if (button != LEFT) return false;
-		if (presetsOpen) {
-			List<PrismMix> all = PrismRuntime.store().presets();
-			for (int i = 0; i < presetBoxes.size(); i++) if (presetBoxes.get(i).hit(x, y)) {
-				PrismRuntime.store().activate(all.get(i).name());
-				PrismRuntime.save();
-				rebuild();
+		if (drawer) {
+			for (int i = 0; i < drawerBoxes.size(); i++) if (drawerBoxes.get(i).hit(x, y) && drawerScroll + i < drawerShown.size()) { putIn(drawerShown.get(drawerScroll + i)); return true; }
+			if (folderBox != null && folderBox.hit(x, y)) {
+				try { com.mojang.blaze3d.Blaze3D.openPath(Minecraft.getInstance().getResourcePackDirectory()); } catch (RuntimeException ignored) { /* no file manager */ }
+				return true;
 			}
+			if (x < 31 + 230 && y > 218 - 156 && y < 218) return true; // inside the drawer
+			drawer = false;
+			return true;
+		}
+		if (presetsOpen) {
+			for (int i = 0; i < presetBoxes.size(); i++) if (presetBoxes.get(i).hit(x, y)) { pickPreset(i); return true; }
 			presetsOpen = false;
 			return true;
 		}
+		if (retryBox != null && retryBox.hit(x, y)) { PrismRuntime.clearReloadError(); PrismRuntime.reload(); return true; }
+		if (restoreBox != null && restoreBox.hit(x, y)) { restorePrevious(); return true; }
+		if (detailsBox != null && detailsBox.hit(x, y)) { details = !details; return true; }
 		if (holdBox != null && holdBox.hit(x, y)) { holdMouse = true; return true; }
-		if (presetBox != null && presetBox.hit(x, y)) { presetsOpen = true; return true; }
-		if (saveBox != null && saveBox.hit(x, y)) { PrismRuntime.store().saveAsNew(mix); PrismRuntime.save(); rebuild(); return true; }
+		if (presetBox != null && presetBox.hit(x, y)) { openPresets(); return true; }
+		if (saveBox != null && saveBox.hit(x, y)) { saveAsNew(); return true; }
 		if (serverBox != null && serverBox.hit(x, y)) { toggleServer(); return true; }
-		if (reloadBox != null && reloadBox.hit(x, y)) { reloadNow(); return true; }
+		if (applyBox != null && applyBox.hit(x, y)) { apply(); return true; }
+		if (undoBox != null && undoBox.hit(x, y)) { undoStep(); return true; }
+		if (discardBox != null && discardBox.hit(x, y)) { discard(); return true; }
+		if (drawerBox != null && drawerBox.hit(x, y)) { openDrawer(); return true; }
 		if (takeBox != null && takeBox.hit(x, y)) { takeOut(); return true; }
 		if (leftBox != null && leftBox.hit(x, y)) { move(-1); return true; }
 		if (rightBox != null && rightBox.hit(x, y)) { move(1); return true; }
 		if (tryRow >= 0) { row = tryRow; column = tryCol; choose(tryRow, tryCol); return true; }
-		for (int i = 0; i < unusedBoxes.size(); i++) if (unusedBoxes.get(i).hit(x, y)) { change(mix.putIn(unused.get(i)[0])); return true; }
-		for (int i = 0; i < colBoxes.size(); i++) if (colBoxes.get(i).hit(x, y)) { column = i; return true; }
+		for (int i = 0; i < colBoxes.size(); i++) if (colBoxes.get(i).hit(x, y) && x > col0 - 36 && x < trackEnd) { column = i; return true; }
 		return false;
 	}
 
 	@Override
 	protected void release(double x, double y) { holdMouse = false; }
+
+	@Override
+	public void removed() {
+		if (PrismRuntime.onReloaded != null) PrismRuntime.onReloaded = null;
+		super.removed();
+	}
 }

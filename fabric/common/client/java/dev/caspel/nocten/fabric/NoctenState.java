@@ -59,8 +59,13 @@ public final class NoctenState {
 		return seen;
 	}
 
-	/** Writes the seen-items list; called when leaving a world and when the game closes. */
+	/**
+	 * Writes the seen-items list; called when leaving a world and when the game closes (both loaders). Settings still
+	 * waiting for their debounced save (slider drags, audit #24) are written first, so nothing is lost on disconnect
+	 * or shutdown.
+	 */
 	public static void saveSeen() {
+		flush();
 		if (seen == null || !settings.active().trackSeen()) return;
 		try { dev.caspel.nocten.core.SeenStore.save(SEEN, seen.snapshot(), seen.capacity()); seenError = null; }
 		catch (IOException e) { seenError = "Could not save seen items: " + e.getMessage(); }
@@ -112,8 +117,71 @@ public final class NoctenState {
 		try { EchoStore.save(ECHO, echo); } catch (IOException ignored) { /* history is a convenience */ }
 	}
 
-	/** The settings in effect: the Theme editor's uncommitted draft while it is open, otherwise the saved settings. */
-	public static Settings settings() { return draft != null ? draft : settings; }
+	/**
+	 * The settings in effect: the Theme editor's uncommitted draft while it is open, otherwise the saved settings. While
+	 * the Theme editor previews another profile ({@link #previewProfile}) that profile is the active one for drawing.
+	 */
+	public static Settings settings() {
+		Settings s = draft != null ? draft : settings;
+		if (previewProfile != null && !previewProfile.equals(s.activeProfile()) && s.profiles().containsKey(previewProfile))
+			return new Settings(previewProfile, s.profiles());
+		return s;
+	}
+
+	/** Profile the Theme editor is previewing (audit #26), or null. Shift keeps switching the real active profile. */
+	private static String previewProfile;
+	static void previewProfile(String id) {
+		if (java.util.Objects.equals(id, previewProfile)) return;
+		previewProfile = id;
+		controller = null;
+	}
+	static String previewing() { return previewProfile; }
+
+	// ---- debounced persistence (audit #24): slider drags change the settings in memory and are written once ----
+	private static boolean dirty;
+	private static long lastLive;
+
+	/** Applies a change in memory only; {@link #flush()} (release, 300 ms idle, closing, disconnect, exit) writes it. */
+	public static void updateLive(String id, java.util.function.UnaryOperator<Settings.Profile> change) {
+		Settings before = settings;
+		var profiles = new java.util.HashMap<>(settings.profiles());
+		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
+		Settings next = new Settings(settings.activeProfile(), profiles);
+		if (next.equals(before)) return; // unchanged values are skipped
+		settings = next;
+		invalidate(before, next);
+		dirty = true;
+		lastLive = System.currentTimeMillis();
+	}
+
+	/** Writes changes made with {@link #updateLive} now. */
+	public static void flush() {
+		if (!dirty) return;
+		dirty = false;
+		saveSettings();
+	}
+
+	/** Writes live changes once nothing changed for {@code ms}. */
+	static void flushIfIdle(long ms) { if (dirty && System.currentTimeMillis() - lastLive >= ms) flush(); }
+
+	/** Test hook: true while a live change waits to be written. */
+	public static boolean pendingWrite() { return dirty; }
+
+	/** Puts back an earlier copy of every profile (Undo in Settings), keeping the profile in use, and saves. */
+	static void restore(Settings earlier) {
+		Settings before = settings;
+		settings = new Settings(settings.activeProfile(), earlier.profiles());
+		invalidate(before, settings);
+		dirty = false;
+		saveSettings();
+	}
+
+	/** The slot controller is rebuilt only when what it is made from changed (audit #24). */
+	private static void invalidate(Settings a, Settings b) {
+		Settings.Profile p = a.active(), q = b.active();
+		if (!p.loreDuration().equals(q.loreDuration()) || p.reducedMotion() != q.reducedMotion() || p.trackSeen() != q.trackSeen()
+			|| p.seenCapacity() != q.seenCapacity() || !a.activeProfile().equals(b.activeProfile())) controller = null;
+	}
 
 	/** The saved settings, ignoring any draft. */
 	public static Settings saved() { return settings; }
@@ -133,9 +201,10 @@ public final class NoctenState {
 
 	static void commitDraft() {
 		if (draft == null) return;
-		settings = draft;
+		settings = new Settings(settings.activeProfile(), draft.profiles()); // the profile in use stays the one Shift chose
 		draft = null;
 		controller = null;
+		dirty = false;
 		saveSettings();
 	}
 
@@ -162,8 +231,8 @@ public final class NoctenState {
 	public static int menuBlur(int vanilla) {
 		if (vanilla < 1) return vanilla;
 		var mc = net.minecraft.client.Minecraft.getInstance();
-		if (mc == null || mc.gui == null || !(mc.gui.screen() instanceof Canvas)) return vanilla;
-		return style().material().blur();
+		if (mc == null || mc.gui == null || !(mc.gui.screen() instanceof Canvas cv)) return vanilla;
+		return cv.blur(style().material().blur());
 	}
 
 	/** The first problem to show (settings, then layout, then seen items), or null. */
@@ -175,6 +244,14 @@ public final class NoctenState {
 		try { settings.save(FILE); settingsError = null; } catch (IOException e) { settingsError = "Could not save settings: " + e.getMessage(); }
 	}
 
+	/** Test hooks for client preferences the test package cannot reach directly. */
+	public static void nexusLabels(int mode) { ClientPrefs.nexusLabels(mode); }
+	public static boolean nexusLabelsShown() { return NexusController.labelsShown(); }
+	public static int nexusCursor() { return NexusController.cursor(); }
+	public static void highContrast(boolean on) { ClientPrefs.highContrast(on); }
+	public static boolean highContrast() { return ClientPrefs.highContrast(); }
+	public static String previewingProfile() { return previewProfile; }
+
 	/** Test hooks: Nexus state, and the per-concern errors. */
 	public static boolean nexusOpen() { return NexusController.open(); }
 	public static String settingsError() { return settingsError; }
@@ -183,10 +260,12 @@ public final class NoctenState {
 
 	/** Replaces the active profile and saves. The controller is rebuilt on the next frame. */
 	public static void update(Settings.Profile profile) {
+		Settings before = settings;
 		var profiles = new java.util.HashMap<>(settings.profiles());
 		profiles.put(settings.activeProfile(), profile);
 		settings = new Settings(settings.activeProfile(), profiles);
-		controller = null;
+		invalidate(before, settings);
+		dirty = false;
 		saveSettings();
 	}
 
@@ -200,10 +279,12 @@ public final class NoctenState {
 
 	/** Applies a change to one profile, or to every profile when {@code id} is null, and saves. */
 	public static void update(String id, java.util.function.UnaryOperator<Settings.Profile> change) {
+		Settings before = settings;
 		var profiles = new java.util.HashMap<>(settings.profiles());
 		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
 		settings = new Settings(settings.activeProfile(), profiles);
-		controller = null;
+		invalidate(before, settings);
+		dirty = false;
 		saveSettings();
 	}
 

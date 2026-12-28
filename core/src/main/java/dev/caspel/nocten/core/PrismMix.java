@@ -69,6 +69,29 @@ public record PrismMix(String name, List<String> out, List<String> in, List<Stri
 
     public boolean isEmpty() { return out.isEmpty() && in.isEmpty() && order.isEmpty() && choices.isEmpty(); }
 
+    /**
+     * True when two mixes build the same resources (names aside). {@code null} stands for "no mix", the game's own
+     * list, which is the same as any empty mix.
+     */
+    public static boolean sameEffect(PrismMix a, PrismMix b) {
+        boolean ea = a == null || a.isEmpty(), eb = b == null || b.isEmpty();
+        if (ea || eb) return ea == eb;
+        return a.out.equals(b.out) && a.in.equals(b.in) && a.order.equals(b.order) && a.choices.equals(b.choices);
+    }
+
+    /** How many single changes (a pack out or in, a new order, a kind's choice) separate this mix from {@code before}. */
+    public int changesFrom(PrismMix before) {
+        PrismMix b = before == null ? empty(name) : before;
+        int n = 0;
+        for (String id : out) if (!b.out.contains(id)) n++;
+        for (String id : b.out) if (!out.contains(id)) n++;
+        for (String id : in) if (!b.in.contains(id)) n++;
+        for (String id : b.in) if (!in.contains(id)) n++;
+        if (!order.equals(b.order)) n++;
+        for (Kind k : Kind.values()) if (!Objects.equals(choices.get(k), b.choices.get(k))) n++;
+        return n;
+    }
+
     /** The pack that should supply {@code kind}, or null for "whatever is on top" (the game's normal rule). */
     public PrismMix choose(Kind kind, String packId) {
         Map<Kind, String> c = new HashMap<>(choices);

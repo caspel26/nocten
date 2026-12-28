@@ -237,6 +237,23 @@ public record ThemeStyle(Themes base, List<ThemeStyle.Hsl> roles, Material mater
     /** The weakest text role on that scene. */
     public Check weakest(int scene) { return textChecks(scene).getFirst(); }
 
+    /**
+     * The weakest text role over several colours sampled from the scene right behind the pennant text (audit #28): a
+     * single average can hide a bright patch under one word, so every sample is measured and the worst one wins.
+     */
+    public Check weakestOver(int[] samples) {
+        if (samples == null || samples.length == 0) throw new IllegalArgumentException("no samples");
+        Check worst = null;
+        for (int rgb : samples) {
+            Check c = weakest(rgb & 0xFFFFFF);
+            if (worst == null || c.ratio() < worst.ratio()) worst = c;
+        }
+        return worst;
+    }
+
+    /** The same palette with one role back at its preset value (the Theme editor's per-role reset). */
+    public ThemeStyle resetRole(Role r) { return withRole(r, of(base).role(r)); }
+
     // ---- persistence (inside config/nocten.properties, written atomically by Settings) ----
 
     public void write(Properties data, String prefix) {

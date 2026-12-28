@@ -130,7 +130,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		float[] lowRow = context.computeOnClient(c -> ss.rowPoint(low));
 		point(context, lowRow);
 		check(context.computeOnClient(c -> ss.selectedRow()) == low, "hovering the lowest HUD row focuses it");
-		context.getInput().pressKey(InputConstants.KEY_TAB); // Item lore: fewer rows
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // Item lore: fewer rows
 		context.getInput().setCursorPos(lowRow[0] * k(context) + 3, lowRow[1] * k(context) + 1);
 		context.waitTicks(4);
 		check(context.computeOnClient(c -> ss.selectedRow() < ss.rowCount()), "the focus stays on a row of the new list");
@@ -177,7 +177,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		float[] row3 = context.computeOnClient(c -> ts.rowPoint(3));
 		point(context, row3);
 		check(context.computeOnClient(c -> ts.focus()) == 3, "hover focuses the fourth Type row");
-		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // next tab (Tab now moves between areas)
 		context.getInput().setCursorPos(row3[0] * k(context) + 2, row3[1] * k(context));
 		context.waitTicks(4);
 		int f = context.computeOnClient(c -> ts.focus());
@@ -280,8 +280,14 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 160, "a left click on the Tint slider sets 160%");
 		context.takeScreenshot("mouse-theme-slider");
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		var tsm = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
+		check(tsm != null && context.computeOnClient(c -> tsm.modalShown()), "Esc with changes asks Save, Discard or Continue editing");
+		context.takeScreenshot("theme-leave-modal");
+		click(context, context.computeOnClient(c -> tsm.modalPoint(1))); // Discard, by a real click
 		context.waitTicks(3);
-		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 100, "Esc reverts the draft");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 100, "Discard reverts the draft");
+		check(screen(context, dev.caspel.nocten.fabric.ThemeScreen.class) == null, "and leaves");
 	}
 
 	/** ui/09: each tab, a custom colour by mouse, "Match others", and the custom theme saved on the live HUD. */
@@ -303,7 +309,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.ThemeScreen) c.gui.screen()).matchPoint()));
 		context.takeScreenshot("theme-match");
 		// Shape: square slot, sharp corners (keyboard), then save with Enter and look at the real HUD.
-		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
 		context.getInput().pressKey(InputConstants.KEY_RIGHT);
 		context.getInput().pressKey(InputConstants.KEY_DOWN);
 		context.getInput().pressKey(InputConstants.KEY_RIGHT);
@@ -384,6 +390,333 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		reloadPacks(context);
 	}
 
+	private static void dblClick(ClientGameTestContext context, float[] gu) {
+		if (gu == null) throw new AssertionError("nothing to click");
+		double k = k(context);
+		context.getInput().setCursorPos(gu[0] * k, gu[1] * k);
+		context.waitTicks(2);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+	}
+
+	private static boolean compassOn(ClientGameTestContext context) {
+		return context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().compass());
+	}
+
+	/** Audit #21-#24, #09, #11, #03: the search field, the scope dropdown by keyboard, Undo, slider writes, High contrast. */
+	private static void settingsMore(ClientGameTestContext context) {
+		// Search: Ctrl+F, an alias, caret keys, paste, the clear button; Esc clears first, then leaves.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen(new dev.caspel.nocten.fabric.HubScreen(null)));
+		context.waitTicks(4);
+		var ss = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		ctrl(context, InputConstants.KEY_F);
+		check(context.computeOnClient(c -> ss.zone()) == 0, "Ctrl+F focuses the search field");
+		context.takeScreenshot("settings-search-focused");
+		context.getInput().typeChars("hp");
+		context.waitTicks(3);
+		check("Red edges at low health".equals(context.computeOnClient(c -> ss.rowLabel(0))), "the alias hp finds the low-health setting, got " + context.computeOnClient(c -> ss.rowLabel(0)));
+		context.takeScreenshot("settings-search-alias");
+		context.getInput().pressKey(InputConstants.KEY_HOME);
+		context.getInput().typeChars("x");
+		context.waitTicks(2);
+		check("xhp".equals(context.computeOnClient(c -> ss.query())), "Home puts the caret first, got " + context.computeOnClient(c -> ss.query()));
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(2);
+		check("xp".equals(context.computeOnClient(c -> ss.query())), "Delete removes the next letter, got " + context.computeOnClient(c -> ss.query()));
+		ctrl(context, InputConstants.KEY_A);
+		context.getInput().pressKey(InputConstants.KEY_BACKSPACE);
+		context.waitTicks(2);
+		check(context.computeOnClient(c -> ss.query()).isEmpty(), "Ctrl+A and Backspace empty the field");
+		context.runOnClient(c -> c.keyboardHandler.setClipboard("fps"));
+		ctrl(context, InputConstants.KEY_V);
+		check("Performance".equals(context.computeOnClient(c -> ss.rowLabel(0))), "pasted fps finds Performance, got " + context.computeOnClient(c -> ss.rowLabel(0)));
+		click(context, context.computeOnClient(c -> ss.clearPoint()));
+		check(context.computeOnClient(c -> ss.query()).isEmpty(), "the clear button empties the search");
+		context.getInput().typeChars("zzqx");
+		context.waitTicks(3);
+		context.takeScreenshot("settings-search-empty");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) == ss && context.computeOnClient(c -> ss.query()).isEmpty(), "the first Esc clears the search");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(screen(context, dev.caspel.nocten.fabric.HubScreen.class) != null, "the second Esc leaves, got " + screenName(context));
+		// Change for: a real dropdown, by keyboard (Tab to it, Enter, Down, Enter).
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(4);
+		var sk = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		for (int i = 0; i < 3; i++) context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.waitTicks(2);
+		check(context.computeOnClient(c -> sk.zone()) == 1, "three Tabs reach Change for, got zone " + context.computeOnClient(c -> sk.zone()));
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.waitTicks(4);
+		context.takeScreenshot("settings-scope-menu");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(2);
+		check("combat".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.SettingsScreen.target())), "the dropdown picks Combat by keyboard");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.SettingsScreen.target(null));
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> sk.zone()) == 3, "and two more reach the rows");
+		context.takeScreenshot("settings-keyboard-focus");
+		// A toggle applies at once with an Undo toast; Ctrl+Z takes it back.
+		boolean was = compassOn(context);
+		click(context, context.computeOnClient(c -> sk.controlPoint(0)));
+		check(compassOn(context) != was, "the switch flips Compass");
+		context.takeScreenshot("settings-undo-toast");
+		ctrl(context, InputConstants.KEY_Z);
+		check(compassOn(context) == was, "Ctrl+Z undoes it");
+		// A slider drag changes the HUD live and is written once, on release (audit #24).
+		double curve = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().curvature());
+		float[] sp = context.computeOnClient(c -> sk.controlPoint(5));
+		double kk = k(context);
+		context.getInput().setCursorPos(sp[0] * kk, sp[1] * kk);
+		context.waitTicks(2);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(1);
+		for (int i = 1; i <= 10; i++) { context.getInput().setCursorPos((sp[0] - i * 2.5) * kk, sp[1] * kk); context.waitTicks(1); }
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pendingWrite()), "during the drag nothing is written yet");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().curvature()) < curve, "but the HUD already follows");
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pendingWrite()), "release writes it");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) < curve, "the saved value is the dragged one");
+		ctrl(context, InputConstants.KEY_Z);
+		check(Math.abs(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) - curve) < 1e-9, "one Ctrl+Z undoes the whole drag");
+		dblClick(context, context.computeOnClient(c -> sk.controlPoint(5)));
+		check(Math.abs(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) - 1.0) < 1e-9, "a double click restores the default curve");
+		// High contrast (Settings > Accessibility).
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(3).focus(4));
+		context.waitTicks(4);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast()), "Enter turns High contrast on");
+		context.takeScreenshot("settings-high-contrast");
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(6);
+		context.takeScreenshot("pause-high-contrast");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(5);
+		context.takeScreenshot("theme-high-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		context.setScreen(() -> null);
+		context.waitTicks(2);
+	}
+
+	/** Audit #25-#28, #09, #11: hex entry, picker, undo, double-click reset, previewing another profile, a scene enlarged. */
+	private static void themeMore(ClientGameTestContext context) {
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(4);
+		var ts = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
+		String start = context.computeOnClient(c -> ts.roleHex());
+		click(context, context.computeOnClient(c -> ts.hexPoint()));
+		context.getInput().typeChars("D08C");
+		context.waitTicks(2);
+		context.takeScreenshot("theme-hex-edit");
+		context.getInput().typeChars("F0");
+		context.waitTicks(3);
+		String typed = context.computeOnClient(c -> ts.roleHex());
+		check(!typed.equals(start), "typing a hex changes the Thread colour, got " + typed);
+		ctrl(context, InputConstants.KEY_Z);
+		check(context.computeOnClient(c -> ts.roleHex()).equals(start), "Ctrl+Z undoes it");
+		ctrl(context, InputConstants.KEY_Y);
+		check(context.computeOnClient(c -> ts.roleHex()).equals(typed), "Ctrl+Y redoes it");
+		click(context, context.computeOnClient(c -> ts.swatchPoint()));
+		check(context.computeOnClient(c -> ts.pickerOpen()), "the swatch opens the picker");
+		click(context, context.computeOnClient(c -> ts.squarePoint(0.35, 0.8)));
+		context.takeScreenshot("theme-picker");
+		check(!context.computeOnClient(c -> ts.roleHex()).equals(typed), "a click in the square sets the colour");
+		click(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 160, "Tint at 160%");
+		dblClick(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 100,
+			"a double click restores the default Tint, got " + context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()));
+		for (int i = 0; i < 2; i++) context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.waitTicks(4);
+		context.takeScreenshot("theme-keyboard-focus");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // closes the picker
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // asks
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> ts.modalShown()), "leaving with changes asks");
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.getInput().pressKey(InputConstants.KEY_RETURN); // Discard
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().equals(dev.caspel.nocten.core.ThemeStyle.of(dev.caspel.nocten.core.Themes.LILAC_NIGHTS))), "Discard keeps the saved theme");
+		// Editing Combat previews Combat (audit #26) and gives the profile in use back on leaving.
+		String active = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().activeProfile());
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen().scope("combat"));
+		context.waitTicks(5);
+		check("combat".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().activeProfile())), "the HUD previews Combat");
+		context.takeScreenshot("theme-preview-combat");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(active.equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().activeProfile())), "leaving gives the profile in use back");
+		// A scene, enlarged with the real HUD in it.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(4);
+		var t2 = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
+		click(context, context.computeOnClient(c -> t2.scenePoint(1)));
+		check(context.computeOnClient(c -> t2.expandedScene()) == 1, "a click enlarges the Snow scene");
+		context.takeScreenshot("theme-scene-expanded");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check(context.computeOnClient(c -> t2.expandedScene()) == -1, "Esc closes it");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+	}
+
+	private static void waitReload(ClientGameTestContext context) {
+		context.waitTicks(5);
+		context.waitFor(c -> c.gui.overlay() == null && !dev.caspel.nocten.fabric.PrismScreen.scanning(), 2400);
+		context.waitTicks(10);
+	}
+
+	/** Audit #29-#31, #05: pending changes and Undo, the drawer, a failed reload with Restore previous, many packs. */
+	private static void prismMore(ClientGameTestContext context) {
+		java.util.List<String> before = context.computeOnClient(c -> {
+			try { TestPacks.write(c.getResourcePackDirectory()); } catch (java.io.IOException e) { throw new RuntimeException(e); }
+			var repo = c.getResourcePackRepository();
+			java.util.List<String> was = new java.util.ArrayList<>(repo.getSelectedIds());
+			repo.reload();
+			java.util.List<String> ids = new java.util.ArrayList<>(was);
+			for (String p : new String[] {"file/Ember", "file/Meadow", "file/Quiet Rain", "file/Softline"}) if (repo.isAvailable(p) && !ids.contains(p)) ids.add(p);
+			repo.setSelected(ids);
+			return was;
+		});
+		reloadPacks(context);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen());
+		waitReload(context);
+		var ps = screen(context, dev.caspel.nocten.fabric.PrismScreen.class);
+		point(context, context.computeOnClient(c -> ps.cell(0, "Default")));
+		context.waitTicks(6); // the tooltip waits 160 ms
+		context.takeScreenshot("prism-tooltip");
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.getInput().setCursorPos(5, 5);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> ps.changes()) == 1, "a click is one pending change, not a saved one");
+		context.takeScreenshot("prism-pending");
+		click(context, context.computeOnClient(c -> ps.undoPoint()));
+		check(context.computeOnClient(c -> ps.changes()) == 0, "Undo takes it back");
+		// The drawer: I opens it, typing searches it, a click puts a pack in.
+		context.getInput().pressKey(InputConstants.KEY_I);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ps.drawerOpen()), "I opens the drawer");
+		context.takeScreenshot("prism-drawer");
+		context.getInput().typeChars("tall");
+		context.waitTicks(3);
+		context.takeScreenshot("prism-drawer-search");
+		click(context, context.computeOnClient(c -> ps.drawerItemPoint(0)));
+		check(!context.computeOnClient(c -> ps.drawerOpen()) && context.computeOnClient(c -> ps.changes()) == 1, "a click puts Tall Grass in");
+		// A failed reload: the previous mix stays applied, the error stays with Retry / Restore previous / Details.
+		String applied = context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.appliedName());
+		context.runOnClient(c -> dev.caspel.nocten.fabric.PrismRuntime.failNextReload = true);
+		context.getInput().pressKey(InputConstants.KEY_R);
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.reloadError()) != null, "the failure is shown");
+		check(!context.computeOnClient(c -> ps.reloadingNow()), "and the loading state is released");
+		check(java.util.Objects.equals(applied, context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.appliedName())), "nothing counts as applied");
+		context.takeScreenshot("prism-reload-failed");
+		click(context, context.computeOnClient(c -> ps.restorePoint()));
+		waitReload(context);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.reloadError()) == null, "Restore previous clears the error");
+		check(context.computeOnClient(c -> ps.changes()) == 0, "and the draft is the previous mix");
+		// Leaving with pending changes asks first.
+		point(context, context.computeOnClient(c -> ps.cell(0, "Default")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ps.modalShown()), "Esc with pending changes asks");
+		context.takeScreenshot("prism-leave-modal");
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.getInput().pressKey(InputConstants.KEY_RETURN); // Discard
+		context.waitTicks(3);
+		check(screen(context, dev.caspel.nocten.fabric.PrismScreen.class) == null, "Discard leaves");
+		// Twenty more packs, long names: columns keep 62 gu and scroll; the drawer lists the rest with icons.
+		context.runOnClient(c -> {
+			try { TestPacks.writeMany(c.getResourcePackDirectory()); } catch (java.io.IOException e) { throw new RuntimeException(e); }
+			var repo = c.getResourcePackRepository();
+			repo.reload();
+			java.util.List<String> ids = new java.util.ArrayList<>(repo.getSelectedIds());
+			for (int i = 0; i < 8; i++) if (repo.isAvailable("file/" + TestPacks.MANY[i])) ids.add("file/" + TestPacks.MANY[i]);
+			repo.setSelected(ids);
+		});
+		reloadPacks(context);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen());
+		waitReload(context);
+		var many = screen(context, dev.caspel.nocten.fabric.PrismScreen.class);
+		check(context.computeOnClient(c -> many.columns()) >= 12, "the many-pack list has columns");
+		context.takeScreenshot("prism-many-packs");
+		for (int i = 0; i < 12; i++) context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> many.scrollX()) > 0, "keyboard focus scrolls the columns");
+		context.takeScreenshot("prism-many-scrolled");
+		context.getInput().pressKey(InputConstants.KEY_I);
+		context.waitTicks(4);
+		context.takeScreenshot("prism-many-drawer");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		context.runOnClient(c -> {
+			dev.caspel.nocten.fabric.PrismRuntime.reset();
+			c.getResourcePackRepository().setSelected(before);
+		});
+		reloadPacks(context);
+	}
+
+	/** Audit #33: the four interactive steps with real keys, then Skip (the settings stay as they were). */
+	private static void onboarding(ClientGameTestContext context) {
+		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme());
+		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+		context.waitTicks(5);
+		var ob = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
+		context.takeScreenshot("onboarding");
+		context.getInput().pressKey(InputConstants.KEY_RIGHT); // Detailed
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob.layout()) == 2, "Right picks Detailed");
+		context.takeScreenshot("onboarding-layout-detailed");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> ob.step()) == 1, "Enter goes on");
+		context.getInput().pressKey(c -> c.keyHotbarSlots[2]);
+		context.waitTicks(3);
+		context.getInput().pressKey(c -> c.keyHotbarSlots[4]);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> ob.triedSlots()), "two slot switches with the real hotbar keys count");
+		context.getInput().holdKey(dev.caspel.nocten.fabric.NoctenClient.expandLore);
+		context.waitTicks(12);
+		check(context.computeOnClient(c -> ob.triedLore()), "holding the full-lore key counts");
+		context.takeScreenshot("onboarding-step2");
+		context.getInput().releaseKey(dev.caspel.nocten.fabric.NoctenClient.expandLore);
+		context.waitTicks(2);
+		click(context, context.computeOnClient(c -> ob.nextPoint()));
+		check(context.computeOnClient(c -> ob.step()) == 2, "Next by mouse");
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob.triedNexus()), "Nexus, Right, Enter: a harmless preview");
+		check(screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class) == ob, "and nothing else opened");
+		context.takeScreenshot("onboarding-nexus");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.waitTicks(5);
+		context.takeScreenshot("onboarding-theme");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // Skip: nothing changes
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme()) == themeBefore, "Skip keeps the theme");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().performance()) == false, "and the layout");
+		check(context.computeOnClient(c -> c.gui.screen() == null), "and returns to the game");
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		dev.caspel.nocten.fabric.NoctenState.markOnboarded();
@@ -447,6 +780,12 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			for (int i = 0; i < 3; i++) context.getInput().pressKey(InputConstants.KEY_DOWN);
 			context.waitTicks(10);
 			context.takeScreenshot("pause-menu");
+			context.getInput().pressKey(InputConstants.KEY_UP);
+			context.getInput().pressKey(InputConstants.KEY_UP);
+			context.waitTicks(12); // descriptions appear after 350 ms
+			context.takeScreenshot("pause-description");
+			context.getInput().pressKey(InputConstants.KEY_DOWN);
+			context.getInput().pressKey(InputConstants.KEY_DOWN);
 			for (int i = 0; i < 8; i++) context.getInput().pressKey(InputConstants.KEY_DOWN);
 			context.getInput().pressKey(InputConstants.KEY_RETURN);
 			context.waitTicks(6);
@@ -503,8 +842,11 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			settingsInput(context);
 			studioUndo(context);
 			railVanilla(context);
+			settingsMore(context);
 			theme(context);
+			themeMore(context);
 			prism(context);
+			prismMore(context);
 			context.runOnClient(c -> {
 				dev.caspel.nocten.fabric.NoctenState.echoStart("Singleplayer");
 				dev.caspel.nocten.fabric.NoctenState.echoEnd();
@@ -514,16 +856,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
 			context.waitTicks(5);
 			context.takeScreenshot("echo");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
-			context.waitTicks(5);
-			context.takeScreenshot("onboarding");
-			context.getInput().pressKey(InputConstants.KEY_RIGHT);
-			context.waitTicks(3);
-			context.takeScreenshot("onboarding-step2");
-			context.getInput().pressKey(InputConstants.KEY_RIGHT);
-			context.getInput().pressKey(InputConstants.KEY_RIGHT);
-			context.waitTicks(3);
-			context.takeScreenshot("onboarding-theme");
+			onboarding(context);
 			context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());
 			context.waitTicks(3);
 			context.getInput().pressKey(InputConstants.KEY_TAB);
@@ -532,10 +865,17 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.takeScreenshot("studio");
 			context.setScreen(() -> null);
 			context.waitTicks(5);
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusLabels(1)); // names over the slots (as on first use)
 			context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
 			context.waitTicks(5);
 			check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusOpen()), "V opens Nexus");
+			check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusLabelsShown()), "the command names show");
+			int cur = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCursor());
+			context.getInput().holdKeyFor(InputConstants.KEY_RIGHT, 2);
+			context.waitTicks(3);
+			check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCursor()) == (cur + 1) % 9, "Right moves the Nexus cursor");
 			context.takeScreenshot("nexus");
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusLabels(0));
 			context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			context.waitTicks(3);
 			check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusOpen()), "Esc closes Nexus");

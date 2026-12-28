@@ -39,6 +39,9 @@ abstract class Canvas extends NoctenScreen {
 	/** Panels ({x, y, w, h} in gu) that stay frosted while the rest of the world is sharp (ui/09), or null. */
 	java.util.List<float[]> frosted() { return null; }
 
+	/** The menu blur radius this screen asks for, given the theme's Blur (Prism asks for more, audit #02). */
+	int blur(int themeBlur) { return themeBlur; }
+
 	/** Drawn under the HUD, right after the blur (Backdrop), in gu. Returns true if it drew; see {@link #backdropDrawn}. */
 	protected void backdrop(GuiGraphicsExtractor g) {}
 
@@ -61,8 +64,11 @@ abstract class Canvas extends NoctenScreen {
 		float s = g.guiHeight() / H;
 		W = g.guiWidth() / s;
 		Minecraft mc = Minecraft.getInstance();
-		mx = mc.mouseHandler.getScaledXPos(mc.getWindow()) / s;
-		my = mc.mouseHandler.getScaledYPos(mc.getWindow()) / s;
+		double nx = mc.mouseHandler.getScaledXPos(mc.getWindow()) / s, ny = mc.mouseHandler.getScaledYPos(mc.getWindow()) / s;
+		// The pointer moving hands the focus look back to the mouse (no focus rings until the keyboard is used again).
+		if (mx >= 0 && (Math.abs(nx - mx) > 0.5 || Math.abs(ny - my) > 0.5)) keyboard = false;
+		mx = nx;
+		my = ny;
 		long now = System.nanoTime();
 		dt = lastNanos == 0 ? 0 : Math.min(0.1, (now - lastNanos) / 1e9);
 		lastNanos = now;
@@ -70,7 +76,173 @@ abstract class Canvas extends NoctenScreen {
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
 		paint(g);
+		paintToast(g);
+		paintModal(g);
 		g.pose().popMatrix();
+	}
+
+	// ---- shared interaction model (audit #09, #11, #38) ----
+
+	/**
+	 * True after a key moved the focus and until the mouse moves: focus outlines are drawn only then, like a browser's
+	 * focus-visible, so pointing never leaves rings behind.
+	 */
+	protected boolean keyboard;
+	/** True while handling the second click of a double click (sliders reset to their default on it). */
+	protected boolean doubleClicked;
+	private final java.util.Map<String, float[]> anims = new java.util.HashMap<>();
+
+	/**
+	 * A named 0..1 animation value moving toward {@code target} over {@code ms} (Ui timings). {@code travel} marks
+	 * movement and scale, which jump with Reduced motion; opacity changes keep their short fade.
+	 */
+	protected float anim(String key, float target, int ms, boolean travel) {
+		float[] v = anims.computeIfAbsent(key, k -> new float[] {target});
+		v[0] = Ui.approach(v[0], target, dt, ms, travel);
+		return v[0];
+	}
+
+	/** Focus ring for a control, faded in over the focus timing; drawn only in keyboard mode. */
+	protected void ring(GuiGraphicsExtractor g, String key, Ui.Rect r, boolean focused) {
+		float a = anim("ring:" + key, focused && keyboard ? 1 : 0, Ui.FOCUS_MS, false);
+		if (r != null) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), a);
+	}
+
+	/** Says {@code s} through Minecraft's narrator when it is on (focus changes, values). */
+	protected static void narrate(String s) {
+		try {
+			var n = Minecraft.getInstance().getNarrator();
+			if (n.isActive()) n.saySystemNow(Component.literal(s));
+		} catch (RuntimeException ignored) { /* narration is best effort */ }
+	}
+
+	private String lastNarrated;
+
+	/** Narrates the focused control's label, value and state once each time it changes. */
+	protected void narrateFocus(String s) {
+		if (s == null || s.equals(lastNarrated)) return;
+		lastNarrated = s;
+		narrate(s);
+	}
+
+	// Toast: a short notice with an Undo action (Settings keeps simple toggles immediate, with this to take them back).
+	private String toastText;
+	private Runnable toastUndo;
+	private long toastUntil;
+	private Ui.Rect toastUndoBox;
+
+	protected void toast(String text, Runnable undo) {
+		toastText = text;
+		toastUndo = undo;
+		toastUntil = System.currentTimeMillis() + 4000;
+	}
+
+	/** Where the toast is centred, in gu: {cx, top}. */
+	protected float[] toastAnchor() { return new float[] {W / 2, H - 150}; }
+
+	private void paintToast(GuiGraphicsExtractor g) {
+		toastUndoBox = null;
+		long left = toastUntil - System.currentTimeMillis();
+		if (toastText == null || left <= 0) { toastText = null; return; }
+		float a = Math.min(1, left / 300f) * anim("toast", 1, Ui.PANEL_MS, false);
+		float[] at = toastAnchor();
+		String undo = toastUndo == null ? null : "Undo";
+		float tw = Ui.width(toastText, Ui.STRONG, Ui.BODY), uw = undo == null ? 0 : Ui.width(undo, Ui.STRONG, Ui.BODY) + Ui.keycapsWidth("Ctrl+Z", "") + 10;
+		float w = tw + uw + 16, h = 17, x = at[0] - w / 2, y = at[1] + (1 - a) * (Ui.reducedMotion() ? 0 : 4);
+		Ui.panel(g, x, y, w, h);
+		Ui.text(g, toastText, x + 8, y + 4.6f, Ui.BODY, Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
+		if (undo != null) {
+			float ux = x + 8 + tw + 10;
+			float lw = Ui.text(g, undo, ux, y + 4.6f, Ui.BODY, Ui.link(), Ui.STRONG);
+			Ui.rect(g, ux, y + 13.2f, lw, 0.8f, Ui.solid(Ui.colors().structure()));
+			Ui.keycap(g, ux + lw + 4, y + 5.2f, "Ctrl+Z", null);
+			toastUndoBox = new Ui.Rect(ux - 3, y, uw + 3, h);
+		}
+	}
+
+	/** Runs the toast's Undo (Ctrl+Z or a click). Returns false when there is nothing to undo. */
+	protected boolean undoToast() {
+		if (toastUndo == null || toastText == null) return false;
+		Runnable r = toastUndo;
+		toastText = null;
+		toastUndo = null;
+		r.run();
+		return true;
+	}
+
+	// Modal choice (audit #09): "Save, Discard, Continue editing" when leaving an editor with changes.
+	private String modalTitle, modalBody;
+	private String[] modalButtons;
+	private java.util.function.IntConsumer modalPick;
+	private int modalFocus;
+	private final java.util.List<Ui.Rect> modalBoxes = new java.util.ArrayList<>();
+
+	/** Opens a modal with buttons; Esc picks the last one. The first button is focused. */
+	protected void modal(String title, String body, String[] buttons, java.util.function.IntConsumer pick) {
+		modalTitle = title;
+		modalBody = body;
+		modalButtons = buttons;
+		modalPick = pick;
+		modalFocus = 0;
+		narrate(title + ". " + body + " " + String.join(", ", buttons));
+	}
+
+	protected boolean modalOpen() { return modalButtons != null; }
+
+	private void pickModal(int i) {
+		var p = modalPick;
+		modalButtons = null;
+		modalPick = null;
+		if (p != null) p.accept(i);
+	}
+
+	/** Test hook: the gu centre of a modal button after the first frame. */
+	public float[] modalPoint(int i) {
+		if (i >= modalBoxes.size()) return null;
+		Ui.Rect b = modalBoxes.get(i);
+		return new float[] {b.x() + b.w() / 2, b.y() + b.h() / 2};
+	}
+
+	public boolean modalShown() { return modalOpen(); }
+
+	private void paintModal(GuiGraphicsExtractor g) {
+		modalBoxes.clear();
+		if (modalButtons == null) return;
+		float a = anim("modal", 1, Ui.PANEL_MS, false);
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.55f * a, Ui.colors().background()));
+		float w = 220, x = W / 2 - w / 2;
+		var lines = Ui.wrap(modalBody, Ui.STRONG, Ui.BODY, w - 24);
+		float h = 40 + lines.size() * 10.5f + 20, y = H / 2 - h / 2 - 30 + (1 - a) * (Ui.reducedMotion() ? 0 : 6);
+		Ui.panel(g, x, y, w, h);
+		Ui.text(g, modalTitle, x + 12, y + 11, Ui.H2, Ui.WHITE, Ui.TITLE);
+		float ty = y + 27;
+		for (String l : lines) { Ui.text(g, l, x + 12, ty, Ui.BODY, Ui.dim(), Ui.STRONG); ty += 10.5f; }
+		float bx = x + w - 12;
+		for (int i = modalButtons.length - 1; i >= 0; i--) {
+			float bw = Ui.width(modalButtons[i], Ui.STRONG, Ui.BODY) + 14;
+			bx -= bw;
+			Ui.Rect r = new Ui.Rect(bx, y + h - 22, bw, 15);
+			boolean on = i == modalFocus || r.hit(mx, my);
+			Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(i == 0 ? 0xF0 : 0x80, i == 0 ? Ui.colors().highlight() : Ui.mix(Ui.colors().background(), Ui.colors().deep(), 0.4f)),
+				Ui.alpha(on ? 0xC0 : 0x40, 0xFFFFFF));
+			Ui.text(g, modalButtons[i], bx + 7, r.y() + 3.8f, Ui.BODY, i == 0 ? Ui.solid(Ui.colors().background()) : Ui.WHITE, Ui.STRONG);
+			if (i == modalFocus) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
+			modalBoxes.add(0, r);
+			bx -= 6;
+		}
+	}
+
+	private boolean modalKey(int key, int mods) {
+		int n = modalButtons.length;
+		switch (key) {
+			case 263, 265 -> modalFocus = Math.floorMod(modalFocus - 1, n);
+			case 262, 264 -> modalFocus = Math.floorMod(modalFocus + 1, n);
+			case 258 -> modalFocus = Math.floorMod(modalFocus + (shift(mods) ? -1 : 1), n);
+			case 256 -> pickModal(n - 1);
+			default -> { if (activate(key)) pickModal(modalFocus); }
+		}
+		if (modalButtons != null) narrateFocus(modalButtons[modalFocus]);
+		return true;
 	}
 
 	protected abstract void paint(GuiGraphicsExtractor g);
@@ -95,7 +267,7 @@ abstract class Canvas extends NoctenScreen {
 	protected boolean scroll(double x, double y, double amount) { return false; }
 	/**
 	 * Screens receive stable key numbers: 265 up, 264 down, 263 left, 262 right, 257 enter, 335 keypad enter, 258 tab,
-	 * 259 backspace, 261 delete, 256 escape, 32 space, 'A'..'Z' and '0'..'9' as ASCII. Minecraft 26.x reports SDL
+	 * 259 backspace, 261 delete, 256 escape, 32 space, 268 home, 269 end, 266 page up, 267 page down, 'A'..'Z' and '0'..'9' as ASCII. Minecraft 26.x reports SDL
 	 * scancodes (Down = 81, Esc = 41), which {@link #legacy(int)} translates. {@link #rawKey} keeps the real code.
 	 */
 	protected boolean key(int key, int mods) { return false; }
@@ -105,6 +277,10 @@ abstract class Canvas extends NoctenScreen {
 
 	static int legacy(int sdl) {
 		return switch (sdl) {
+			case InputConstants.KEY_HOME -> 268;
+			case InputConstants.KEY_END -> 269;
+			case InputConstants.KEY_PAGEUP -> 266;
+			case InputConstants.KEY_PAGEDOWN -> 267;
 			case InputConstants.KEY_UP -> 265;
 			case InputConstants.KEY_DOWN -> 264;
 			case InputConstants.KEY_LEFT -> 263;
@@ -146,7 +322,19 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
-		return click(e.x() / k(), e.y() / k(), button(e.button())) || super.mouseClicked(e, doubleClick);
+		double x = e.x() / k(), y = e.y() / k();
+		keyboard = false;
+		if (modalButtons != null) {
+			for (int i = 0; i < modalBoxes.size(); i++) if (modalBoxes.get(i).hit(x, y)) { pickModal(i); return true; }
+			return true; // a modal keeps the clicks
+		}
+		if (toastUndoBox != null && toastUndoBox.hit(x, y) && button(e.button()) == LEFT) { undoToast(); return true; }
+		doubleClicked = doubleClick;
+		try {
+			return click(x, y, button(e.button())) || super.mouseClicked(e, doubleClick);
+		} finally {
+			doubleClicked = false;
+		}
 	}
 
 	@Override
@@ -168,7 +356,10 @@ abstract class Canvas extends NoctenScreen {
 	@Override
 	public boolean keyPressed(KeyEvent e) {
 		rawKey = e.key();
-		return key(legacy(e.key()), legacyMods(e)) || super.keyPressed(e);
+		int key = legacy(e.key()), mods = legacyMods(e);
+		if (key == 258 || (key >= 262 && key <= 265)) keyboard = true;
+		if (modalButtons != null) return modalKey(key, mods);
+		return key(key, mods) || super.keyPressed(e);
 	}
 
 	@Override

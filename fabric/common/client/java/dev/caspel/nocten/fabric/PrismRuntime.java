@@ -1,6 +1,7 @@
 package dev.caspel.nocten.fabric;
 
 import dev.caspel.nocten.core.PrismMix;
+import dev.caspel.nocten.core.PrismReloads;
 import dev.caspel.nocten.core.PrismStore;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -30,10 +31,18 @@ import net.minecraft.server.packs.repository.PackSource;
 public final class PrismRuntime {
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nocten-prism.properties");
 	private static PrismStore store;
-	/** The mix the loaded resources were built with (null: the game's own list). */
-	private static PrismMix applied;
+	/** Applied / pending / wanted mixes and overlapping requests (core {@link PrismReloads}, audit #04 and #05). */
+	private static final PrismReloads RELOADS = new PrismReloads();
 	private static String lastServer = "";
+	/** True while a reload Prism asked for is running (others, such as F3+T, finish when the loading overlay goes). */
+	private static boolean own;
+	/** The mix could not be built during the running reload (the game then loaded its own list). */
+	private static String buildFailed;
 	static String lastError;
+	/** Test hook: the next reload Prism starts fails as if the resource manager threw (audit #05 in game). */
+	public static boolean failNextReload;
+	/** Called on the render thread whenever a reload ends (the Prism screen refreshes). */
+	static Runnable onReloaded;
 
 	private PrismRuntime() {}
 
@@ -59,32 +68,79 @@ public final class PrismRuntime {
 	}
 
 	/** The mix in effect: this server's preset when "Only on this server" chose one, otherwise the active preset. */
-	static PrismMix effective() {
-		PrismStore s = store();
-		String fixed = s.server(server());
-		PrismMix m = fixed == null ? null : s.preset(fixed);
-		return m != null ? m : s.active();
-	}
+	static PrismMix effective() { return store().effective(server()); }
+
+	/** The mix the resources on screen were built with, recorded only after the reload succeeded (null: the game's own). */
+	static PrismMix applied() { return RELOADS.applied(); }
+
+	static boolean reloading() { return RELOADS.running(); }
+
+	/** The last reload failure, or null. */
+	static String reloadError() { return RELOADS.lastError(); }
+
+	static void clearReloadError() { RELOADS.clearError(); }
 
 	/** True when the resources on screen were not built with the mix in effect (Prism shows "Reload to apply"). */
-	static boolean needsReload() {
-		PrismMix e = effective();
-		return applied == null ? !e.isEmpty() : !sameEffect(applied, e);
+	static boolean needsReload() { return RELOADS.needsReload(effective()); }
+
+	/** True when {@code mix} would build different resources from the applied ones. */
+	static boolean needsReload(PrismMix mix) { return RELOADS.needsReload(mix); }
+
+	/** Reloads with the mix in effect; requests made while a reload runs are coalesced into one more. */
+	static void reload() {
+		PrismMix mix = effective();
+		if (RELOADS.request(mix)) start();
 	}
 
-	private static boolean sameEffect(PrismMix a, PrismMix b) {
-		return a.out().equals(b.out()) && a.in().equals(b.in()) && a.order().equals(b.order()) && a.choices().equals(b.choices());
+	/** The client's real resource reload (the same as F3+T), followed to its end: failures never count as applied. */
+	private static void start() {
+		Minecraft mc = Minecraft.getInstance();
+		own = true;
+		buildFailed = null;
+		java.util.concurrent.CompletableFuture<Void> f;
+		if (failNextReload) { failNextReload = false; f = java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("test failure: resource manager unavailable")); }
+		else try { f = mc.reloadResourcePacks(); }
+		catch (RuntimeException e) { f = java.util.concurrent.CompletableFuture.failedFuture(e); }
+		f.whenComplete((v, error) -> mc.execute(() -> {
+			own = false;
+			String why = error != null ? "Reload failed: " + rootMessage(error) : buildFailed;
+			PrismMix next = RELOADS.finished(why == null, why);
+			if (buildFailed != null) RELOADS.appliedDirectly(null); // the game loaded its own list instead
+			if (next != null) start();
+			if (onReloaded != null) onReloaded.run();
+		}));
 	}
 
-	/** The client's real resource reload (the same as F3+T). */
-	static void reload() { Minecraft.getInstance().reloadResourcePacks(); }
+	private static String rootMessage(Throwable t) {
+		while (t.getCause() != null && t.getCause() != t) t = t.getCause();
+		return t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+	}
 
-	/** Called every frame by the HUD: joining or leaving a server with its own mix reloads with that mix. */
+	/**
+	 * Called every frame by the HUD (and Prism): finishes reloads started elsewhere, then, on every server transition,
+	 * reloads whenever the mix in effect there builds different resources from the applied one, including going back
+	 * from a server's own mix to the global preset (audit #04). A short notice names the mix now in use.
+	 */
 	static void tick() {
+		Minecraft mc = Minecraft.getInstance();
+		if (RELOADS.running() && !own && mc.gui != null && mc.gui.overlay() == null) {
+			RELOADS.finished(true, null);
+			if (onReloaded != null) onReloaded.run();
+		}
+		if (RELOADS.running()) return; // decide once the reload in progress is over
 		String now = String.valueOf(server());
 		if (now.equals(lastServer)) return;
+		boolean first = lastServer.isEmpty();
 		lastServer = now;
-		if (store != null && needsReload() && store().server(server()) != null) reload();
+		if (store == null && first) store();
+		PrismMix next = RELOADS.onServer(store(), server());
+		if (next == null) return;
+		start();
+		try {
+			net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(mc.gui.toastManager(),
+				net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+				net.minecraft.network.chat.Component.literal("Prism"), net.minecraft.network.chat.Component.literal(next.name() + (next.isEmpty() ? " (your own pack list)" : "") + " restored"));
+		} catch (RuntimeException ignored) { /* the notice is a courtesy */ }
 	}
 
 	// ---- the pack list ----
@@ -121,7 +177,8 @@ public final class PrismRuntime {
 		List<PackResources> extra = new ArrayList<>(); // opened here for packs the mix puts in
 		try {
 			PrismMix mix = effective();
-			if (mix.isEmpty()) { applied = null; return opened; }
+			RELOADS.external(mix); // the reload in progress is building this mix (applied once it succeeds)
+			if (mix.isEmpty()) return opened;
 			List<String> selected = selectedIds(repo);
 			Set<String> locked = lockedIds(repo);
 			List<String> inUse = mix.inUse(selected, locked, new HashSet<>(repo.getAvailableIds()));
@@ -150,11 +207,11 @@ public final class PrismRuntime {
 			}
 			// Taken out: close what was opened for nothing.
 			for (var e : groups.entrySet()) if (selected.contains(e.getKey()) && !inUse.contains(e.getKey())) e.getValue().forEach(PackResources::close);
-			applied = mix;
 			return out;
 		} catch (RuntimeException e) {
 			lastError = "Prism mix not applied: " + e.getMessage();
-			applied = null;
+			buildFailed = lastError;
+			RELOADS.external(null);
 			for (PackResources r : extra) closeQuietly(r); // the game gets its own list back; what Prism opened is closed
 			return opened;
 		}

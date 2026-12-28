@@ -12,14 +12,19 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Nexus (ui/03-nexus.png): while open, the hotbar shows nine module icons instead of items, the selection node
- * moves over them (scroll wheel or the usual slot keys), and a glass panel above the hotbar names the command
- * under the node. Enter runs it, number keys 1 to 9 run a command directly, V or Esc closes. The real
+ * moves over them (scroll wheel, the hotbar keys, or Left / Right), and a glass panel above the hotbar names the command
+ * under the node. Enter runs it, the hotbar keys run a command directly, the Nexus key or Esc closes. The real
  * selected slot is restored while Nexus is open.
+ *
+ * <p>Learnability (audit #32): every icon has its slot number under it; the first five times Nexus opens (or always,
+ * Settings > Nexus) each command's name sits above its icon; the hints name the player's real key bindings; which
+ * command sits on which slot is chosen in Settings > Nexus.
  */
 final class NexusController {
 	private static final Nexus NEXUS = new Nexus();
 	private static final Runnable[] ACTIONS = new Runnable[9];
 	private static final String[] ICONS = {"hud", "item_lore", "studio", "theme", "nexus", "shift", "prism", "echo", "pulse"};
+	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Profile", "Prism", "Echo", "Motion"};
 	private static final String[] HELP = {
 		"HUD, item lore and accessibility", "Cycles Compact, Expanded, Original, Structured, Off", "Move HUD widgets on the world",
 		"Five themes, previewed on your HUD", "The Nocten menu", "Exploration or Combat settings", "Which pack wins for blocks, items, sounds",
@@ -28,11 +33,12 @@ final class NexusController {
 	private static final Supplier<String>[] VALUES = new Supplier[9];
 	private static int restore = -1, cursor = 4;
 	private static final boolean[] down = new boolean[9];
-	private static boolean enterDown;
+	private static boolean enterDown, leftDown, rightDown;
+	/** Names over the icons this time (first uses, or always). */
+	private static boolean labels;
 
 	static {
-		String[] labels = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Profile", "Prism", "Echo", "Motion"};
-		for (int i = 0; i < 9; i++) NEXUS.bind(i + 1, new Nexus.Command("nexus." + i, labels[i]));
+		for (int i = 0; i < 9; i++) NEXUS.bind(i + 1, new Nexus.Command("nexus." + i, NAMES[i]));
 		Minecraft mc = Minecraft.getInstance();
 		ACTIONS[0] = () -> HudBridge.show(mc, new SettingsScreen(null));
 		ACTIONS[1] = () -> { Settings.Profile p = NoctenState.settings().active(); LoreModel.Mode[] m = LoreModel.Mode.values(); NoctenState.update(p.withLoreMode(m[(p.loreMode().ordinal() + 1) % m.length])); };
@@ -56,6 +62,14 @@ final class NexusController {
 
 	private NexusController() {}
 
+	/** The name, icon and one-line help of a command (0..8). */
+	static String commandName(int cmd) { return NAMES[Math.clamp(cmd, 0, 8)]; }
+	static String commandIcon(int cmd) { return ICONS[Math.clamp(cmd, 0, 8)]; }
+	static String commandHelp(int cmd) { return HELP[Math.clamp(cmd, 0, 8)]; }
+
+	/** The command on a slot (0..8), as arranged in Settings > Nexus. */
+	private static int cmd(int slot) { return ClientPrefs.nexusCommand(slot); }
+
 	static boolean open() { return NEXUS.isOpen(); }
 
 	/** Closes Nexus and forgets the slot to restore and the cursor (leaving a world, dying, a screen opening). */
@@ -70,12 +84,17 @@ final class NexusController {
 		restore = NEXUS.isOpen() && mc.player != null ? mc.player.getInventory().getSelectedSlot() : -1;
 		cursor = restore >= 0 ? restore : 4;
 		java.util.Arrays.fill(down, true); // ignore keys held while opening
-		enterDown = true;
+		enterDown = leftDown = rightDown = true;
+		if (NEXUS.isOpen()) {
+			int mode = ClientPrefs.nexusLabels();
+			labels = mode == 1 || (mode == 0 && ClientPrefs.nexusUses() < 5);
+			ClientPrefs.countNexusUse();
+		}
 	}
 
-	private static void run(int i) {
+	private static void run(int slot) {
 		close();
-		ACTIONS[i].run();
+		ACTIONS[cmd(slot)].run();
 	}
 
 	/** Called every client tick. The slot keys and the wheel move the cursor; the real slot is put back. */
@@ -87,37 +106,76 @@ final class NexusController {
 			cursor = sel;
 			mc.player.getInventory().setSelectedSlot(restore);
 		}
+		// The player's own hotbar bindings (audit #32), not the physical 1 to 9.
 		for (int i = 0; i < 9; i++) {
-			boolean k = InputConstants.isKeyDown(InputConstants.KEY_1 + i);
+			var km = mc.options.keyHotbarSlots[i];
+			boolean k = km.isDown() || (keyIsDefault(km) && InputConstants.isKeyDown(InputConstants.KEY_1 + i));
 			if (k && !down[i]) { down[i] = true; run(i); return; }
 			if (!k) down[i] = false;
 		}
+		boolean left = InputConstants.isKeyDown(InputConstants.KEY_LEFT), right = InputConstants.isKeyDown(InputConstants.KEY_RIGHT);
+		if (left && !leftDown) cursor = Math.floorMod(cursor - 1, 9);
+		if (right && !rightDown) cursor = Math.floorMod(cursor + 1, 9);
+		leftDown = left;
+		rightDown = right;
 		boolean enter = InputConstants.isKeyDown(InputConstants.KEY_RETURN) || InputConstants.isKeyDown(InputConstants.KEY_NUMPADENTER);
 		if (enter && !enterDown) { enterDown = true; run(cursor); return; }
 		if (!enter) enterDown = false;
 		if (InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) close();
 	}
 
+	private static boolean keyIsDefault(net.minecraft.client.KeyMapping k) { return k.saveString().equals(k.getDefaultKey().getName()); }
+
 	static int cursor() { return cursor; }
 
-	/** Module icon in place of the hotbar item (centre in GUI units). */
+	/** Test hook: the command names are shown over the slots now. */
+	static boolean labelsShown() { return labels; }
+
+	/** A key mapping's key as the player sees it ("V", "Left Alt"), or "unbound". */
+	static String keyName(net.minecraft.client.KeyMapping k) {
+		if (k == null || k.isUnbound()) return "unbound";
+		return k.getTranslatedKeyMessage().getString();
+	}
+
+	/** "1 to 9" from the real hotbar bindings, or "hotbar keys" when they are not a plain run. */
+	static String slotKeys() {
+		var keys = Minecraft.getInstance().options.keyHotbarSlots;
+		return keyName(keys[0]) + " to " + keyName(keys[8]);
+	}
+
+	/** Module icon in place of the hotbar item (centre in GUI units), its slot number under it, its name over it. */
 	static void slotIcon(GuiGraphicsExtractor g, int slot, double cx, double cy, double u, Themes.Colors c) {
 		boolean on = slot - 1 == cursor;
+		int command = cmd(slot - 1);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
 		float x = (float) (cx / u), y = (float) (cy / u), s = on ? 13 : 12;
-		Ui.icon(g, ICONS[slot - 1], x - s / 2 + 0.5f, y - s / 2 + 0.5f, s, Ui.alpha(0x80, c.shadow()));
-		Ui.icon(g, ICONS[slot - 1], x - s / 2, y - s / 2, s, on ? Ui.solid(c.selection()) : Ui.solid(Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
+		Ui.icon(g, ICONS[command], x - s / 2 + 0.5f, y - s / 2 + 0.5f, s, Ui.alpha(0x80, c.shadow()));
+		Ui.icon(g, ICONS[command], x - s / 2, y - s / 2, s, on ? Ui.solid(c.selection()) : Ui.solid(Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
+		String num = keyName(Minecraft.getInstance().options.keyHotbarSlots[slot - 1]);
+		if (num.length() > 3) num = Integer.toString(slot);
+		Ui.textCenter(g, num, x, y + 7.4f, 0.62f, on ? Ui.WHITE : Ui.alpha(0xC0, 0xFFFFFF), Ui.STRONG);
 		g.pose().popMatrix();
 	}
 
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, HotbarLayout lay, Themes.Colors c, int cx, double u) {
 		if (!NEXUS.isOpen()) return;
+		int command = cmd(cursor);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		float w = 231, h = 38, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
+		float w = 231, h = labels ? 56 : 38, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
 		Ui.glass(g, x, y, w, h, 0xE0);
-		String label = NEXUS.binding(cursor + 1).label(), value = VALUES[cursor].get();
+		if (labels) { // every command's name, over its own slot (first uses, or always: Settings > Nexus)
+			float cxg = (float) (cx / u);
+			Ui.rect(g, x + 8, y + 35, w - 16, 0.6f, Ui.alpha(0x30, 0xFFFFFF));
+			for (int s = 1; s <= 9; s++) {
+				int cs = cmd(s - 1);
+				boolean on = s - 1 == cursor;
+				float lx = cxg + (float) HotbarLayout.slotX(s), ly = y + 38.5f + (s % 2 == 0 ? 8 : 0);
+				Ui.textCenter(g, NAMES[cs], lx, ly, 0.62f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			}
+		}
+		String label = NAMES[command], value = VALUES[command].get();
 		Ui.diamond(g, x + 12, y + 11.5f, 8, Ui.solid(c.structure()));
 		Ui.diamond(g, x + 12, y + 11.5f, 5.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
 		Ui.diamond(g, x + 12, y + 11.5f, 2.6f, Ui.solid(c.structure()));
@@ -125,9 +183,9 @@ final class NexusController {
 		if (value != null) Ui.text(g, value, x + 22 + tw + 5, y + 7.2f, Ui.BODY, Ui.link(), Ui.STRONG);
 		float kw = Ui.keycapsWidth("Enter", "open");
 		Ui.keycap(g, x + w - 8 - kw, y + 7.2f, "Enter", "open");
-		Ui.text(g, HELP[cursor], x + 8, y + 23.5f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		String keys = "1 to 9   ·   V close";
-		Ui.textRight(g, keys, x + w - 8, y + 23.5f, Ui.BODY, Ui.faint(), Ui.STRONG);
+		Ui.text(g, HELP[command], x + 8, y + 23.5f, Ui.BODY, Ui.dim(), Ui.STRONG);
+		String keys = slotKeys() + " · ← → · " + keyName(NoctenClient.openNexus) + " close";
+		Ui.textRight(g, keys, x + w - 8, y + 23.5f, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		Ui.rect(g, x + w / 2 - 6.5f, y + h - 1.3f, 13, 1.3f, Ui.solid(c.structure()));
 		g.pose().popMatrix();
 	}

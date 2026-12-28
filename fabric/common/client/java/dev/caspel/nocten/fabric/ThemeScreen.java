@@ -1,36 +1,56 @@
 package dev.caspel.nocten.fabric;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.ThemeStyle;
 import dev.caspel.nocten.core.ThemeStyle.Role;
 import dev.caspel.nocten.core.Themes;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.resources.Identifier;
 
 /**
- * Theme editor, laid out as ui/09-theme.png on the sharp world: a frosted panel with Material / Shape / Type / Motion,
- * the five colour roles hanging on a thread across the top, the chosen role's Hue / Color / Light with "Match others to
- * this hue", and four scene thumbnails with the live, measured contrast of the pennant text.
+ * Theme editor, laid out as ui/09-theme.png on the sharp world: a panel with Material / Shape / Type / Motion, the five
+ * colour roles hanging on a thread across the top, the chosen role's Hue / Color / Light with "Match others to this
+ * hue", and four scene thumbnails with the live, measured contrast of the pennant text.
  *
- * <p>Every change is a draft shown live on the real HUD (NoctenState.draft) and in this screen. Enter or "Back to menu"
- * saves it to config/nocten.properties for the chosen scope ("All profiles" or one profile); Esc throws it away.
+ * <p>Every change is a draft shown live on the real HUD (NoctenState.draft). Editing one profile previews that profile
+ * (audit #26). Enter or "Back to menu" saves it for the chosen scope; Esc with changes asks Save, Discard or Continue
+ * editing (audit #09). Ctrl+Z / Ctrl+Y undo and redo every change.
+ *
+ * <p>Colour editing (audit #27): click the hex to type one (or paste with Ctrl+V; Ctrl+C copies), click the role's
+ * swatch for a saturation / light square with a hue strip, before / now swatches, recent colours and a per-role reset;
+ * a double click on any slider restores its default. Colours outside a role's safe range show the colour actually used.
+ *
+ * <p>Keyboard (audit #11): Tab and Shift+Tab move between the tabs, the panel rows, the roles, the inspector, the
+ * buttons and the scenes; arrows move inside each; Enter or Space acts. PageUp / PageDown switch tabs, 1-5 pick a role.
  */
 public final class ThemeScreen extends Canvas {
 	/** Text size of ui/07 and ui/09, measured on the references (about 7.8 gu cap-to-descender). */
 	private static final float T = 0.82f;
 	private static final String[] TABS = {"Material", "Shape", "Type", "Motion"};
 	private static final String[] SCENES = {"Day", "Snow", "Night", "Combat"};
-	/** Average colour of each scene thumbnail (printed by tools/gen_sprites.py). */
+	/** Average colour of each scene thumbnail (printed by tools/gen_sprites.py); used until the scene is sampled. */
 	private static final int[] SCENE_AVG = {0x7B9A7F, 0xBBC3CD, 0x423C27, 0x71605E};
 	private static final String[] CHANNELS = {"Hue", "Color", "Light"};
+	private static final int TABZ = 0, PANEL = 1, ROLES = 2, INSPECTOR = 3, BUTTONS = 4, SCENEZ = 5, ZONES = 6;
 
-	/** A row of the panel: a slider (value 0..1 with a label) or a choice that cycles. */
+	/** A row of the panel: a slider (value 0..1 with a label) or a choice that cycles; reset gives its default back. */
 	private record Row(String label, boolean slider, java.util.function.DoubleSupplier t, java.util.function.Supplier<String> value,
-			java.util.function.DoubleConsumer set, java.util.function.IntConsumer step) {}
+			java.util.function.DoubleConsumer set, java.util.function.IntConsumer step, Runnable reset) {}
+
+	/** One undoable state of the editor. */
+	private record Snap(Settings.Profile work, boolean style, boolean curve, boolean reduced) {}
 
 	private final Settings orig;
 	private Settings.Profile work;
@@ -38,18 +58,26 @@ public final class ThemeScreen extends Canvas {
 	private String scope;
 	private boolean styleTouched, curveTouched, reducedTouched;
 
-	private int tab, role;
+	private int tab, role, zone = PANEL, button, scene;
 	/** Keyboard focus: 0..rows-1 panel rows, then the three inspector channels, then "Match others". */
 	private int focus;
 	/** Open dropdown: 0 none, 1 presets, 2 scope. */
-	private int open;
-	private int dragging = -1; // panel row, or 100 + channel
+	private int open, menuFocus;
+	private int dragging = -1; // panel row, or 100 + channel, 200 picker square, 201 hue strip
 	private double lastMx = -1, lastMy = -1;
+	private final Deque<Snap> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
+	/** Hex being typed, or null. */
+	private String hexEdit;
+	private boolean picker;
+	private int pickerBefore = -1;
+	private int expanded = -1;
+	private String clampNote;
+	private long clampUntil;
 
-	private Ui.Rect[] tabBoxes = new Ui.Rect[TABS.length], roleBoxes = new Ui.Rect[Role.values().length];
-	private final List<Ui.Rect> rowBoxes = new ArrayList<>(), sliderBoxes = new ArrayList<>(), menuBoxes = new ArrayList<>();
+	private Ui.Rect[] tabBoxes = new Ui.Rect[TABS.length], roleBoxes = new Ui.Rect[Role.values().length], sceneBoxes = new Ui.Rect[SCENES.length];
+	private final List<Ui.Rect> rowBoxes = new ArrayList<>(), sliderBoxes = new ArrayList<>(), menuBoxes = new ArrayList<>(), recentBoxes = new ArrayList<>();
 	private final Ui.Rect[] channelBoxes = new Ui.Rect[3];
-	private Ui.Rect matchBox, presetsBox, scopeBox, resetBox, backBox;
+	private Ui.Rect matchBox, presetsBox, scopeBox, resetBox, backBox, hexBox, swatchBox, squareBox, hueBox, roleResetBox, inspectorBox;
 	private final List<float[]> frosted = new ArrayList<>();
 
 	public ThemeScreen() { this(null); }
@@ -68,19 +96,23 @@ public final class ThemeScreen extends Canvas {
 	private void setTab(int i) {
 		tab = Math.floorMod(i, TABS.length);
 		focus = 0;
+		if (zone == INSPECTOR) zone = PANEL;
 		dragging = -1;
 		rowBoxes.clear();
 		sliderBoxes.clear();
+		narrate("Tab " + TABS[tab]);
 	}
 
 	/** Test hooks: the focused row, and the gu centre of a panel row's label after the first frame. */
 	public int focus() { return focus; }
+	public int zone() { return zone; }
 	public float[] rowPoint(int row) {
 		if (row >= rowBoxes.size()) return null;
 		Ui.Rect b = rowBoxes.get(row);
 		return new float[] {b.x() + 14, b.y() + b.h() / 2};
 	}
 	public ThemeScreen role(int i) { role = Math.floorMod(i, Role.values().length); return this; }
+	public ThemeScreen scope(String id) { setScope(id); return this; }
 
 	/** Gu position of a panel slider at value t (for the game test's real mouse drag). */
 	public static float[] sliderPoint(int row, double t) { return new float[] {69 + 43 * (float) t, 41.4f + row * 18}; }
@@ -92,6 +124,16 @@ public final class ThemeScreen extends Canvas {
 	}
 
 	public float[] matchPoint() { return matchBox == null ? null : new float[] {matchBox.x() + 20, matchBox.y() + matchBox.h() / 2}; }
+	public float[] hexPoint() { return hexBox == null ? null : new float[] {hexBox.x() + hexBox.w() / 2, hexBox.y() + hexBox.h() / 2}; }
+	public float[] swatchPoint() { return swatchBox == null ? null : new float[] {swatchBox.x() + swatchBox.w() / 2, swatchBox.y() + swatchBox.h() / 2}; }
+	/** A point on the picker's saturation / light square (s, l in 0..1), after it opened. */
+	public float[] squarePoint(double s, double l) {
+		return squareBox == null ? null : new float[] {squareBox.x() + (float) s * squareBox.w(), squareBox.y() + (1 - (float) l) * squareBox.h()};
+	}
+	public float[] scenePoint(int i) { return sceneBoxes[i] == null ? null : new float[] {sceneBoxes[i].x() + 20, sceneBoxes[i].y() + 10}; }
+	public int expandedScene() { return expanded; }
+	public boolean pickerOpen() { return picker; }
+	public String roleHex() { return String.format(Locale.ROOT, "#%06X", roleColor(NoctenState.colors(), Role.values()[role])); }
 
 	@Override
 	boolean hudChrome() { return false; }
@@ -101,7 +143,37 @@ public final class ThemeScreen extends Canvas {
 
 	private ThemeStyle style() { return work.style(); }
 
-	private void setStyle(ThemeStyle s) { work = work.withStyle(s); styleTouched = true; push(); }
+	// ---- draft, undo ----
+	private Snap snap() { return new Snap(work, styleTouched, curveTouched, reducedTouched); }
+
+	private void restoreSnap(Snap s) {
+		work = s.work();
+		styleTouched = s.style();
+		curveTouched = s.curve();
+		reducedTouched = s.reduced();
+		push();
+	}
+
+	/** Records the state before a change (one step per click, key, or whole drag). */
+	private void checkpoint() {
+		Snap s = snap();
+		if (!undo.isEmpty() && undo.peek().equals(s)) return;
+		undo.push(s);
+		while (undo.size() > 64) undo.removeLast();
+		redo.clear();
+	}
+
+	private void undoStep() { if (!undo.isEmpty()) { redo.push(snap()); restoreSnap(undo.pop()); narrate("Undone"); } }
+	private void redoStep() { if (!redo.isEmpty()) { undo.push(snap()); restoreSnap(redo.pop()); narrate("Redone"); } }
+
+	private boolean changed() { return styleTouched || curveTouched || reducedTouched; }
+
+	private void setStyle(ThemeStyle s) {
+		if (dragging < 0) checkpoint();
+		work = work.withStyle(s);
+		styleTouched = true;
+		push();
+	}
 
 	/** Shows the draft live: the working profile's touched values in every profile of the scope. */
 	private void push() {
@@ -117,7 +189,45 @@ public final class ThemeScreen extends Canvas {
 		NoctenState.draft(new Settings(orig.activeProfile(), profiles));
 	}
 
-	private void save() { push(); NoctenState.commitDraft(); }
+	private void save() {
+		push();
+		NoctenState.commitDraft();
+		NoctenState.previewProfile(null);
+	}
+
+	/** Leaves: unchanged returns at once; changed asks Save, Discard or Continue editing. */
+	private void leave() {
+		if (!changed()) { discardAndClose(); return; }
+		modal("Save your theme?", "You changed the theme" + (scope == null ? " for every profile" : " for " + SettingsScreen.cap(scope))
+				+ ". Save keeps it, Discard puts the saved theme back.", new String[] {"Save", "Discard", "Continue editing"},
+			i -> { if (i == 0) { save(); super.onClose(); } else if (i == 1) discardAndClose(); });
+	}
+
+	private void discardAndClose() {
+		NoctenState.cancelDraft();
+		NoctenState.previewProfile(null);
+		super.onClose();
+	}
+
+	private void setScope(String id) {
+		scope = id;
+		// Preview the profile being edited (audit #26); All profiles previews the one in use.
+		NoctenState.previewProfile(id);
+		if (!changed() && id != null && orig.profiles().containsKey(id)) work = orig.profiles().get(id);
+		if (changed() && id != null) toast("Your changes now apply to " + SettingsScreen.cap(id), null);
+		push();
+	}
+
+	/** True when the profiles in scope do not share one theme (shown as "Mixed"). */
+	private boolean mixed() {
+		if (scope != null) return false;
+		ThemeStyle first = null;
+		for (Settings.Profile p : orig.profiles().values()) {
+			if (first == null) first = p.style();
+			else if (!first.equals(p.style())) return true;
+		}
+		return false;
+	}
 
 	// ---- rows of each tab: real tokens, honoured by the HUD and every screen ----
 	private List<Row> rows() {
@@ -125,26 +235,40 @@ public final class ThemeScreen extends Canvas {
 		ThemeStyle.Material m = s.material();
 		ThemeStyle.Shape sh = s.shape();
 		ThemeStyle.Type ty = s.type();
+		ThemeStyle.Material dm = ThemeStyle.Material.DEFAULT;
 		return switch (tab) {
 			case 0 -> List.of(
-				slider("Tint", m.tint() / 200.0, m.tint() + "%", t -> setStyle(s.withMaterial(new ThemeStyle.Material((int) Math.round(t * 40) * 5, m.blur(), m.edge(), m.shadow())))),
-				slider("Blur", m.blur() / 10.0, Integer.toString(m.blur()), t -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), (int) Math.round(t * 10), m.edge(), m.shadow())))),
-				slider("Edge light", m.edge() / 200.0, m.edge() + "%", t -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), m.blur(), (int) Math.round(t * 40) * 5, m.shadow())))),
-				slider("Shadow", m.shadow() / 200.0, m.shadow() + "%", t -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), m.blur(), m.edge(), (int) Math.round(t * 40) * 5)))));
+				slider("Tint", m.tint() / 200.0, m.tint() + "%", t -> setStyle(s.withMaterial(new ThemeStyle.Material((int) Math.round(t * 40) * 5, m.blur(), m.edge(), m.shadow()))),
+					() -> setStyle(s.withMaterial(new ThemeStyle.Material(dm.tint(), m.blur(), m.edge(), m.shadow())))),
+				slider("Blur", m.blur() / 10.0, Integer.toString(m.blur()), t -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), (int) Math.round(t * 10), m.edge(), m.shadow()))),
+					() -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), dm.blur(), m.edge(), m.shadow())))),
+				slider("Edge light", m.edge() / 200.0, m.edge() + "%", t -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), m.blur(), (int) Math.round(t * 40) * 5, m.shadow()))),
+					() -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), m.blur(), dm.edge(), m.shadow())))),
+				slider("Shadow", m.shadow() / 200.0, m.shadow() + "%", t -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), m.blur(), m.edge(), (int) Math.round(t * 40) * 5))),
+					() -> setStyle(s.withMaterial(new ThemeStyle.Material(m.tint(), m.blur(), m.edge(), dm.shadow())))));
 			case 1 -> List.of(
 				choice("Slot", sh.slot().label(), d -> setStyle(s.withShape(new ThemeStyle.Shape(cycle(ThemeStyle.Node.values(), sh.slot(), d), sh.corners(), sh.weight())))),
 				choice("Corners", sh.corners().label(), d -> setStyle(s.withShape(new ThemeStyle.Shape(sh.slot(), cycle(ThemeStyle.Corners.values(), sh.corners(), d), sh.weight())))),
-				slider("Weight", (sh.weight() - 50) / 150.0, sh.weight() + "%", t -> setStyle(s.withShape(new ThemeStyle.Shape(sh.slot(), sh.corners(), 50 + (int) Math.round(t * 30) * 5)))),
-				slider("Curve", work.curvature() / 1.6, Math.round(work.curvature() * 100) + "%", t -> { work = work.withCurvature(Math.round(t * 16) / 10.0); curveTouched = true; push(); }));
+				slider("Weight", (sh.weight() - 50) / 150.0, sh.weight() + "%", t -> setStyle(s.withShape(new ThemeStyle.Shape(sh.slot(), sh.corners(), 50 + (int) Math.round(t * 30) * 5))),
+					() -> setStyle(s.withShape(new ThemeStyle.Shape(sh.slot(), sh.corners(), ThemeStyle.Shape.DEFAULT.weight())))),
+				slider("Curve", work.curvature() / 1.6, Math.round(work.curvature() * 100) + "%", t -> setCurve(Math.round(t * 16) / 10.0), () -> setCurve(1)));
 			case 2 -> List.of(
 				choice("Titles", short_(ty.titles()), d -> setStyle(s.withType(new ThemeStyle.Type(cycle(ThemeStyle.Type.TITLE_FACES, ty.titles(), d), ty.text(), ty.names(), ty.semibold())))),
 				choice("Text", short_(ty.text()), d -> setStyle(s.withType(new ThemeStyle.Type(ty.titles(), cycle(ThemeStyle.Type.TEXT_FACES, ty.text(), d), ty.names(), ty.semibold())))),
 				choice("Weight", ty.semibold() ? "Semibold" : "Medium", d -> setStyle(s.withType(new ThemeStyle.Type(ty.titles(), ty.text(), ty.names(), !ty.semibold())))),
 				choice("Item names", short_(ty.names()), d -> setStyle(s.withType(new ThemeStyle.Type(ty.titles(), ty.text(), cycle(ThemeStyle.Type.NAME_FACES, ty.names(), d), ty.semibold())))));
 			default -> List.of(
-				slider("Stiffness", (s.motion().stiffness() - 50) / 150.0, s.motion().stiffness() + "%", t -> setStyle(s.withMotion(new ThemeStyle.Motion(50 + (int) Math.round(t * 30) * 5)))),
-				choice("Reduced", work.reducedMotion() ? "On" : "Off", d -> { work = work.withReducedMotion(!work.reducedMotion()); reducedTouched = true; push(); }));
+				slider("Stiffness", (s.motion().stiffness() - 50) / 150.0, s.motion().stiffness() + "%", t -> setStyle(s.withMotion(new ThemeStyle.Motion(50 + (int) Math.round(t * 30) * 5))),
+					() -> setStyle(s.withMotion(ThemeStyle.Motion.DEFAULT))),
+				choice("Reduced", work.reducedMotion() ? "On" : "Off", d -> { checkpoint(); work = work.withReducedMotion(!work.reducedMotion()); reducedTouched = true; push(); }));
 		};
+	}
+
+	private void setCurve(double v) {
+		if (dragging < 0) checkpoint();
+		work = work.withCurvature(v);
+		curveTouched = true;
+		push();
 	}
 
 	private static String short_(ThemeStyle.Face f) {
@@ -155,12 +279,12 @@ public final class ThemeScreen extends Canvas {
 
 	private static <E> E cycle(List<E> all, E now, int d) { return all.get(Math.floorMod(all.indexOf(now) + (d == 0 ? 1 : d), all.size())); }
 
-	private Row slider(String label, double t, String value, java.util.function.DoubleConsumer set) {
-		return new Row(label, true, () -> t, () -> value, set, d -> set.accept(Math.clamp(t + d * 0.025, 0, 1)));
+	private Row slider(String label, double t, String value, java.util.function.DoubleConsumer set, Runnable reset) {
+		return new Row(label, true, () -> t, () -> value, set, d -> set.accept(Math.clamp(t + d * 0.025, 0, 1)), reset);
 	}
 
 	private Row choice(String label, String value, java.util.function.IntConsumer step) {
-		return new Row(label, false, () -> 0, () -> value, t -> {}, step);
+		return new Row(label, false, () -> 0, () -> value, t -> {}, step, null);
 	}
 
 	// ---- drawing ----
@@ -169,18 +293,26 @@ public final class ThemeScreen extends Canvas {
 		Themes.Colors c = NoctenState.colors();
 		hover();
 		frosted.clear();
+		// ui/09: the upper part of the world darkens a little behind the palette, fading out by y = 80 (audit #25).
+		Ui.fadeDown(g, 0, 0, W, 80, Ui.alpha(Ui.highContrast() ? 0xD0 : 0x78, c.background()));
 		panel(g, c);
 		float l = 153, r = Math.min(524, W - 115);
 		thread(g, c, l, r);
 		inspector(g, c, (l + r) / 2 - 81, 66.6f);
 		thumbnails(g, c);
 		NoctenHud.previewPennant(g, W / 2f, W);
+		if (picker) picker(g, c);
 		menu(g, c);
+		if (expanded >= 0) expandedScene(g, c);
+		if (clampNote != null && System.currentTimeMillis() < clampUntil && inspectorBox != null)
+			Ui.tooltip(g, clampNote, inspectorBox.x(), inspectorBox.y() + inspectorBox.h() + 4, inspectorBox.w(), 1, W);
+		Row fr = focus < rows().size() ? rows().get(focus) : null;
+		if (fr != null && zone == PANEL) narrateFocus(fr.label() + ", " + fr.value().get());
 	}
 
 	private void panel(GuiGraphicsExtractor g, Themes.Colors c) {
 		float x = 9, y = 9.6f, w = 136, h = 144;
-		Ui.glass(g, x, y, w, h, 0xC8);
+		Ui.panel(g, x, y, w, h);
 		frosted.add(new float[] {x, y, w, h});
 		// tabs spread across the panel, the chosen one underlined
 		float total = 0;
@@ -191,6 +323,7 @@ public final class ThemeScreen extends Canvas {
 			float tw = Ui.text(g, TABS[i], tx, y + 8.6f, T, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			if (on) Ui.rect(g, tx, y + 19.6f, tw, 1, Ui.solid(c.structure()));
 			tabBoxes[i] = new Ui.Rect(tx - 3, y + 4, tw + 6, 18);
+			ring(g, "tab" + i, new Ui.Rect(tx - 1, y + 6.5f, tw + 2, 15), zone == TABZ && on);
 			tx += tw + gap;
 		}
 		rowBoxes.clear();
@@ -201,7 +334,8 @@ public final class ThemeScreen extends Canvas {
 			Row row = rows.get(i);
 			float cy = 41.4f + i * 18;
 			boolean on = focus == i;
-			rowBoxes.add(new Ui.Rect(x + 3, cy - 8, w - 6, 16));
+			Ui.Rect rb = new Ui.Rect(x + 3, cy - 8, w - 6, 16);
+			rowBoxes.add(rb);
 			Ui.marker(g, x + 11, cy, on);
 			Ui.text(g, row.label(), x + 19, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 			Ui.textRight(g, row.value().get(), right, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
@@ -213,15 +347,24 @@ public final class ThemeScreen extends Canvas {
 				float vw = Ui.width(row.value().get(), Ui.STRONG, T);
 				Ui.textRight(g, "‹", right - vw - 4, cy - 3.9f, T, on ? Ui.link() : Ui.faint(), Ui.STRONG);
 			}
+			ring(g, "row" + i, rb, zone == PANEL && on);
 		}
 		Ui.hairline(g, x + 7, y + 97.8f, w - 14);
 		presetsBox = box(g, c, x + 7.5f, y + 100.8f, 49.5f, "Presets", open == 1);
 		scopeBox = box(g, c, x + 63, y + 100.8f, 54, scope == null ? "All profiles" : SettingsScreen.cap(scope), open == 2);
-		float by = y + h - 16.4f;
+		ring(g, "presets", presetsBox, zone == BUTTONS && button == 0);
+		ring(g, "scope", scopeBox, zone == BUTTONS && button == 1);
+		// What the HUD shows now: the profile being edited (audit #26), or that the profiles differ.
+		String pv = scope != null ? "Previewing " + SettingsScreen.cap(scope) : mixed() ? "Profiles differ; saving sets them all" : null;
+		if (pv != null) Ui.text(g, pv, x + 7.5f, y + 118.6f, Ui.SMALL, scope != null ? Ui.link() : Ui.dim(), Ui.STRONG);
+		float by = y + h - 13.4f;
 		Ui.text(g, "Reset theme", x + 7.2f, by, T, Ui.link(), Ui.STRONG);
 		resetBox = new Ui.Rect(x + 4, by - 3, 60, 14);
 		Ui.textRight(g, "Back to menu", right, by, T, Ui.link(), Ui.STRONG);
 		backBox = new Ui.Rect(right - 62, by - 3, 64, 14);
+		ring(g, "reset", new Ui.Rect(x + 5.5f, by - 1.5f, 52, 11), zone == BUTTONS && button == 2);
+		ring(g, "back", new Ui.Rect(right - 56, by - 1.5f, 57, 11), zone == BUTTONS && button == 3);
+		if (changed()) Ui.diamond(g, x + w - 6, y + 6, 3.4f, Ui.solid(c.selection())); // unsaved changes
 	}
 
 	/** ui/09's slider: a thin track in the thread colour up to a white diamond knob, faint after it. */
@@ -230,7 +373,7 @@ public final class ThemeScreen extends Canvas {
 		Ui.rect(g, x, cy - 0.45f, w, 0.9f, Ui.alpha(0x50, 0xFFFFFF));
 		Ui.rect(g, x, cy - 0.45f, k, 0.9f, Ui.solid(c.structure()));
 		Ui.knob(g, x + k, cy, focus ? 7.6f : 6.6f, true);
-		return new Ui.Rect(x - 5, cy - 7, w + 10, 14);
+		return new Ui.Rect(x - 5, cy - 8, w + 10, 16);
 	}
 
 	/** The dropdown boxes of ui/09: a dark rounded box, the label and a chevron. */
@@ -248,38 +391,53 @@ public final class ThemeScreen extends Canvas {
 	private static float sag(float t) { float d = 2 * t - 1; return 4.5f + 19.5f * (1 - d * d); }
 
 	private void thread(GuiGraphicsExtractor g, Themes.Colors c, float l, float r) {
-		int n = Math.round(r - l);
-		for (int i = 0; i <= n; i++) {
-			float t = i / (float) n, y = sag(t);
-			Ui.rect(g, l + i, y - 0.7f, 1, 2.2f, Ui.alpha(Ui.shade(0.32f), c.shadow()));
-			Ui.rect(g, l + i, y - 0.3f, 1, 0.9f, Ui.alpha(0xE0, c.structure()));
-		}
+		// The thread as joined rotated strokes (audit #13), not a staircase of 1-gu steps.
+		int segs = 48;
+		float[] xs = new float[segs + 1], ys = new float[segs + 1], ysh = new float[segs + 1];
+		for (int i = 0; i <= segs; i++) { float t = i / (float) segs; xs[i] = l + t * (r - l); ys[i] = sag(t); ysh[i] = ys[i] + 0.5f; }
+		Ui.polyline(g, xs, ysh, 2.2f, Ui.alpha(Ui.shade(0.32f), c.shadow()));
+		Ui.polyline(g, xs, ys, 0.9f, Ui.alpha(0xE0, c.structure()));
 		Role[] roles = Role.values();
+		float n = r - l;
 		for (int k = 0; k < roles.length; k++) {
 			float t = 0.135f + k * 0.1825f, x = l + t * n, y = sag(t);
 			boolean on = k == role;
 			float s = on ? 20 : 17;
+			// soft ambient shadow and a white outline on every swatch (audit #25)
+			Ui.spriteN(g, "soft", x - s / 2 - 10, y - s / 2 - 8, s + 20, s + 20, Ui.alpha(Ui.shade(0.45f), c.shadow()));
 			Ui.diamond(g, x, y, s + 2.6f, Ui.alpha(Ui.shade(0.75f), c.shadow()));
 			Ui.diamond(g, x, y, s, Ui.solid(roleColor(c, roles[k])));
-			Ui.diamondRing(g, x, y, s, on ? Ui.WHITE : Ui.alpha(0x90, 0xFFFFFF));
-			Ui.textCenter(g, roles[k].label(), x, y + s / 2 + 3.2f, T, Ui.WHITE, Ui.STRONG);
+			Ui.diamondRing(g, x, y, s, on ? Ui.WHITE : Ui.alpha(0xC8, 0xFFFFFF));
+			String label = roles[k].label();
+			float lw = Ui.width(label, Ui.STRONG, T);
+			Ui.protect(g, x - lw / 2, y + s / 2 + 3.2f, lw, 8); // role names stay readable on a bright sky (audit #03)
+			Ui.textCenter(g, label, x, y + s / 2 + 3.2f, T, Ui.WHITE, Ui.STRONG);
 			roleBoxes[k] = new Ui.Rect(x - 20, y - s / 2 - 2, 40, s + 18);
+			ring(g, "role" + k, new Ui.Rect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2), zone == ROLES && on);
 		}
 	}
 
 	private void inspector(GuiGraphicsExtractor g, Themes.Colors c, float x, float y) {
 		float w = 142.5f, h = 94.5f;
-		Ui.glass(g, x, y, w, h, 0xC8);
+		Ui.panel(g, x, y, w, h);
+		inspectorBox = new Ui.Rect(x, y, w, h);
 		frosted.add(new float[] {x, y, w, h});
 		Role r = Role.values()[role];
 		ThemeStyle.Hsl v = style().role(r);
 		int rgb = roleColor(c, r);
-		Ui.diamondRing(g, x + 10.6f, y + 12.6f, 6.4f, Ui.alpha(0x90, 0xFFFFFF));
+		// the swatch opens the colour picker
+		swatchBox = new Ui.Rect(x + 3, y + 5, 15, 15);
+		Ui.diamond(g, x + 10.6f, y + 12.6f, 8.4f, Ui.solid(rgb));
+		Ui.diamondRing(g, x + 10.6f, y + 12.6f, 8.4f, picker ? Ui.WHITE : Ui.alpha(0x90, 0xFFFFFF));
 		Ui.textCenter(g, r.label(), x + 54, y + 8, T, Ui.WHITE, Ui.STRONG);
-		String hex = String.format(Locale.ROOT, "#%06X", rgb);
-		float hw = Ui.width(hex, Ui.STRONG, T);
-		Ui.text(g, hex, x + 125.4f - hw, y + 8, T, Ui.WHITE, Ui.STRONG);
-		Ui.rect(g, x + 125.4f - hw - 1, y + 19.2f, hw + 7, 0.7f, Ui.alpha(0x60, 0xFFFFFF));
+		String hex = hexEdit != null ? "#" + hexEdit : String.format(Locale.ROOT, "#%06X", rgb);
+		float hw = Ui.width(hexEdit != null ? "#BBBBBB" : hex, Ui.STRONG, T);
+		float hx = x + 125.4f - hw;
+		hexBox = new Ui.Rect(hx - 3, y + 4, hw + 10, 16);
+		if (hexEdit != null) Ui.glassShape(g, hx - 3, y + 4, hw + 10, 15, Ui.alpha(0xC0, c.background()), Ui.alpha(0xB0, c.selection()));
+		float tw = Ui.text(g, hex, hx, y + 8, T, Ui.WHITE, Ui.STRONG);
+		if (hexEdit != null && (System.currentTimeMillis() / 530) % 2 == 0) Ui.rect(g, hx + tw + 0.5f, y + 6.6f, 0.8f, 9, Ui.solid(c.structure()));
+		Ui.rect(g, hx - 1, y + 19.2f, hw + 7, 0.7f, Ui.alpha(0x60, 0xFFFFFF));
 		String[] vals = {v.h() + "°", v.s() + "%", v.l() + "%"};
 		double[] ts = {v.h() / 359.0, v.s() / 100.0, v.l() / 100.0};
 		int[][] stops = {
@@ -293,15 +451,100 @@ public final class ThemeScreen extends Canvas {
 			Ui.gradientTrack(g, x + 45.4f, cy, 66.6f, stops[i], ts[i]);
 			if (on) Ui.diamondRing(g, x + 45.4f + (float) ts[i] * 66.6f, cy, 9.5f, Ui.solid(c.selection()));
 			Ui.textRight(g, vals[i], x + 135, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
-			channelBoxes[i] = new Ui.Rect(x + 40, cy - 7, 77, 14);
+			channelBoxes[i] = new Ui.Rect(x + 40, cy - 8, 77, 16);
+			ring(g, "ch" + i, new Ui.Rect(x + 4, cy - 7, w - 8, 14), zone == INSPECTOR && on);
 		}
 		boolean mOn = focus == rows().size() + 3;
 		float mw = Ui.text(g, "Match others to this hue", x + 6.7f, y + 78, T, mOn ? Ui.WHITE : Ui.link(), Ui.STRONG);
 		if (mOn) Ui.rect(g, x + 6.7f, y + 88.6f, mw, 0.8f, Ui.solid(c.structure()));
 		matchBox = new Ui.Rect(x + 4, y + 75, mw + 6, 14);
+		ring(g, "match", new Ui.Rect(x + 5, y + 76, mw + 3, 12), zone == INSPECTOR && mOn);
+		// per-role reset, only when the role differs from its preset
+		roleResetBox = null;
+		if (!v.equals(ThemeStyle.of(style().base()).role(r))) {
+			float rw = Ui.width("Reset " + r.label(), Ui.STRONG, Ui.SMALL);
+			Ui.text(g, "Reset " + r.label(), x + w - 7 - rw, y + 79, Ui.SMALL, Ui.dim(), Ui.STRONG);
+			roleResetBox = new Ui.Rect(x + w - 9 - rw, y + 76, rw + 4, 12);
+		}
+	}
+
+	/** The colour picker (audit #27): saturation / light square, hue strip, before / now, recent colours, role reset. */
+	private void picker(GuiGraphicsExtractor g, Themes.Colors c) {
+		if (inspectorBox == null) return;
+		Role r = Role.values()[role];
+		ThemeStyle.Hsl v = style().role(r);
+		float x = inspectorBox.x(), y = inspectorBox.y() + inspectorBox.h() + 4, w = inspectorBox.w(), h = 92;
+		float a = anim("picker", 1, Ui.DROPDOWN_MS, false);
+		y -= (1 - a) * (Ui.reducedMotion() ? 0 : 4);
+		Ui.panel(g, x, y, w, h);
+		frosted.add(new float[] {x, y, w, h});
+		float sx = x + 7, sy = y + 7, sw = 88, sh = 56;
+		int nx = 22, ny = 14;
+		for (int i = 0; i < nx; i++) for (int j = 0; j < ny; j++) {
+			double s = (i + 0.5) / nx, l = 1 - (j + 0.5) / ny;
+			Ui.rect(g, sx + i * sw / nx, sy + j * sh / ny, sw / nx + 0.05f, sh / ny + 0.05f, Ui.solid(ThemeStyle.rgb(v.h(), s, l)));
+		}
+		squareBox = new Ui.Rect(sx, sy, sw, sh);
+		float kx = sx + v.s() / 100f * sw, ky = sy + (1 - v.l() / 100f) * sh;
+		Ui.diamond(g, kx, ky, 7, Ui.alpha(0xA0, c.shadow()));
+		Ui.diamondRing(g, kx, ky, 6, Ui.WHITE);
+		// safe range of the role: the light band outside it is dimmed
+		float top = sy + (1 - r.maxLight() / 100f) * sh, bottom = sy + (1 - r.minLight() / 100f) * sh;
+		Ui.rect(g, sx, sy, sw, Math.max(0, top - sy), Ui.alpha(0x90, c.background()));
+		Ui.rect(g, sx, bottom, sw, Math.max(0, sy + sh - bottom), Ui.alpha(0x90, c.background()));
+		// hue strip
+		float hy = sy + sh + 5;
+		for (int i = 0; i < 44; i++) Ui.rect(g, sx + i * sw / 44, hy, sw / 44 + 0.05f, 6, Ui.solid(ThemeStyle.rgb(i * 359.0 / 43, 0.75, 0.6)));
+		hueBox = new Ui.Rect(sx, hy - 2, sw, 10);
+		Ui.diamondRing(g, sx + v.h() / 359f * sw, hy + 3, 6, Ui.WHITE);
+		// before / now
+		float bx = sx + sw + 8;
+		int before = pickerBefore < 0 ? v.rgb() : pickerBefore;
+		Ui.text(g, "Before", bx, sy + 1, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		Ui.glassShape(g, bx + 22, sy, 14, 9, Ui.solid(before), Ui.alpha(0x80, 0xFFFFFF));
+		Ui.text(g, "Now", bx, sy + 13, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		Ui.glassShape(g, bx + 22, sy + 12, 14, 9, Ui.solid(roleColor(c, r)), Ui.alpha(0xC0, 0xFFFFFF));
+		// recent colours
+		Ui.text(g, "Recent", bx, sy + 26, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		recentBoxes.clear();
+		List<Integer> recent = ClientPrefs.recentColours();
+		for (int i = 0; i < Math.min(6, recent.size()); i++) {
+			float rx = bx + (i % 3) * 12, ry = sy + 35 + (i / 3) * 11;
+			Ui.glassShape(g, rx, ry, 10, 9, Ui.solid(recent.get(i)), Ui.alpha(0x60, 0xFFFFFF));
+			recentBoxes.add(new Ui.Rect(rx, ry, 10, 9));
+		}
+		if (recent.isEmpty()) Ui.text(g, "None yet", bx, sy + 36, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		Ui.text(g, "Ctrl+C copy · Ctrl+V paste", sx, y + h - 11, Ui.SMALL, Ui.faint(), Ui.STRONG);
 	}
 
 	// ---- scene thumbnails with the measured contrast of the pennant text ----
+	private static final Map<String, int[]> samples = new HashMap<>();
+
+	/**
+	 * Colours of a scene right behind the pennant text (audit #28): the scene texture is read once and sampled on a 6 x 2
+	 * grid over the band where the thumbnail draws the pennant. Falls back to the scene's average colour.
+	 */
+	private static int[] sceneSamples(int i) {
+		String name = SCENES[i].toLowerCase(Locale.ROOT);
+		return samples.computeIfAbsent(name, n -> {
+			try {
+				var res = Minecraft.getInstance().getResourceManager().getResource(Identifier.fromNamespaceAndPath("nocten", "textures/gui/sprites/scene_" + n + ".png"));
+				if (res.isEmpty()) return new int[] {SCENE_AVG[i]};
+				try (var in = res.get().open(); NativeImage img = NativeImage.read(in)) {
+					int[] out = new int[12];
+					for (int k = 0; k < 12; k++) {
+						int px = Math.round(img.getWidth() * (0.32f + 0.36f * (k % 6) / 5f)), py = Math.round(img.getHeight() * (0.36f + 0.12f * (k / 6)));
+						int argb = img.getPixel(Math.min(px, img.getWidth() - 1), Math.min(py, img.getHeight() - 1));
+						out[k] = argb & 0xFFFFFF;
+					}
+					return out;
+				}
+			} catch (Exception e) {
+				return new int[] {SCENE_AVG[i]};
+			}
+		});
+	}
+
 	private void thumbnails(GuiGraphicsExtractor g, Themes.Colors c) {
 		ThemeStyle st = NoctenState.style();
 		float x = W - 107, w = 99, h = 38.4f;
@@ -310,26 +553,86 @@ public final class ThemeScreen extends Canvas {
 		for (int i = 0; i < SCENES.length; i++) {
 			float y = 7.2f + i * 41.4f;
 			int ix = Math.round(x), iy = Math.round(y);
+			Ui.spriteN(g, "soft", x - 10, y - 8, w + 20, h + 20, Ui.alpha(Ui.shade(0.4f), c.shadow()));
 			Ui.sprite(g, "scene_" + SCENES[i].toLowerCase(Locale.ROOT), ix, iy, Math.round(w), Math.round(h), Ui.WHITE);
-			Ui.sprite(g, "glass_ring", ix - 1, iy - 1, Math.round(w) + 2, Math.round(h) + 2, i == 0 ? Ui.WHITE : Ui.alpha(0x40, 0xFFFFFF));
-			miniHud(g, c, x, y, w, h);
+			if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
+			Ui.sprite(g, "glass_ring", ix - 1, iy - 1, Math.round(w) + 2, Math.round(h) + 2, i == scene && zone == SCENEZ ? Ui.WHITE : Ui.alpha(i == 0 ? 0xC0 : 0x40, 0xFFFFFF));
 			Ui.text(g, SCENES[i], x + 4, y + h - 10.4f, T, Ui.WHITE, Ui.STRONG, true);
-			ThemeStyle.Check k = st.weakest(SCENE_AVG[i]);
+			ThemeStyle.Check k = st.weakestOver(sceneSamples(i));
 			if (worst == null || k.ratio() < worst.ratio()) { worst = k; worstScene = i; }
-			String r = String.format(Locale.ROOT, "%.1f:1", k.ratio());
+			String r = String.format(Locale.ROOT, "≈%.1f:1", k.ratio());
 			Ui.text(g, r, x + w - 4 - Ui.width(r, Ui.STRONG, T), y + h - 10.4f, T, k.passes() ? Ui.WHITE : Ui.solid(c.dangerText()), Ui.STRONG, true);
+			sceneBoxes[i] = new Ui.Rect(x, y, w, h);
+			ring(g, "scene" + i, sceneBoxes[i], zone == SCENEZ && i == scene);
 		}
+		float ny = 7.2f + 4 * 41.4f + 1;
 		if (worst != null && !worst.passes()) {
-			float y = 7.2f + 4 * 41.4f + 1;
-			Ui.glass(g, x, y, w, 30, 0xE0);
-			Ui.diamond(g, x + 6, y + 7.4f, 4.4f, Ui.solid(c.danger()));
-			Ui.text(g, "Below AA (4.5:1)", x + 11, y + 3.4f, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
-			Ui.paragraph(g, worst.role() + " on " + SCENES[worstScene] + " is " + String.format(Locale.ROOT, "%.1f:1", worst.ratio()) + ".",
-				x + 5, y + 13.4f, Ui.SMALL, w - 10, 8, Ui.dim(), Ui.STRONG);
+			Ui.panel(g, x, ny, w, 30);
+			Ui.diamond(g, x + 6, ny + 7.4f, 4.4f, Ui.solid(c.danger()));
+			Ui.text(g, "Below AA (4.5:1)", x + 11, ny + 3.4f, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+			Ui.paragraph(g, worst.role() + " on " + SCENES[worstScene] + " is about " + String.format(Locale.ROOT, "%.1f:1", worst.ratio()) + ".",
+				x + 5, ny + 13.4f, Ui.SMALL, w - 10, 8, Ui.dim(), Ui.STRONG);
+			ny += 33;
 		}
+		Ui.protect(g, x, ny + 1, w, 7);
+		Ui.text(g, "≈ estimate behind the pennant text", x + 1, ny + 1.5f, Ui.SMALL * 0.9f, Ui.dim(), Ui.STRONG);
 	}
 
-	/** The HUD in miniature, as the thumbnails of ui/09 draw it: pennant, hearts, food, thread and node. */
+	/**
+	 * The thumbnail drawn by the HUD itself (audit #28): the production HUD path renders into the thumbnail, scaled and
+	 * clipped to the bottom 115 gu of the screen around the hotbar, with the held item's compact pennant. Returns false
+	 * when there is no player (the title screen), where the drawn miniature stands in.
+	 */
+	private boolean realHud(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return false;
+		float s = g.guiHeight() / H; // GUI units per gu
+		float regionW = 300, regionH = 115, rx0 = W / 2 - regionW / 2, ry0 = H - regionH;
+		float k = Math.min(w / regionW, h / regionH);
+		g.enableScissor(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
+		g.pose().pushMatrix();
+		g.pose().translate(x + (w - regionW * k) / 2, y + (h - regionH * k) / 2);
+		g.pose().scale(k, k);
+		g.pose().translate(-rx0, -ry0);
+		// the held item's compact pennant, where the HUD puts it
+		var p = mc.player;
+		int sel = p.getInventory().getSelectedSlot();
+		if (!p.getMainHandItem().isEmpty()) {
+			LoreModel m = NoctenHud.model(mc, p, p.getMainHandItem());
+			if (m != null) {
+				LoreModel.View v = m.view(sel + 1, LoreModel.Mode.COMPACT, false, false, false, 0);
+				if (v.visible()) {
+					HotbarLayout lay = new HotbarLayout(360, NoctenState.settings().active().curvature());
+					double base = lay.pennantBase(sel + 1, p.getAbsorptionAmount() > 0, false, false);
+					int hidden = v.hiddenLines() + Math.max(0, v.rows().size() - 1);
+					NoctenHud.drawPennant(g, v.name(), v.rows(), false, hidden, v.originalFont(), (float) (W / 2 + HotbarLayout.slotX(sel + 1)), (float) (base - 5), W, NoctenState.colors());
+				}
+			}
+		}
+		g.pose().scale(1 / s, 1 / s);
+		try { NoctenHud.extract(g); } catch (RuntimeException ignored) { /* the miniature is a preview; never break the screen */ }
+		g.pose().popMatrix();
+		g.disableScissor();
+		return true;
+	}
+
+	/** A click on a scene shows it large, with the real HUD in it; a click or Esc closes it. */
+	private void expandedScene(GuiGraphicsExtractor g, Themes.Colors c) {
+		float a = anim("expand", 1, Ui.PANEL_MS, false);
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.88f * a, c.background()));
+		float w = Math.min(W - 40, 420), h = w * 38.4f / 99, x = W / 2 - w / 2, y = H / 2 - h / 2 - 20;
+		Ui.spriteN(g, "soft", x - 12, y - 10, w + 24, h + 24, Ui.alpha(Ui.shade(0.6f), c.shadow()));
+		Ui.sprite(g, "scene_" + SCENES[expanded].toLowerCase(Locale.ROOT), Math.round(x), Math.round(y), Math.round(w), Math.round(h), Ui.WHITE);
+		if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
+		Ui.sprite(g, "glass_ring", Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2, Math.round(h) + 2, Ui.WHITE);
+		ThemeStyle.Check k = NoctenState.style().weakestOver(sceneSamples(expanded));
+		Ui.text(g, SCENES[expanded], x, y + h + 6, Ui.H2, Ui.WHITE, Ui.TITLE);
+		Ui.textRight(g, "Weakest text: " + k.role() + ", about " + String.format(Locale.ROOT, "%.1f:1", k.ratio()) + (k.passes() ? "" : " (below AA)"),
+			x + w, y + h + 7, Ui.BODY, k.passes() ? Ui.dim() : Ui.solid(c.dangerText()), Ui.STRONG);
+		Ui.textCenter(g, "Click or Esc to close", W / 2, y + h + 22, Ui.SMALL, Ui.faint(), Ui.STRONG);
+	}
+
+	/** The HUD in miniature, for the title screen where there is no player to draw the real HUD for. */
 	private static void miniHud(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w, float h) {
 		float cx = x + w / 2, base = y + h - 6;
 		int pen = Ui.alpha(Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
@@ -338,15 +641,12 @@ public final class ThemeScreen extends Canvas {
 		float nw = Ui.text(g, "HAUNTED SCYTHE", cx - 38.4f, y + 6, 0.34f, Ui.solid(c.dangerText()), Ui.STRONG);
 		Ui.rect(g, cx - 38.4f + nw + 1.6f, y + 6, 0.4f, 4, Ui.alpha(0x60, 0xFFFFFF));
 		Ui.text(g, "➡ +20% Extra Damage to Monsters", cx - 38.4f + nw + 3.4f, y + 6, 0.32f, Ui.solid(c.dangerText()), Ui.STRONG);
-		Ui.text(g, "+11", cx + 38, y + 6, 0.32f, Ui.alpha(0xC0, 0xFFFFFF), Ui.STRONG);
 		for (int k = 0; k < 10; k++) Ui.diamond(g, cx - 31.5f + k * 2.7f, y + 16.4f, 2.4f, Ui.solid(c.danger()));
-		Ui.text(g, "27", cx - 1.7f, y + 16, 0.34f, Ui.solid(c.highlight()), Ui.STRONG);
 		for (int k = 0; k < 10; k++) Ui.diamond(g, cx + 6 + k * 2.7f, y + 16.4f, 2.4f, Ui.solid(0xE0A050));
 		for (int px = -34; px <= 34; px++) {
 			float yy = base - 2.6f * (float) (Math.sqrt(1 + (px / 18.0) * (px / 18.0)) - 1);
 			Ui.rect(g, cx + px, yy, 1, 0.55f, Ui.alpha(0xD0, px < -4 ? c.structure() : 0xFFFFFF));
 		}
-		for (int s = -4; s <= 4; s++) if (s != 0) Ui.diamond(g, cx + s * 6.4f, base - 3.4f - Math.abs(s) * 0.4f, 2.2f, Ui.alpha(0xB0, 0xE8E0D0));
 		Ui.diamond(g, cx, base - 3.4f, 7, Ui.alpha(0xD0, c.deep()));
 		Ui.diamondRing(g, cx, base - 3.4f, 7, Ui.solid(c.selection()));
 	}
@@ -357,13 +657,14 @@ public final class ThemeScreen extends Canvas {
 		if (open == 0) return;
 		List<String> items = menuItems();
 		Ui.Rect anchor = open == 1 ? presetsBox : scopeBox;
-		float x = anchor.x(), y = anchor.y() + 17, w = 92, h = items.size() * 13 + 6;
-		Ui.glass(g, x, y, w, h, 0xF0);
+		float a = anim("menu" + open, 1, Ui.DROPDOWN_MS, false);
+		float x = anchor.x(), y = anchor.y() + 17 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), w = 92, h = items.size() * 13 + 6;
+		Ui.panel(g, x, y, w, h);
 		for (int i = 0; i < items.size(); i++) {
 			float cy = y + 9.5f + i * 13;
 			boolean chosen = open == 1 ? i < Themes.values().length && Themes.values()[i] == style().base() : scopeIndex() == i;
 			Ui.Rect b = new Ui.Rect(x + 2, cy - 6.5f, w - 4, 13);
-			if (b.hit(mx, my)) Ui.band(g, b.x(), b.y(), b.w(), b.h());
+			if (b.hit(mx, my) || i == menuFocus) Ui.band(g, b.x(), b.y(), b.w(), b.h());
 			Ui.marker(g, x + 8, cy, chosen);
 			Ui.text(g, items.get(i), x + 15, cy - 4.6f, Ui.BODY, Ui.WHITE, Ui.STRONG);
 			if (open == 1 && i < Themes.values().length) {
@@ -371,6 +672,7 @@ public final class ThemeScreen extends Canvas {
 				int[] sw = {tc.structure(), tc.selection(), tc.deep(), tc.danger()};
 				for (int k = 0; k < sw.length; k++) Ui.diamond(g, x + w - 26 + k * 6.2f, cy, 5, Ui.solid(sw[k]));
 			}
+			if (i == menuFocus && keyboard) Ui.focusRing(g, b.x(), b.y(), b.w(), b.h(), 1);
 			menuBoxes.add(b);
 		}
 		if (open == 1 && style().customColours())
@@ -391,12 +693,14 @@ public final class ThemeScreen extends Canvas {
 
 	private int scopeIndex() { return scope == null ? 0 : 1 + profileIds().indexOf(scope); }
 
+	private void openMenu(int which) {
+		open = which;
+		menuFocus = which == 1 ? style().base().ordinal() : scopeIndex();
+	}
+
 	private void pick(int i) {
 		if (open == 1) setStyle(style().withBase(Themes.values()[i]));
-		else {
-			scope = i == 0 ? null : profileIds().get(i - 1);
-			push();
-		}
+		else setScope(i == 0 ? null : profileIds().get(i - 1));
 		open = 0;
 	}
 
@@ -406,42 +710,134 @@ public final class ThemeScreen extends Canvas {
 		ThemeStyle.Hsl v = style().role(r);
 		t = Math.clamp(t, 0, 1);
 		v = switch (ch) { case 0 -> v.withH((int) Math.round(t * 359)); case 1 -> v.withS((int) Math.round(t * 100)); default -> v.withL((int) Math.round(t * 100)); };
-		setStyle(style().withRole(r, v));
+		setRole(r, v);
+	}
+
+	/** Sets a role and says so when the role's safe range changed what was asked for. */
+	private void setRole(Role r, ThemeStyle.Hsl wanted) {
+		setStyle(style().withRole(r, wanted));
+		ThemeStyle.Hsl got = style().role(r);
+		if (!got.equals(wanted) && wanted.rgb() != got.rgb()) {
+			clampNote = r.label() + " keeps within its safe range: " + String.format(Locale.ROOT, "#%06X", got.rgb()) + " is used.";
+			clampUntil = System.currentTimeMillis() + 2500;
+		}
 	}
 
 	private void nudgeChannel(int ch, int d) {
 		Role r = Role.values()[role];
 		ThemeStyle.Hsl v = style().role(r);
-		setStyle(style().withRole(r, switch (ch) { case 0 -> v.withH(v.h() + d); case 1 -> v.withS(v.s() + d); default -> v.withL(v.l() + d); }));
+		setRole(r, switch (ch) { case 0 -> v.withH(v.h() + d); case 1 -> v.withS(v.s() + d); default -> v.withL(v.l() + d); });
+		rememberColour();
+	}
+
+	/** A colour edit finished: keep it among the recent colours. */
+	private void rememberColour() { ClientPrefs.addRecent(roleColor(NoctenState.colors(), Role.values()[role])); }
+
+	private void applyHex(String hex) {
+		String h = hex.strip();
+		if (h.startsWith("#")) h = h.substring(1);
+		if (!h.matches("[0-9a-fA-F]{6}")) { toast("Not a colour: use six hex digits, like B9A0E7", null); return; }
+		int rgb = Integer.parseInt(h, 16);
+		setRole(Role.values()[role], ThemeStyle.Hsl.of(rgb));
+		rememberColour();
+	}
+
+	private void resetRole() {
+		setStyle(style().resetRole(Role.values()[role]));
+		narrate(Role.values()[role].label() + " reset");
 	}
 
 	private void hover() {
 		if (mx == lastMx && my == lastMy) return;
 		lastMx = mx; lastMy = my;
+		if (open != 0 || expanded >= 0 || modalOpen()) return;
 		int n = rows().size();
-		for (int i = 0; i < Math.min(rowBoxes.size(), n); i++) if (rowBoxes.get(i).hit(mx, my)) { focus = i; return; }
+		for (int i = 0; i < Math.min(rowBoxes.size(), n); i++) if (rowBoxes.get(i).hit(mx, my)) { focus = i; zone = PANEL; return; }
+	}
+
+	private boolean hexKey(int key, int mods) {
+		if (key == 256) { hexEdit = null; return true; }
+		if (key == 257 || key == 335) { String h = hexEdit; hexEdit = null; applyHex(h); return true; }
+		if (key == 259) { if (!hexEdit.isEmpty()) hexEdit = hexEdit.substring(0, hexEdit.length() - 1); return true; }
+		if (ctrl(mods) && key == 'V') { hexEdit = null; applyHex(Minecraft.getInstance().keyboardHandler.getClipboard()); return true; }
+		return true; // the field keeps every key; hex digits arrive through typed()
+	}
+
+	@Override
+	protected boolean typed(String s) {
+		if (hexEdit == null) return false;
+		for (char ch : s.toCharArray()) if (Character.digit(ch, 16) >= 0 && hexEdit.length() < 6) hexEdit += Character.toUpperCase(ch);
+		if (hexEdit.length() == 6) { String h = hexEdit; hexEdit = null; applyHex(h); }
+		return true;
 	}
 
 	@Override
 	protected boolean key(int key, int mods) {
+		if (hexEdit != null) return hexKey(key, mods);
+		if (expanded >= 0) { if (key == 256 || activate(key)) expanded = -1; return true; }
 		int rows = rows().size(), n = rows + 4;
 		int big = shift(mods) ? 10 : 2;
 		if (open != 0) {
 			List<String> items = menuItems();
-			int at = open == 1 ? style().base().ordinal() : scopeIndex();
 			switch (key) {
-				case 265, 264 -> { int o = open; pick(Math.floorMod(at + (key == 264 ? 1 : -1), items.size())); open = o; }
-				case 256, 257, 335, 32 -> open = 0;
+				case 265, 264 -> menuFocus = Math.floorMod(menuFocus + (key == 264 ? 1 : -1), items.size());
+				case 257, 335, 32 -> pick(menuFocus);
+				case 256 -> open = 0;
+				case 258 -> { open = 0; zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); }
 				default -> { return false; }
 			}
+			if (open != 0) narrateFocus(items.get(menuFocus));
 			return true;
 		}
+		if (ctrl(mods)) {
+			switch (key) {
+				case 'Z' -> { if (shift(mods)) redoStep(); else undoStep(); return true; }
+				case 'Y' -> { redoStep(); return true; }
+				case 'C' -> { Minecraft.getInstance().keyboardHandler.setClipboard(roleHex()); toast("Copied " + roleHex(), null); return true; }
+				case 'V' -> { applyHex(Minecraft.getInstance().keyboardHandler.getClipboard()); return true; }
+				default -> { }
+			}
+		}
 		switch (key) {
-			case 256 -> { NoctenState.cancelDraft(); super.onClose(); }
-			case 257, 335 -> { save(); super.onClose(); }
-			case 258 -> setTab(tab + (shift(mods) ? -1 : 1));
-			case 265 -> focus = Math.floorMod(focus - 1, n);
-			case 264 -> focus = Math.floorMod(focus + 1, n);
+			case 256 -> { if (picker) picker = false; else leave(); return true; }
+			case 257, 335 -> { // Enter commits the draft (audit #09); on the buttons and scenes it presses the focused one
+				if (zone == BUTTONS || zone == SCENEZ) return activateZone();
+				save(); super.onClose(); return true;
+			}
+			case 258 -> { zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); if (zone == PANEL) focus = Math.min(focus, rows - 1); if (zone == INSPECTOR && focus < rows) focus = rows; narrate(zoneName()); return true; }
+			case 266, 267 -> { setTab(tab + (key == 267 ? 1 : -1)); return true; }
+			case 'P' -> { openMenu(1); return true; }
+			case 'K' -> { togglePicker(); return true; }
+			case 'R' -> { if (shift(mods)) resetRole(); else setStyle(style().reset()); return true; }
+			default -> { }
+		}
+		if (key >= '1' && key <= '5') { role = key - '1'; return true; }
+		switch (zone) {
+			case TABZ -> {
+				if (key == 263 || key == 262) { setTab(tab + (key == 262 ? 1 : -1)); return true; }
+				if (key == 264) { zone = PANEL; focus = 0; return true; }
+				return activate(key);
+			}
+			case ROLES -> {
+				if (key == 263 || key == 262) { role = Math.floorMod(role + (key == 262 ? 1 : -1), Role.values().length); narrate(Role.values()[role].label()); return true; }
+				if (key == 264) { zone = INSPECTOR; focus = rows; return true; }
+				if (key == 32) { togglePicker(); return true; }
+				if (key == 261) { resetRole(); return true; }
+				return false;
+			}
+			case BUTTONS -> {
+				if (key == 263 || key == 262 || key == 265 || key == 264) { button = Math.floorMod(button + (key == 262 || key == 264 ? 1 : -1), 4); return true; }
+				return activateZone();
+			}
+			case SCENEZ -> {
+				if (key == 265 || key == 264) { scene = Math.floorMod(scene + (key == 264 ? 1 : -1), SCENES.length); return true; }
+				return activateZone();
+			}
+			default -> { }
+		}
+		switch (key) {
+			case 265 -> { focus = Math.floorMod(focus - 1, n); zone = focus < rows ? PANEL : INSPECTOR; }
+			case 264 -> { focus = Math.floorMod(focus + 1, n); zone = focus < rows ? PANEL : INSPECTOR; }
 			case 263, 262 -> {
 				int d = key == 262 ? 1 : -1;
 				if (ctrl(mods)) role = Math.floorMod(role + d, Role.values().length);
@@ -452,10 +848,7 @@ public final class ThemeScreen extends Canvas {
 				} else if (focus < rows + 3) nudgeChannel(focus - rows, d * big);
 				else role = Math.floorMod(role + d, Role.values().length);
 			}
-			case 'P' -> open = 1;
-			case 'R' -> setStyle(style().reset());
 			default -> {
-				if (key >= '1' && key <= '5') { role = key - '1'; return true; }
 				if (!activate(key)) return false;
 				if (focus < rows) { Row r = rows().get(focus); if (!r.slider()) r.step().accept(1); }
 				else if (focus == rows + 3) setStyle(style().matchHue(Role.values()[role]));
@@ -464,35 +857,108 @@ public final class ThemeScreen extends Canvas {
 		return true;
 	}
 
+	private String zoneName() {
+		return switch (zone) { case TABZ -> "Tabs"; case PANEL -> TABS[tab] + " settings"; case ROLES -> "Colour roles"; case INSPECTOR -> "Colour";
+			case BUTTONS -> "Presets, scope, reset and back"; default -> "Scenes"; };
+	}
+
+	/** Enter / Space on the buttons and scenes zones. */
+	private boolean activateZone() {
+		if (zone == BUTTONS) {
+			switch (button) {
+				case 0 -> openMenu(1);
+				case 1 -> openMenu(2);
+				case 2 -> setStyle(style().reset());
+				default -> { save(); super.onClose(); }
+			}
+			return true;
+		}
+		if (zone == SCENEZ) { expanded = scene; return true; }
+		return false;
+	}
+
+	private void togglePicker() {
+		picker = !picker;
+		pickerBefore = picker ? roleColor(NoctenState.colors(), Role.values()[role]) : -1;
+	}
+
 	@Override
 	protected boolean click(double x, double y, int button) {
+		if (hexEdit != null && (hexBox == null || !hexBox.hit(x, y))) hexEdit = null;
+		if (expanded >= 0) { expanded = -1; return true; }
 		if (open != 0) {
 			for (int i = 0; i < menuBoxes.size(); i++) if (menuBoxes.get(i).hit(x, y)) { pick(i); return true; }
 			open = 0;
 			return true;
 		}
 		if (button != LEFT && button != RIGHT) return false;
-		for (int i = 0; i < TABS.length; i++) if (tabBoxes[i] != null && tabBoxes[i].hit(x, y)) { setTab(i); return true; }
-		for (int i = 0; i < roleBoxes.length; i++) if (roleBoxes[i] != null && roleBoxes[i].hit(x, y)) { role = i; return true; }
-		for (int i = 0; i < 3; i++) if (channelBoxes[i] != null && channelBoxes[i].hit(x, y)) {
-			focus = rows().size() + i; dragging = 100 + i; slideChannel(x); return true;
+		if (picker) {
+			if (squareBox != null && squareBox.hit(x, y)) { checkpoint(); dragging = 200; slidePicker(x, y); return true; }
+			if (hueBox != null && hueBox.hit(x, y)) { checkpoint(); dragging = 201; slidePicker(x, y); return true; }
+			for (int i = 0; i < recentBoxes.size(); i++) if (recentBoxes.get(i).hit(x, y)) {
+				setRole(Role.values()[role], ThemeStyle.Hsl.of(ClientPrefs.recentColours().get(i)));
+				return true;
+			}
 		}
-		if (matchBox != null && matchBox.hit(x, y)) { focus = rows().size() + 3; setStyle(style().matchHue(Role.values()[role])); return true; }
-		if (presetsBox != null && presetsBox.hit(x, y)) { open = 1; return true; }
-		if (scopeBox != null && scopeBox.hit(x, y)) { open = 2; return true; }
+		for (int i = 0; i < TABS.length; i++) if (tabBoxes[i] != null && tabBoxes[i].hit(x, y)) { setTab(i); zone = TABZ; return true; }
+		for (int i = 0; i < roleBoxes.length; i++) if (roleBoxes[i] != null && roleBoxes[i].hit(x, y)) {
+			role = i;
+			zone = ROLES;
+			if (button == RIGHT) resetRole(); // right click: this role back to its preset
+			pickerBefore = picker ? roleColor(NoctenState.colors(), Role.values()[role]) : -1;
+			return true;
+		}
+		if (hexBox != null && hexBox.hit(x, y)) { hexEdit = ""; return true; }
+		if (swatchBox != null && swatchBox.hit(x, y)) { togglePicker(); return true; }
+		if (roleResetBox != null && roleResetBox.hit(x, y)) { resetRole(); return true; }
+		for (int i = 0; i < 3; i++) if (channelBoxes[i] != null && channelBoxes[i].hit(x, y)) {
+			focus = rows().size() + i;
+			zone = INSPECTOR;
+			if (doubleClicked) { // back to the preset's value for this channel
+				Role r = Role.values()[role];
+				ThemeStyle.Hsl def = ThemeStyle.of(style().base()).role(r), v = style().role(r);
+				setRole(r, i == 0 ? v.withH(def.h()) : i == 1 ? v.withS(def.s()) : v.withL(def.l()));
+				return true;
+			}
+			checkpoint();
+			dragging = 100 + i;
+			slideChannel(x);
+			return true;
+		}
+		if (matchBox != null && matchBox.hit(x, y)) { focus = rows().size() + 3; zone = INSPECTOR; setStyle(style().matchHue(Role.values()[role])); return true; }
+		if (presetsBox != null && presetsBox.hit(x, y)) { openMenu(1); return true; }
+		if (scopeBox != null && scopeBox.hit(x, y)) { openMenu(2); return true; }
 		if (resetBox != null && resetBox.hit(x, y)) { setStyle(style().reset()); return true; }
 		if (backBox != null && backBox.hit(x, y)) { save(); super.onClose(); return true; }
+		for (int i = 0; i < sceneBoxes.length; i++) if (sceneBoxes[i] != null && sceneBoxes[i].hit(x, y)) { scene = i; expanded = i; return true; }
 		List<Row> current = rows();
 		for (int i = 0; i < Math.min(rowBoxes.size(), current.size()); i++) {
 			if (!rowBoxes.get(i).hit(x, y)) continue;
 			focus = i;
+			zone = PANEL;
 			Row r = current.get(i);
 			Ui.Rect sb = i < sliderBoxes.size() ? sliderBoxes.get(i) : null;
-			if (r.slider() && sb != null && sb.hit(x, y)) { dragging = i; slideRow(x); }
+			if (r.slider() && sb != null && sb.hit(x, y)) {
+				if (doubleClicked && r.reset() != null) { r.reset().run(); return true; } // double click: default
+				checkpoint();
+				dragging = i;
+				slideRow(x);
+			}
 			else if (!r.slider()) r.step().accept(button == RIGHT ? -1 : 1);
 			return true;
 		}
 		return false;
+	}
+
+	private void slidePicker(double x, double y) {
+		Role r = Role.values()[role];
+		ThemeStyle.Hsl v = style().role(r);
+		if (dragging == 200) {
+			double s = Math.clamp((x - squareBox.x()) / squareBox.w(), 0, 1), l = 1 - Math.clamp((y - squareBox.y()) / squareBox.h(), 0, 1);
+			setRole(r, v.withS((int) Math.round(s * 100)).withL((int) Math.round(l * 100)));
+		} else {
+			setRole(r, v.withH((int) Math.round(Math.clamp((x - hueBox.x()) / hueBox.w(), 0, 1) * 359)));
+		}
 	}
 
 	private void slideRow(double x) {
@@ -510,24 +976,26 @@ public final class ThemeScreen extends Canvas {
 	@Override
 	protected boolean drag(double x, double y, int button) {
 		if (dragging < 0) return false;
-		if (dragging >= 100) slideChannel(x);
+		if (dragging >= 200) slidePicker(x, y);
+		else if (dragging >= 100) slideChannel(x);
 		else if (dragging < sliderBoxes.size()) slideRow(x);
 		return true;
 	}
 
 	@Override
-	protected void release(double x, double y) { dragging = -1; }
-
-	/** Esc: throw the draft away. */
-	@Override
-	public void onClose() {
-		NoctenState.cancelDraft();
-		super.onClose();
+	protected void release(double x, double y) {
+		if (dragging >= 100) rememberColour();
+		dragging = -1;
 	}
+
+	/** Esc: leave, asking first when there are changes. */
+	@Override
+	public void onClose() { leave(); }
 
 	@Override
 	public void removed() {
 		NoctenState.cancelDraft();
+		NoctenState.previewProfile(null);
 		super.removed();
 	}
 }

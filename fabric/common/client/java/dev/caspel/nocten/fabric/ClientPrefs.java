@@ -19,6 +19,13 @@ final class ClientPrefs {
 	/** Server address (lower case) to profile id, or "auto". Insertion ordered. */
 	private static final Map<String, String> servers = new LinkedHashMap<>();
 	private static String shiftOverride, pulseSeen;
+	private static boolean highContrast;
+	/** Nexus command names above the slots: 0 the first few times, 1 always, 2 never. */
+	private static int nexusLabels, nexusUses;
+	/** Which command each Nexus slot runs (a permutation of 0..8). */
+	private static final int[] nexusOrder = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+	/** The Theme editor's recent colours, newest first (RGB). */
+	private static final java.util.List<Integer> recent = new java.util.ArrayList<>();
 
 	private ClientPrefs() {}
 
@@ -28,6 +35,15 @@ final class ClientPrefs {
 		try (var in = Files.newInputStream(FILE)) { p.load(in); } catch (IOException | IllegalArgumentException e) { return; }
 		shiftOverride = blank(p.getProperty("shift.override"));
 		pulseSeen = blank(p.getProperty("pulse.seen"));
+		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
+		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
+		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
+		order(p.getProperty("nexus.order"));
+		recent.clear();
+		for (String v : String.valueOf(p.getProperty("theme.recent", "")).split(",")) {
+			try { if (!v.isBlank() && recent.size() < 8) recent.add(Integer.parseInt(v.strip(), 16) & 0xFFFFFF); }
+			catch (NumberFormatException ignored) { /* skip a bad entry */ }
+		}
 		for (int i = 0; i < 200; i++) {
 			String v = p.getProperty("server." + i);
 			if (v == null) break;
@@ -38,10 +54,41 @@ final class ClientPrefs {
 
 	private static String blank(String s) { return s == null || s.isBlank() ? null : s.strip(); }
 
+	private static int parse(String s, int def) {
+		try { return s == null ? def : Integer.parseInt(s.strip()); } catch (NumberFormatException e) { return def; }
+	}
+
+	/** Reads a Nexus order; anything that is not a permutation of 0..8 keeps the default order. */
+	private static void order(String v) {
+		int[] def = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+		System.arraycopy(def, 0, nexusOrder, 0, 9);
+		if (v == null) return;
+		String[] parts = v.split(",");
+		if (parts.length != 9) return;
+		int[] o = new int[9];
+		boolean[] seen = new boolean[9];
+		for (int i = 0; i < 9; i++) {
+			int x = parse(parts[i], -1);
+			if (x < 0 || x > 8 || seen[x]) return;
+			seen[x] = true;
+			o[i] = x;
+		}
+		System.arraycopy(o, 0, nexusOrder, 0, 9);
+	}
+
 	static void save() {
 		Properties p = new Properties();
 		if (shiftOverride != null) p.setProperty("shift.override", shiftOverride);
 		if (pulseSeen != null) p.setProperty("pulse.seen", pulseSeen);
+		if (highContrast) p.setProperty("a11y.highContrast", "true");
+		if (nexusLabels != 0) p.setProperty("nexus.labels", Integer.toString(nexusLabels));
+		if (nexusUses != 0) p.setProperty("nexus.uses", Integer.toString(nexusUses));
+		StringBuilder o = new StringBuilder();
+		for (int i = 0; i < 9; i++) o.append(i == 0 ? "" : ",").append(nexusOrder[i]);
+		if (!o.toString().equals("0,1,2,3,4,5,6,7,8")) p.setProperty("nexus.order", o.toString());
+		StringBuilder r = new StringBuilder();
+		for (int c : recent) r.append(r.isEmpty() ? "" : ",").append(String.format(java.util.Locale.ROOT, "%06X", c));
+		if (!r.isEmpty()) p.setProperty("theme.recent", r.toString());
 		int i = 0;
 		for (var e : servers.entrySet()) p.setProperty("server." + i++, e.getKey() + "=" + e.getValue());
 		try {
@@ -69,4 +116,34 @@ final class ClientPrefs {
 	}
 
 	static Map<String, String> servers() { return servers; }
+
+	static boolean highContrast() { return highContrast; }
+	static void highContrast(boolean v) { highContrast = v; save(); }
+
+	static int nexusLabels() { return nexusLabels; }
+	static void nexusLabels(int v) { nexusLabels = Math.clamp(v, 0, 2); save(); }
+	static int nexusUses() { return nexusUses; }
+	static void countNexusUse() { if (nexusUses < 5) { nexusUses++; save(); } } // only the first uses matter
+
+	/** The command (0..8) on a Nexus slot (0..8). */
+	static int nexusCommand(int slot) { return nexusOrder[Math.clamp(slot, 0, 8)]; }
+
+	/** Puts {@code command} on {@code slot}; the slot that had it takes the one this slot had, so every command stays. */
+	static void nexusAssign(int slot, int command) {
+		int was = nexusOrder[slot];
+		for (int i = 0; i < 9; i++) if (nexusOrder[i] == command) nexusOrder[i] = was;
+		nexusOrder[slot] = command;
+		save();
+	}
+
+	static void nexusResetOrder() { for (int i = 0; i < 9; i++) nexusOrder[i] = i; save(); }
+
+	static java.util.List<Integer> recentColours() { return java.util.Collections.unmodifiableList(recent); }
+
+	static void addRecent(int rgb) {
+		recent.remove(Integer.valueOf(rgb & 0xFFFFFF));
+		recent.add(0, rgb & 0xFFFFFF);
+		while (recent.size() > 8) recent.remove(recent.size() - 1);
+		save();
+	}
 }

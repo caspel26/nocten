@@ -49,6 +49,27 @@ final class TestPacks {
 		png(dir, "Nether Plus", "textures/block/netherrack.png", 16, (x, y) -> 0xFF702020);
 	}
 
+	/** Names of the "many packs" collection (audit #30, #40): long names, mixed formats, an icon each. */
+	static final String[] MANY = {"Crisp Autumn Foliage Extended Edition", "Better Lanterns", "Vanilla Tweaks Lower Fire", "Clear Glass Connected",
+		"Ores Outlined", "Soft Interface Dark Mode", "Quiet Night Ambience", "Fresh Animals", "Low On Fire", "Round Trees", "Pastel Skies",
+		"Sharper Swords", "Classic Sounds Restored", "Readable Signs", "Mossy Stone Variants", "Glowing Ores", "Cozy Beds",
+		"Bright Water", "Minimal Hotbar", "Retro Text Font Pack"};
+
+	/** Twenty small packs with icons; the first eight are put in use by the test, the rest wait in the drawer. */
+	static void writeMany(Path dir) throws IOException {
+		for (int i = 0; i < MANY.length; i++) {
+			String n = MANY[i];
+			int hue = i * 37;
+			pack(dir, n, i % 5 == 4 ? 70 : 90, i % 5 == 4 ? 80 : 110);
+			String kind = switch (i % 4) { case 0 -> "textures/block/oak_leaves.png"; case 1 -> "textures/item/lantern.png"; case 2 -> "textures/gui/sprites/hud/heart/full.png"; default -> "textures/entity/pig/pig.png"; };
+			png(dir, n, kind, 16, (x, y) -> 0xFF000000 | java.awt.Color.HSBtoRGB(hue / 360f, 0.5f, 0.4f + 0.04f * ((x + y) % 8)));
+			BufferedImage icon = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+			for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+				icon.setRGB(x, y, 0xFF000000 | java.awt.Color.HSBtoRGB(hue / 360f, 0.55f, Math.abs(x - 32) + Math.abs(y - 32) < 22 ? 0.9f : 0.45f));
+			ImageIO.write(icon, "png", dir.resolve(n).resolve("pack.png").toFile());
+		}
+	}
+
 	private static boolean heart(int x, int y) {
 		return y >= 1 && y <= 7 && Math.abs(x - 4) <= 4 - Math.max(0, y - 4) && !(y == 1 && x == 4);
 	}

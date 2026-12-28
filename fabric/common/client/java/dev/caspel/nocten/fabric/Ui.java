@@ -29,11 +29,28 @@ final class Ui {
 	static Style TEXT = font("ui"), STRONG = font("strong"), TITLE = font("title"), NAMES = font("names"), ITEM = STRONG;
 	private static ThemeStyle.Type synced;
 
+	/**
+	 * Font rasterisation density (audit #01). Minecraft samples TrueType glyph sheets with NEAREST filtering and no
+	 * mipmaps, so a glyph sheet much finer than the screen is minified by dropping texels: uneven stems and jagged
+	 * diagonals. Each face therefore exists at several oversample levels (font/ui_o2.json ... ui.json = 6) and the one
+	 * closest to the window's physical pixels per gu is used: 720p 2, 1080p 3, 1440p 4, 4K 6.
+	 */
+	private static String density = "";
+
+	static String densityFor(int windowHeight) {
+		double ppu = windowHeight / 360.0;
+		return ppu < 2.5 ? "_o2" : ppu < 3.5 ? "_o3" : ppu < 4.75 ? "_o4" : "";
+	}
+
 	/** Picks the faces of the theme in effect. Cheap; called once per frame by the HUD and by every screen. */
 	static void sync() {
 		ThemeStyle.Type t = NoctenState.style().type();
-		if (t.equals(synced)) return;
+		String d = density;
+		try { d = densityFor(Minecraft.getInstance().getWindow().getHeight()); } catch (RuntimeException ignored) { /* no window yet */ }
+		if (t.equals(synced) && d.equals(density)) return;
 		synced = t;
+		density = d;
+		NAMES = font("names");
 		TEXT = t.text() == ThemeStyle.Face.PLEX ? font("ui") : face(t.text(), false);
 		STRONG = face(t.text(), t.semibold());
 		TITLE = face(t.titles(), true);
@@ -57,7 +74,7 @@ final class Ui {
 	static final int WHITE = 0xFFFFFFFF;
 
 	private static Style font(String name) {
-		return Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("nocten", name)));
+		return Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("nocten", name + (density == null ? "" : density))));
 	}
 
 	static Font f() { return Minecraft.getInstance().font; }
@@ -75,12 +92,62 @@ final class Ui {
 	}
 
 	// ---- palette roles (derived from the active theme) ----
-	/** Secondary text: white tinted toward the structure colour. */
-	static int dim() { return alpha(0xC8, mix(0xFFFFFF, colors().structure(), 0.25f)); }
-	static int faint() { return alpha(0x96, mix(0xFFFFFF, colors().structure(), 0.3f)); }
+	/**
+	 * Secondary text (descriptions, metadata): an opaque light tone tinted toward the structure colour, about #D1CCDF to
+	 * #E2DEEB for Lilac Nights (audit #02/#03 asks for at least #D1CCDF). Opaque, so the world behind cannot wash it out.
+	 * High contrast: near white.
+	 */
+	static int dim() {
+		if (highContrast()) return solid(0xF0EEF6);
+		return solid(mix(mix(0xFFFFFF, colors().structure(), 0.22f), 0xC0C0C0, 0.3f));
+	}
+	/** Muted text: inactive but readable (audit token #B2ABCA). */
+	static int faint() {
+		if (highContrast()) return solid(0xD8D4E2);
+		return alpha(0xC0, mix(mix(0xFFFFFF, colors().structure(), 0.3f), 0xA0A0A0, 0.3f));
+	}
 	/** Links and accents on text: a lighter structure tone. */
-	static int link() { return solid(mix(colors().structure(), 0xFFFFFF, 0.12f)); }
+	static int link() { return solid(mix(colors().structure(), 0xFFFFFF, highContrast() ? 0.45f : 0.12f)); }
 	static int glassFill() { return mix(colors().background(), colors().deep(), 0.28f); }
+
+	// ---- accessibility (audit #03): one place decides how much the UI protects its text from the world ----
+	/** Settings > Accessibility > High contrast: opaque panels, stronger separators, white focus outlines. */
+	static boolean highContrast() { return ClientPrefs.highContrast(); }
+	/** Menu veil opacity: 69% (was 31% in Prism, 63% in Settings), 90% with High contrast. */
+	static final int VEIL = 0xB0, VEIL_HC = 0xE6;
+	/** Local backing behind important labels, on top of the veil. */
+	static final int BACKING = 0x70, BACKING_HC = 0xD8;
+	static int veilAlpha() { return highContrast() ? VEIL_HC : VEIL; }
+	/** Focus outline colour: the theme's selection, white with High contrast. */
+	static int focusColor() { return highContrast() ? WHITE : solid(colors().selection()); }
+	/** Hairline separator colour. */
+	static int separator() { return alpha(highContrast() ? 0x90 : 0x38, 0xFFFFFF); }
+
+	/**
+	 * Guarantees a readable ground under text that sits straight on the world: a soft Shade patch slightly larger than
+	 * the text box. It never goes below a minimum opacity, even when the Material tint is 0 (audit #03).
+	 */
+	static void protect(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+		int a = highContrast() ? BACKING_HC : Math.max(0x40, tinted(BACKING));
+		spriteN(g, "soft", x - 12, y - 11, w + 24, h + 22, alpha(a, colors().background()));
+	}
+
+	// ---- motion (audit #38): one set of timings for every screen ----
+	static final int HOVER_MS = 80, FOCUS_MS = 100, TOGGLE_MS = 120, DROPDOWN_MS = 140, PANEL_MS = 200, TOOLTIP_DELAY_MS = 350;
+	static boolean reducedMotion() { return NoctenState.settings().active().reducedMotion(); }
+
+	/**
+	 * Moves {@code cur} toward {@code target} so that a full 0..1 change takes {@code ms}. Travel and scale animations
+	 * ({@code travel} true) jump with Reduced motion; opacity feedback keeps its short fade.
+	 */
+	static float approach(float cur, float target, double dt, int ms, boolean travel) {
+		if ((travel && reducedMotion()) || ms <= 0) return target;
+		float step = (float) (dt * 1000 / ms);
+		return cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step);
+	}
+
+	/** Smoothstep easing for 0..1 animation values. */
+	static float ease(float t) { t = Math.clamp(t, 0f, 1f); return t * t * (3 - 2 * t); }
 
 	// ---- text (gu coordinates, k = size multiplier) ----
 	static Component c(String s, Style st) { return Component.literal(s).withStyle(st); }
@@ -157,10 +224,45 @@ final class Ui {
 	static void mark(GuiGraphicsExtractor g, float x, float y, float size) { spriteF(g, "mark", x, y, size, size, WHITE); }
 	static void caret(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "caret", cx - size / 2, cy - size / 2, size, size, argb); }
 
+	/** Nine-sliced sprite at fractional position and size (soft shadow, switch track). */
+	static void spriteN(GuiGraphicsExtractor g, String name, float x, float y, float w, float h, int argb) {
+		if (w <= 0 || h <= 0) return;
+		int iw = Math.max(1, Math.round(w)), ih = Math.max(1, Math.round(h));
+		g.pose().pushMatrix();
+		g.pose().translate(x, y);
+		g.pose().scale(w / iw, h / ih);
+		sprite(g, name, 0, 0, iw, ih, argb);
+		g.pose().popMatrix();
+	}
+
+	/** Vertical fade: argb at the top, transparent at the bottom. */
+	static void fadeDown(GuiGraphicsExtractor g, float x, float y, float w, float h, int argb) { spriteF(g, "fade_v", x, y, w, h, argb); }
+
+	/**
+	 * A straight stroke from (x0, y0) to (x1, y1), drawn as one rotated quad instead of a staircase of 1-gu rectangles
+	 * (audit #13). A faint wider quad under it softens the edge where the GUI pipeline has no anti-aliasing.
+	 */
+	static void line(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float th, int argb) {
+		float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
+		if (len < 1e-3f) return;
+		g.pose().pushMatrix();
+		g.pose().translate(x0, y0);
+		g.pose().rotate((float) Math.atan2(dy, dx));
+		int a = argb >>> 24;
+		rect(g, -0.15f, -th / 2 - 0.35f, len + 0.3f, th + 0.7f, alpha(Math.round(a * 0.28f), argb));
+		rect(g, -0.1f, -th / 2, len + 0.2f, th, argb);
+		g.pose().popMatrix();
+	}
+
+	/** A curve through the given points, as joined rotated strokes. */
+	static void polyline(GuiGraphicsExtractor g, float[] xs, float[] ys, float th, int argb) {
+		for (int i = 1; i < xs.length; i++) line(g, xs[i - 1], ys[i - 1], xs[i], ys[i], th, argb);
+	}
+
 	/** Horizontal fade: argb at the left edge, transparent at the right. */
 	static void fadeRight(GuiGraphicsExtractor g, float x, float y, float w, float h, int argb) { spriteF(g, "fade_h", x, y, w, h, argb); }
 
-	static void hairline(GuiGraphicsExtractor g, float x, float y, float w) { rect(g, x, y, w, 0.67f, alpha(0x38, 0xFFFFFF)); }
+	static void hairline(GuiGraphicsExtractor g, float x, float y, float w) { rect(g, x, y, w, highContrast() ? 1f : 0.67f, separator()); }
 
 	/** Frosted glass panel: the blurred world shows through a deep tint, with a faint light edge. */
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h) { glass(g, x, y, w, h, 0xD8); }
@@ -192,9 +294,53 @@ final class Ui {
 		if ((ring >>> 24) != 0) sprite(g, "glass_ring", ix, iy, iw, ih, ring);
 	}
 
-	/** Soft darkening of the whole screen so text on the blurred world stays legible. */
+	/** Soft darkening of the whole screen so text on the blurred world stays legible. Never lighter than High contrast asks. */
 	static void veil(GuiGraphicsExtractor g, float w, float h, int a) {
+		if (highContrast()) a = Math.max(a, VEIL_HC);
 		rect(g, 0, 0, w, h, alpha(a, mix(colors().background(), colors().deep(), 0.25f)));
+	}
+
+	/**
+	 * Elevated panel with the material depth of ui/09 (audit #25): Glass mixed with Shade at about 90%, a soft 5-gu
+	 * shadow 2 gu lower, a subtle 10% edge, a 0.5-gu top highlight at 15% white, rounded corners. High contrast: opaque
+	 * with a strong edge.
+	 */
+	static void panel(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+		var c = colors();
+		boolean hc = highContrast();
+		spriteN(g, "soft", x - 12, y - 10 + 2, w + 24, h + 24, alpha(shade(0.5f), c.shadow()));
+		int fill = mix(c.deep(), c.background(), 0.55f);
+		int a = hc ? 0xFF : Math.max(0xC0, tinted(0xE6));
+		glassShape(g, x, y, w, h, alpha(a, fill), alpha(hc ? 0x90 : edge(0x1A), 0xFFFFFF));
+		rect(g, x + 5, y + 0.5f, w - 10, 0.5f, alpha(edge(0x26), 0xFFFFFF));
+	}
+
+	/** Outline of a keyboard focus: 1 gu in the selection colour, 2 gu outside the control (audit #11). */
+	static void focusRing(GuiGraphicsExtractor g, Rect r) { focusRing(g, r.x(), r.y(), r.w(), r.h(), 1f); }
+
+	static void focusRing(GuiGraphicsExtractor g, float x, float y, float w, float h, float opacity) {
+		if (opacity <= 0.01f) return;
+		int col = alpha(opacity * ((focusColor() >>> 24) / 255f), focusColor());
+		float o = 2, t = 1;
+		x -= o; y -= o; w += 2 * o; h += 2 * o;
+		rect(g, x + 1, y, w - 2, t, col);
+		rect(g, x + 1, y + h - t, w - 2, t, col);
+		rect(g, x, y + 1, t, h - 2, col);
+		rect(g, x + w - t, y + 1, t, h - 2, col);
+	}
+
+	/** A short explanation box (tooltips, hover descriptions). */
+	static void tooltip(GuiGraphicsExtractor g, String s, float x, float y, float maxW, float opacity, float screenW) {
+		if (opacity <= 0.01f) return;
+		List<String> lines = wrap(s, STRONG, SMALL, maxW - 10);
+		float w = 0;
+		for (String l : lines) w = Math.max(w, width(l, STRONG, SMALL));
+		w += 10;
+		float h = lines.size() * 8.6f + 7;
+		x = Math.clamp(x, 4, Math.max(4, screenW - w - 4));
+		panel(g, x, y, w, h);
+		float ty = y + 4.4f;
+		for (String l : lines) { text(g, l, x + 5, ty, SMALL, alpha(opacity, 0xFFFFFF), STRONG); ty += 8.6f; }
 	}
 
 	// ---- controls ----
@@ -220,17 +366,24 @@ final class Ui {
 		}
 	}
 
-	/** Toggle, right-aligned at {@code right}: a short track and a diamond knob. Returns its hit box. */
-	static Rect toggle(GuiGraphicsExtractor g, float right, float cy, boolean on) {
-		float w = 22, x = right - w;
-		if (on) {
-			rect(g, x, cy - 0.5f, w - 5, 1, solid(colors().selection()));
-			knob(g, right - 5, cy, 8, true);
-		} else {
-			rect(g, x + 5, cy - 0.5f, w - 5, 1, alpha(0x60, 0xFFFFFF));
-			knob(g, x + 4, cy, 8, false);
-		}
-		return new Rect(x - 4, cy - 7, w + 8, 14);
+	/** Toggle, right-aligned at {@code right}. Returns its hit box. */
+	static Rect toggle(GuiGraphicsExtractor g, float right, float cy, boolean on) { return toggle(g, right, cy, on ? 1 : 0); }
+
+	/**
+	 * A real switch (audit #22): a 24 x 10 gu track, filled with Thread at 65% when on, and the diamond knob of ui/08
+	 * on the left (off) or right (on). {@code t} animates between 0 (off) and 1 (on). The hit box is at least 16 gu tall.
+	 */
+	static Rect toggle(GuiGraphicsExtractor g, float right, float cy, float t) {
+		var c = colors();
+		float w = 24, h = 10, x = right - w, y = cy - h / 2;
+		int off = alpha(highContrast() ? 0x60 : 0x2E, 0xFFFFFF);
+		int on = alpha(0xA6, c.structure());
+		int fill = t <= 0 ? off : t >= 1 ? on : (Math.round(((off >>> 24) * (1 - t)) + ((on >>> 24) * t)) << 24) | mix(0xFFFFFF, c.structure(), t);
+		spriteN(g, "track", x, y, w, h, fill);
+		spriteN(g, "track_ring", x, y, w, h, alpha(t >= 0.5f ? 0x50 : highContrast() ? 0xC0 : 0x80, 0xFFFFFF));
+		float kx = x + 5 + 14 * t;
+		knob(g, kx, cy, 8, t >= 0.5f);
+		return new Rect(x - 4, cy - 8, w + 8, 16);
 	}
 
 	/** Slider track from x to x+w with t in 0..1. Returns its hit box. */
@@ -239,7 +392,7 @@ final class Ui {
 		rect(g, x, cy - 0.5f, w, 1, alpha(0x55, 0xFFFFFF));
 		rect(g, x, cy - 0.5f, k, 1, solid(colors().structure()));
 		knob(g, x + k, cy, focus ? 9 : 8, true);
-		return new Rect(x - 5, cy - 7, w + 10, 14);
+		return new Rect(x - 5, cy - 8, w + 10, 16);
 	}
 
 	/** Gradient track (read-out of a colour channel): stops sampled across the width, a tick at t. */
@@ -299,6 +452,42 @@ final class Ui {
 		caret(g, x + w + 5, y + 4.2f * k, 6, solid(colors().structure()));
 		rect(g, x, y + 9.4f * k + 1.4f, w + 9, 1, solid(colors().structure()));
 		return new Rect(x - 2, y - 3, w + 12, 14);
+	}
+
+	/**
+	 * A visible text field (audit #23): a rounded well with a magnifying glass, the text or a placeholder, a caret at
+	 * {@code caret} when focused, a selection when {@code all}, and a clear button once there is text.
+	 * Returns {field, clear-or-null}.
+	 */
+	static Rect[] field(GuiGraphicsExtractor g, float x, float y, float w, float h, String text, String placeholder, boolean focused,
+			int caret, boolean all, float k) {
+		var c = colors();
+		int ring = focused ? alpha(0xB0, c.selection()) : alpha(highContrast() ? 0x90 : 0x40, 0xFFFFFF);
+		glassShape(g, x, y, w, h, alpha(highContrast() ? 0xF0 : focused ? 0x90 : 0x60, mix(c.background(), c.deep(), 0.4f)), ring);
+		float ty = y + h / 2 - 4.6f * k;
+		icon2(g, "search", x + 5, y + h / 2 - 4.5f, 9, focused ? WHITE : dim());
+		float tx = x + 18;
+		Rect clear = null;
+		if (text.isEmpty()) {
+			text(g, placeholder, tx, ty, k, faint(), STRONG);
+			if (focused && (System.currentTimeMillis() / 530) % 2 == 0) rect(g, tx, ty - 1, 0.8f, 10.5f * k, solid(c.structure()));
+		} else {
+			float tw = width(text, STRONG, k);
+			if (all) rect(g, tx - 1, ty - 1.5f, tw + 2, 11.5f * k, alpha(0x70, c.structure()));
+			text(g, text, tx, ty, k, WHITE, STRONG);
+			if (focused && !all && (System.currentTimeMillis() / 530) % 2 == 0) {
+				float cx = tx + width(text.substring(0, Math.clamp(caret, 0, text.length())), STRONG, k);
+				rect(g, cx + 0.3f, ty - 1, 0.8f, 10.5f * k, solid(c.structure()));
+			}
+			icon2(g, "close", x + w - 14, y + h / 2 - 4, 8, dim());
+			clear = new Rect(x + w - 18, y, 18, h);
+		}
+		return new Rect[] {new Rect(x, y, w, h), clear};
+	}
+
+	/** One of the small line icons (search, close, check, folder), tinted. */
+	static void icon2(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) {
+		spriteF(g, "icon_" + name, x, y, size, size, argb);
 	}
 
 	/** Brand lockup: the Axis mark, the name, and "by Caspel". */

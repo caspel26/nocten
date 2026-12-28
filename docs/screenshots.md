@@ -39,6 +39,37 @@ Both 26.4.1 and 26.3 were run for this set; the files below are the 26.4.1 captu
 | `prism-try.png`, `prism-kept.png` | Mouse pointing at the game's Blocks diamond (tried), then pressed (kept): "Reload to apply" | ui/07 |
 | `prism-reloaded.png`, `prism-world-default-blocks.png` | After R (the client's real resource reload): Blocks come from the game again, the world grass is vanilla, items stay Softline | ui/07 |
 
+### Design audit wave 1 (menus), new captures (JPEG, quality 92)
+
+All taken by the client game test with real input (key presses, typed characters, clicks, double clicks and drags at
+window coordinates); every state below is also asserted by the test.
+
+| File | What it shows | Audit |
+|---|---|---|
+| `settings.png`, `settings-*.png` (updated PNGs) | Compact 640-gu Settings: switches, label beside control, active-row band, search field, help with `Now:`; the HUD stays crisp under the veil | #21, #22 |
+| `settings-search-focused.jpg`, `settings-search-alias.jpg`, `settings-search-empty.jpg` | Ctrl+F focuses the field (caret, clear button); `hp` finds "Red edges at low health" with an `Accessibility ›` breadcrumb and hit counts per category; the zero-result help | #23 |
+| `settings-scope-menu.jpg` | "Change for" opened and moved by keyboard (Tab, Enter, Down) | #11 |
+| `settings-keyboard-focus.jpg` | The 1-gu focus outline on a row after Tab | #11 |
+| `settings-undo-toast.jpg` | A switch clicked: applied at once, `Compass: Off  Undo  Ctrl+Z` | #09 |
+| `settings-high-contrast.jpg`, `pause-high-contrast.jpg`, `theme-high-contrast.jpg` | High contrast on: 90% veil, near-white secondary text, opaque panels | #03 |
+| `pause-menu.png`, `pause-description.jpg` | Pause rail hierarchy (85% inactive, focused indented), separator before Save and quit, the focused module explained after 350 ms | #36 |
+| `theme.png`, `theme-*.png` (updated) | Panels with depth, upper shade, swatch shadows, thumbnails drawn by the real HUD with sampled contrast (`≈6.9:1`) | #25, #28 |
+| `theme-leave-modal.jpg` | Esc with changes: Save / Discard / Continue editing | #09 |
+| `theme-hex-edit.jpg`, `theme-picker.jpg` | Typing a hex; the saturation / light square, hue strip, Before / Now, recent colours, Reset Thread | #27 |
+| `theme-keyboard-focus.jpg` | Focus on the inspector after Tab | #11 |
+| `theme-preview-combat.jpg` | Scope Combat: the HUD previews Combat ("Previewing Combat") | #26 |
+| `theme-scene-expanded.jpg` | A scene enlarged with the production HUD in it | #28 |
+| `prism.png`, `prism-kept.png`, `prism-reloaded.png` (updated) | Darker veil under a crisp HUD, four-state markers, legend, "1 change pending", Apply & reload | #02, #29, #31 |
+| `prism-tooltip.jpg` | Pointing at a cell: Preview tag and a tooltip naming the supplier | #29, #31 |
+| `prism-pending.jpg` | Draft with Undo / Discard / Apply & reload and the before / after line | #31 |
+| `prism-drawer.jpg`, `prism-drawer-search.jpg` | The Not in use drawer: icons, resolution, compatibility, source, search, Open resource packs folder | #30 |
+| `prism-reload-failed.jpg` | A forced reload failure: previous mix kept, Retry / Restore previous / Details | #05 |
+| `prism-leave-modal.jpg` | Esc with pending changes: Apply & reload / Discard / Continue editing | #31 |
+| `prism-many-packs.jpg`, `prism-many-scrolled.jpg`, `prism-many-drawer.jpg` | 20 more packs with long names: 62-gu columns scrolling sideways, pinned names and results, the drawer with 17 packs | #30 |
+| `onboarding.png`, `onboarding-layout-detailed.jpg`, `onboarding-step2.png`, `onboarding-nexus.jpg`, `onboarding-theme.png` | The interactive introduction: layout choice previewed on the HUD, slots and full lore tried with the real keys, the Nexus preview, theme / size / motion | #33 |
+| `nexus.png` | Slot numbers under the icons and every command name over its slot (first uses) | #32 |
+| `font-before-1080p.png`, `font-after-1080p.png` | Settings labels at 1080p, 2x nearest crop: oversample 6 (minified with nearest sampling) and the density-matched oversample 3 | #01 |
+
 Test packs are written by `fabric/common/gametest/.../TestPacks.java` into the run's `resourcepacks/` folder and are
 selected only inside the test; at the end the test puts the original selection back and empties the Prism mix.
 The test also asserts real left clicks (`InputConstants.MOUSE_BUTTON_LEFT`, SDL numbering on 26.x) on a pause-rail entry,
@@ -47,5 +78,6 @@ a Settings toggle and the Theme Tint slider, and that Esc reverts the Theme draf
 
 ## `docs/assets/ingame/resolutions/`
 
-`<width>x<height>-s<gui scale>-{hud,pause,settings,hub}.png` for 1280x720 s2, 1920x1080 s3 and s2, 2560x1440 s4 and s3,
-3440x1440 s3 and 854x480 s2.
+`<width>x<height>-s<gui scale>-{hud,pause,settings,hub}.jpg` (JPEG, quality 90, to keep the repository small) for
+1280x720 s2, 1920x1080 s3 and s2, 2560x1440 s4 and s3, 3440x1440 s3 and 854x480 s2. The Settings composition stays
+640 gu wide and is centred on 3440x1440.

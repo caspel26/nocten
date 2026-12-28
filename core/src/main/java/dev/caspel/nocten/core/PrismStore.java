@@ -53,6 +53,25 @@ public final class PrismStore {
         return copy;
     }
 
+    /**
+     * The mix in effect on {@code server} (null: single player or the menus): the preset fixed for that server, or the
+     * active preset. Leaving a server with its own mix therefore gives the active preset back.
+     */
+    public PrismMix effective(String server) {
+        String fixed = server(server);
+        PrismMix m = fixed == null ? null : presets.get(fixed);
+        return m != null ? m : active();
+    }
+
+    /** Removes a preset (never the last one); the active preset and server choices that named it fall back. */
+    public boolean remove(String name) {
+        if (presets.size() <= 1 || !presets.containsKey(name)) return false;
+        presets.remove(name);
+        if (name.equals(active)) active = presets.keySet().iterator().next();
+        servers.values().removeIf(name::equals);
+        return true;
+    }
+
     /** The preset fixed for a server address, or null. */
     public String server(String address) { return address == null ? null : servers.get(address.toLowerCase(Locale.ROOT)); }
 

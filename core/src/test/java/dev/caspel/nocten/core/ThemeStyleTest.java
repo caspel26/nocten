@@ -113,4 +113,23 @@ class ThemeStyleTest {
         // a face not allowed for a role falls back to that role's default
         assertEquals(ThemeStyle.Face.PLEX, new ThemeStyle.Type(ThemeStyle.Face.GROTESK, ThemeStyle.Face.GRENZE, ThemeStyle.Face.GROTESK, true).text());
     }
+
+    @Test void resetRoleGivesThePresetBack() {
+        ThemeStyle s = ThemeStyle.of(Themes.LILAC_NIGHTS);
+        ThemeStyle c = s.withRole(ThemeStyle.Role.THREAD, s.role(ThemeStyle.Role.THREAD).withH(40))
+            .withRole(ThemeStyle.Role.DANGER, s.role(ThemeStyle.Role.DANGER).withL(50));
+        ThemeStyle back = c.resetRole(ThemeStyle.Role.THREAD);
+        assertEquals(s.role(ThemeStyle.Role.THREAD), back.role(ThemeStyle.Role.THREAD));
+        assertNotEquals(s.role(ThemeStyle.Role.DANGER), back.role(ThemeStyle.Role.DANGER), "other roles keep their edit");
+        assertEquals(s.colors(), back.resetRole(ThemeStyle.Role.DANGER).colors(), "all roles reset: the preset's exact colours");
+    }
+
+    @Test void sampledContrastTakesTheWorstSample() {
+        ThemeStyle s = ThemeStyle.of(Themes.LILAC_NIGHTS);
+        ThemeStyle.Check dark = s.weakest(0x202020), bright = s.weakest(0xFFFFFF);
+        ThemeStyle.Check sampled = s.weakestOver(new int[] {0x202020, 0xFFFFFF, 0x7B9A7F});
+        assertEquals(Math.min(dark.ratio(), bright.ratio()), sampled.ratio(), 1e-9);
+        assertTrue(sampled.ratio() <= s.weakest(0x7B9A7F).ratio());
+        assertThrows(IllegalArgumentException.class, () -> s.weakestOver(new int[0]));
+    }
 }

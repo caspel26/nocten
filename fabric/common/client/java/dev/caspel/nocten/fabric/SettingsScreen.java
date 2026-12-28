@@ -4,7 +4,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,33 +24,70 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Settings as in ui/08-settings.png: search across the top, "Change for" (all profiles or one) on the right, the
- * categories HUD, Item lore, Keys, Accessibility and Server on the left, rows with diamond markers and real controls
- * (diamond toggles, sliders, underlined choices), and the focused setting explained on the right.
- * Keys lists Nocten's key bindings with their current key; Enter on a row waits for the new key (Esc cancels,
- * Backspace unbinds). Server fixes a profile per server, stored locally (config/nocten-client.properties).
- * Keyboard: type to search, Up/Down rows, Left/Right change, Enter toggle, Tab next category, Esc back.
+ * Settings as in ui/08-settings.png, made compact (audit #21): a 640-gu composition (16 margins, 88 navigation, 12 gaps,
+ * a 290-gu settings column with the control right next to its label, the rest for help), centred on wide windows.
+ * The search across the top is a real field (audit #23); "Change for" is a real dropdown; toggles are switches (#22).
+ *
+ * <p>Editing contract (audit #09): simple settings apply at once and a short toast offers Undo (Ctrl+Z, Ctrl+Y redoes);
+ * sliders change the HUD live while dragged and are written once, on release or 300 ms after the last key (#24).
+ *
+ * <p>Keyboard (audit #11): Tab and Shift+Tab move between the search, "Change for", the categories, the rows and Back;
+ * arrows move inside each; Enter or Space acts; Ctrl+F searches; Esc clears the search first, then leaves. Typing
+ * anywhere starts a search. PageUp and PageDown change category.
  */
 public final class SettingsScreen extends Canvas {
 	private enum Type { TOGGLE, SLIDER, CHOICE, CYCLE, LINK, KEY, NOTE }
 
 	private record Row(String cat, String label, Supplier<String> help, String def, Type type, BooleanSupplier on, DoubleSupplier t,
-			DoubleConsumer setT, Supplier<String> value, String[] opts, IntSupplier chosen, IntConsumer step, KeyMapping key) {}
+			DoubleConsumer setT, Supplier<String> value, String[] opts, IntSupplier chosen, IntConsumer step, KeyMapping key,
+			String keywords, boolean searchOnly) {
+		Row(String cat, String label, Supplier<String> help, String def, Type type, BooleanSupplier on, DoubleSupplier t,
+				DoubleConsumer setT, Supplier<String> value, String[] opts, IntSupplier chosen, IntConsumer step, KeyMapping key) {
+			this(cat, label, help, def, type, on, t, setT, value, opts, chosen, step, key, "", false);
+		}
+		Row withKeywords(String k) { return new Row(cat, label, help, def, type, on, t, setT, value, opts, chosen, step, key, keywords + " " + k, searchOnly); }
+	}
 
-	private static final String[] CATS = {"HUD", "Item lore", "Keys", "Accessibility", "Server"};
+	private static final String[] CATS = {"HUD", "Item lore", "Keys", "Accessibility", "Server", "Nexus"};
+	/** Focus zones, in Tab order. */
+	private static final int SEARCH = 0, SCOPE = 1, CATEGORIES = 2, ROWS = 3, BACK = 4, ZONES = 5;
+	/** Words players use for a setting that its label does not contain (audit #23). */
+	private static final Map<String, String> ALIASES = Map.ofEntries(
+		Map.entry("Red edges at low health", "hp hearts health low critical danger"),
+		Map.entry("Equipment", "armor armour durability boots helmet broken"),
+		Map.entry("Full armour set", "armor armour durability"),
+		Map.entry("Performance", "fps ping frames lag latency"),
+		Map.entry("Status effects", "potions potion effects buffs timers"),
+		Map.entry("Compass", "coords coordinates xyz direction heading north"),
+		Map.entry("Size", "scale gui bigger smaller zoom"),
+		Map.entry("Lore style", "tooltip description item name"),
+		Map.entry("Reduced motion", "animation motion dizzy springs"),
+		Map.entry("High contrast", "contrast readability vision low vision"),
+		Map.entry("Theme", "colour color palette"),
+		Map.entry("Theme editor", "colour color palette hex"),
+		Map.entry("Replay introduction", "tutorial intro welcome onboarding help"),
+		Map.entry("Offhand", "shield second hand"),
+		Map.entry("Move HUD widgets", "layout position drag studio"));
+
 	/** Profile the changes apply to; null means every profile (the default, as in ui/08). */
 	private static String target;
 	private final List<Row> all = new ArrayList<>();
 	private List<Row> shown = List.of();
-	private final List<Ui.Rect> rowBoxes = new ArrayList<>(), controlBoxes = new ArrayList<>();
+	private final List<Ui.Rect> rowBoxes = new ArrayList<>(), controlBoxes = new ArrayList<>(), scopeBoxes = new ArrayList<>();
 	private final List<Ui.Rect[]> choiceBoxes = new ArrayList<>();
 	private final Ui.Rect[] catBoxes = new Ui.Rect[CATS.length];
-	private Ui.Rect profileBox, backBox;
-	private int cat, selected;
+	private Ui.Rect profileBox, backBox, searchBox, clearBox;
+	private int cat, selected, zone = ROWS, scroll;
 	private String query = "";
+	private int caret;
+	private boolean selectAll, scopeOpen;
+	private int scopeFocus;
 	private int dragging = -1;
 	private Row listening;
 	private double lastMx = -1, lastMy = -1;
+	/** Undo / redo of applied changes: each entry is {undo, redo}. */
+	private final Deque<Runnable[]> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
+	private Settings dragStart;
 
 	public SettingsScreen() { this(null); }
 
@@ -68,7 +107,7 @@ public final class SettingsScreen extends Canvas {
 			new String[] {"Auto", "2×", "3×", "4×"}, () -> Math.max(0, f().size() - 1),
 			i -> feat(x -> x.withSize(i == 0 ? 0 : i + 1)));
 		slider("HUD", "Hotbar curve", "At 0% the hotbar is straight. A curve set in HUD Studio wins over this one.", "100%",
-			() -> p().curvature() / 1.6, t -> set(x -> x.withCurvature(Math.round(t * 16) / 10.0)), () -> Math.round(p().curvature() * 100) + "%");
+			() -> p().curvature() / 1.6, t -> live(x -> x.withCurvature(Math.round(t * 16) / 10.0)), () -> Math.round(p().curvature() * 100) + "%");
 		toggle("HUD", "Strong selection", "A bolder ring and a lit inside on the selected slot. Combat turns it on.", "Off",
 			() -> f().strongSelection(), v -> feat(x -> x.withStrongSelection(v)));
 		// Item lore.
@@ -77,7 +116,7 @@ public final class SettingsScreen extends Canvas {
 			new String[] {"Compact", "Expanded", "Original", "Structured", "Off"}, () -> p().loreMode().ordinal(),
 			i -> set(x -> x.withLoreMode(LoreModel.Mode.values()[i])));
 		slider("Item lore", "Lore time", "How long lore stays after you pick a slot. Longer lore stays a little longer, up to the maximum.", "1.2 s",
-			() -> (p().loreDuration().baseMs() - 400) / 3600.0, t -> set(x -> {
+			() -> (p().loreDuration().baseMs() - 400) / 3600.0, t -> live(x -> {
 				var ld = x.loreDuration();
 				int base = (int) Math.round((400 + t * 3600) / 100) * 100;
 				return x.withLoreDuration(new LoreModel.DurationPolicy(base, ld.perCharacterMs(), Math.max(base, ld.maxMs())));
@@ -90,11 +129,11 @@ public final class SettingsScreen extends Canvas {
 			null, null, d -> NoctenState.clearSeen(), null));
 		// Keys.
 		keyRow("Nocten menu", "Opens the Nocten hub from the game: Settings, Theme, HUD Studio, Shift, Pulse, Prism, Echo.", () -> NoctenClient.openSettings);
-		keyRow("Nexus", "Turns the hotbar into nine commands. Scroll or press 1 to 9, Enter runs one.", () -> NoctenClient.openNexus);
+		keyRow("Nexus", "Turns the hotbar into nine commands. Scroll, arrows or the hotbar keys pick one, Enter runs it.", () -> NoctenClient.openNexus);
 		keyRow("Read the full lore", "Hold it to show every lore line of the item in your hand.", () -> NoctenClient.expandLore);
 		keyRow("Switch profile", "Steps Shift through Automatic, Exploration and Combat, like the Shift entry of the pause menu.", () -> NoctenClient.shiftProfile);
-		// Accessibility.
-		toggle("Accessibility", "Reduced motion", "The selection jumps to the slot and lore appears at once. The same information is shown.", "Off",
+		// Accessibility. The first four rows keep their places (tests and muscle memory).
+		toggle("Accessibility", "Reduced motion", "The selection jumps to the slot and lore appears at once. Menus keep short fades only. The same information is shown.", "Off",
 			() -> p().reducedMotion(), v -> set(x -> x.withReducedMotion(v)));
 		toggle("Accessibility", "Red edges at low health", "Thin red borders at 3 hearts or fewer, plus a red left thread and a large number. Off keeps the number.", "On",
 			() -> f().criticalBorders(), v -> feat(x -> x.withCriticalBorders(v)));
@@ -103,8 +142,36 @@ public final class SettingsScreen extends Canvas {
 			d -> set(x -> x.withTheme(Themes.values()[Math.floorMod(p().theme().ordinal() + (d == 0 ? 1 : d), Themes.values().length)])), null));
 		all.add(new Row("Accessibility", "Theme editor", () -> "Browse the five themes on your live HUD, with contrast checked on day, snow, night and combat scenes.",
 			null, Type.LINK, null, null, null, () -> "Open", null, null, d -> open(new ThemeScreen(this)), null));
+		all.add(new Row("Accessibility", "High contrast", () -> "Opaque panels and a darker veil behind every Nocten menu, brighter secondary text, "
+				+ "stronger separators and white focus outlines. Kept on this computer for every profile.",
+			"Off", Type.TOGGLE, ClientPrefs::highContrast, null, null, () -> ClientPrefs.highContrast() ? "On" : "Off", null, null,
+			d -> prefChange("High contrast", ClientPrefs.highContrast(), d == 0 ? !ClientPrefs.highContrast() : d > 0, ClientPrefs::highContrast), null));
+		all.add(new Row("Accessibility", "Replay introduction", () -> "The short interactive introduction from your first world: layout, slots and lore, Nexus, theme.",
+			null, Type.LINK, null, null, null, () -> "Start", null, null, d -> open(new OnboardingScreen(this)), null));
 		// Server.
 		servers();
+		// Nexus: names over the slots, and which command each slot runs (audit #32).
+		all.add(new Row("Nexus", "Command names", () -> "Names above the nine Nexus icons. First uses: the first five times you open it.",
+			"First uses", Type.CHOICE, null, null, null, () -> new String[] {"First uses", "Always", "Off"}[ClientPrefs.nexusLabels()],
+			new String[] {"First uses", "Always", "Off"}, ClientPrefs::nexusLabels, i -> prefInt("Command names", ClientPrefs.nexusLabels(), i, ClientPrefs::nexusLabels), null));
+		for (int s = 0; s < 9; s++) {
+			int slot = s;
+			all.add(new Row("Nexus", "Slot " + (s + 1), () -> "The command on this Nexus slot. Choosing one that is on another slot swaps the two.",
+				NexusController.commandName(slot), Type.CYCLE, null, null, null, () -> NexusController.commandName(ClientPrefs.nexusCommand(slot)), null, null,
+				d -> { int was = ClientPrefs.nexusCommand(slot); ClientPrefs.nexusAssign(slot, Math.floorMod(was + (d == 0 ? 1 : d), 9));
+					record(() -> ClientPrefs.nexusAssign(slot, was), null); }, null));
+		}
+		all.add(new Row("Nexus", "Default order", () -> "Puts every command back on its own slot: Settings on 1 to Motion on 9.",
+			null, Type.LINK, null, null, null, () -> "Reset", null, null, d -> ClientPrefs.nexusResetOrder(), null));
+		// Found by search only: the HUD Studio switches, so a search for "offhand" leads somewhere (audit #23).
+		studioLink("Offhand", "Hide or show the offhand item. In HUD Studio: select Offhand, press H.");
+		studioLink("Full armour set", "Show every armour piece instead of only the critical one. In HUD Studio: press F.");
+		studioLink("Biome title", "The biome name when you enter a new one. In HUD Studio: select Biome title, press H.");
+		studioLink("Move HUD widgets", "Drag the compass, effects, equipment, offhand and biome title where you want them.");
+		for (int i = 0; i < all.size(); i++) {
+			String k = ALIASES.get(all.get(i).label());
+			if (k != null) all.set(i, all.get(i).withKeywords(k));
+		}
 		refresh();
 	}
 
@@ -131,7 +198,12 @@ public final class SettingsScreen extends Canvas {
 		KeyMapping k = key.get();
 		if (k == null) return;
 		all.add(new Row("Keys", label, () -> help + conflicts(k), k.getDefaultKey().getDisplayName().getString(), Type.KEY, null, null, null,
-			() -> k.isUnbound() ? "Not bound" : k.getTranslatedKeyMessage().getString(), null, null, d -> {}, k));
+			() -> k.isUnbound() ? "Not bound" : k.getTranslatedKeyMessage().getString(), null, null, d -> {}, k, "keybind bind hotkey shortcut key", false));
+	}
+
+	private void studioLink(String label, String help) {
+		all.add(new Row("HUD Studio", label, () -> help, null, Type.LINK, null, null, null, () -> "HUD Studio", null, null,
+			d -> open(new StudioScreen(this)), null, "studio", true));
 	}
 
 	private static String conflicts(KeyMapping k) {
@@ -153,8 +225,7 @@ public final class SettingsScreen extends Canvas {
 			for (int i = 0; i < saved.size(); i++) list.putIfAbsent(saved.get(i).ip, saved.get(i).name);
 		} catch (RuntimeException ignored) { /* no servers.dat */ }
 		for (String addr : ClientPrefs.servers().keySet()) list.putIfAbsent(addr, addr);
-		List<String> ids = new ArrayList<>(NoctenState.settings().profiles().keySet().stream().sorted(
-			java.util.Comparator.comparing((String id) -> !Settings.EXPLORATION.equals(id)).thenComparing(id -> id)).toList());
+		List<String> ids = profileIds();
 		String[] opts = new String[ids.size() + 1];
 		opts[0] = "Automatic";
 		for (int i = 0; i < ids.size(); i++) opts[i + 1] = cap(ids.get(i));
@@ -173,9 +244,18 @@ public final class SettingsScreen extends Canvas {
 			all.add(new Row("Server", e.getValue(), () -> addr + (current ? ", connected now" : "") + ". Automatic lets Shift choose; "
 				+ "a profile here is kept while you play on this server.", "Automatic", Type.CHOICE, null, null, null,
 				() -> opts[chosen.getAsInt()], opts, chosen,
-				d -> ClientPrefs.serverProfile(addr, (Math.floorMod(chosen.getAsInt() + (d == 0 ? 1 : d), opts.length) == 0) ? null
-					: ids.get(Math.floorMod(chosen.getAsInt() + (d == 0 ? 1 : d), opts.length) - 1)), null));
+				d -> {
+					String was = ClientPrefs.serverProfile(addr);
+					int to = Math.floorMod(chosen.getAsInt() + (d == 0 ? 1 : d), opts.length);
+					ClientPrefs.serverProfile(addr, to == 0 ? null : ids.get(to - 1));
+					record(() -> ClientPrefs.serverProfile(addr, was), e.getValue() + ": " + opts[to]);
+				}, null));
 		}
+	}
+
+	private static List<String> profileIds() {
+		return NoctenState.settings().profiles().keySet().stream().sorted(
+			java.util.Comparator.comparing((String id) -> !Settings.EXPLORATION.equals(id)).thenComparing(id -> id)).toList();
 	}
 
 	/** Values shown are those of the chosen profile, or of the active one when changes go to all profiles. */
@@ -185,18 +265,93 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	private static Settings.Features f() { return p().features(); }
-	private static void feat(UnaryOperator<Settings.Features> change) { set(x -> x.withFeatures(change.apply(x.features()))); }
-	private static void set(UnaryOperator<Settings.Profile> change) { NoctenState.update(target, change); }
+	private void feat(UnaryOperator<Settings.Features> change) { set(x -> x.withFeatures(change.apply(x.features()))); }
+
+	/** An immediate change, saved now, with Undo. */
+	private void set(UnaryOperator<Settings.Profile> change) {
+		Settings before = NoctenState.saved();
+		NoctenState.update(target, change);
+		Settings after = NoctenState.saved();
+		if (before.equals(after)) return;
+		Row r = shown.isEmpty() ? null : shown.get(Math.clamp(selected, 0, shown.size() - 1));
+		push(() -> NoctenState.restore(before), () -> NoctenState.restore(after));
+		if (r != null) toast(r.label() + ": " + r.value().get() + scopeNote(), this::undo);
+	}
+
+	/** A slider change: live in memory, written on release or after 300 ms without keys (one undo step per drag). */
+	private void live(UnaryOperator<Settings.Profile> change) {
+		if (dragStart == null) dragStart = NoctenState.saved();
+		NoctenState.updateLive(target, change);
+	}
+
+	/** Ends a slider edit: writes it and records one undo step. */
+	private void endLive() {
+		NoctenState.flush();
+		if (dragStart == null) return;
+		Settings before = dragStart, after = NoctenState.saved();
+		dragStart = null;
+		if (!before.equals(after)) push(() -> NoctenState.restore(before), () -> NoctenState.restore(after));
+	}
+
+	private void prefChange(String label, boolean was, boolean now, java.util.function.Consumer<Boolean> set) {
+		if (was == now) return;
+		set.accept(now);
+		push(() -> set.accept(was), () -> set.accept(now));
+		toast(label + ": " + (now ? "On" : "Off"), this::undo);
+	}
+
+	private void prefInt(String label, int was, int now, IntConsumer set) {
+		if (was == now) return;
+		set.accept(now);
+		push(() -> set.accept(was), () -> set.accept(now));
+	}
+
+	/** Records an applied change made elsewhere (ClientPrefs) with its undo; {@code note} shows a toast. */
+	private void record(Runnable undoIt, String note) {
+		push(undoIt, null);
+		if (note != null) toast(note, this::undo);
+	}
+
+	private void push(Runnable u, Runnable r) {
+		undo.push(new Runnable[] {u, r});
+		while (undo.size() > 32) undo.removeLast();
+		redo.clear();
+	}
+
+	private void undo() {
+		if (undo.isEmpty()) return;
+		Runnable[] e = undo.pop();
+		e[0].run();
+		if (e[1] != null) redo.push(e);
+	}
+
+	private void redoLast() {
+		if (redo.isEmpty()) return;
+		Runnable[] e = redo.pop();
+		e[1].run();
+		undo.push(e);
+	}
+
+	private static String scopeNote() { return target == null ? "" : " (" + cap(target) + ")"; }
+
 	static String cap(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1).toLowerCase(Locale.ROOT); }
 
 	private static String targetLabel() { return target == null ? "All profiles" : cap(target); }
 
-	private static void cycleTarget(int d) {
-		List<String> ids = new ArrayList<>();
-		ids.add(null);
-		ids.addAll(NoctenState.settings().profiles().keySet().stream().sorted(
-			java.util.Comparator.comparing((String id) -> !Settings.EXPLORATION.equals(id)).thenComparing(id -> id)).toList());
-		target = ids.get(Math.floorMod(ids.indexOf(target) + d, ids.size()));
+	private List<String> scopeItems() {
+		List<String> out = new ArrayList<>();
+		out.add("All profiles");
+		for (String id : profileIds()) out.add(cap(id));
+		return out;
+	}
+
+	private int scopeIndex() { return target == null ? 0 : 1 + profileIds().indexOf(target); }
+
+	private void pickScope(int i) {
+		List<String> ids = profileIds();
+		target = i <= 0 ? null : ids.get(Math.min(i - 1, ids.size() - 1));
+		scopeOpen = false;
+		narrate("Change for " + targetLabel());
 	}
 
 	/** Kept for callers that step the active profile directly. */
@@ -206,19 +361,31 @@ public final class SettingsScreen extends Canvas {
 		NoctenState.select(ids.get(Math.floorMod(i + (d == 0 ? 1 : d), ids.size())));
 	}
 
+	private static boolean matches(Row r, String q) {
+		String hay = (r.cat() + " " + r.label() + " " + r.help().get() + " " + r.keywords()).toLowerCase(Locale.ROOT);
+		for (String w : q.split("\\s+")) if (!w.isEmpty() && !hay.contains(w)) return false;
+		return true;
+	}
+
 	private void refresh() {
-		String q = query.toLowerCase(Locale.ROOT);
-		shown = all.stream().filter(r -> q.isEmpty() ? r.cat().equals(CATS[cat])
-			: (r.label() + " " + r.help().get()).toLowerCase(Locale.ROOT).contains(q)).toList();
+		String q = query.toLowerCase(Locale.ROOT).strip();
+		shown = all.stream().filter(r -> q.isEmpty() ? !r.searchOnly() && r.cat().equals(CATS[cat]) : matches(r, q)).toList();
 		selected = Math.clamp(selected, 0, Math.max(0, shown.size() - 1));
+		scroll = 0;
 		// The hit boxes belong to the rows drawn last frame; a new list must not be hovered or clicked through them.
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
 		dragging = -1;
 	}
 
-	// ---- drawing ----
-	/** Horizontal offset of the centred layout on very wide windows (ultrawide keeps the 16:9 proportions of ui/08). */
+	private int searchable() { return (int) all.stream().filter(r -> !r.searchOnly() && r.type() != Type.NOTE).count(); }
+
+	// ---- layout ----
+	/** Horizontal offset of the centred 640-gu composition on wide windows. */
 	private float ox;
+	private static final float NAV = 88, GAP = 12, COL = 290, MARGIN = 16, ROW_H = 22, TOP = 37;
+
+	private float rowsX() { return MARGIN + NAV + GAP; }
+	private float rowsRight() { return rowsX() + COL; }
 
 	/** Gu centre of a row's control (toggle, slider...), after the first frame; for the game test's real clicks. */
 	public float[] controlPoint(int row) {
@@ -240,66 +407,115 @@ public final class SettingsScreen extends Canvas {
 		return new float[] {ox + b.x() + b.w() / 2, b.y() + b.h() / 2};
 	}
 
+	/** Test hooks: the search field's centre and clear button, the scope dropdown and its items, the zone, the query. */
+	public float[] searchPoint() { return searchBox == null ? null : new float[] {ox + searchBox.x() + 40, searchBox.y() + searchBox.h() / 2}; }
+	public float[] clearPoint() { return clearBox == null ? null : new float[] {ox + clearBox.x() + clearBox.w() / 2, clearBox.y() + clearBox.h() / 2}; }
+	public float[] scopePoint(int item) {
+		if (item < 0) return profileBox == null ? null : new float[] {ox + profileBox.x() + profileBox.w() / 2, profileBox.y() + profileBox.h() / 2};
+		if (item >= scopeBoxes.size()) return null;
+		Ui.Rect b = scopeBoxes.get(item);
+		return new float[] {ox + b.x() + b.w() / 2, b.y() + b.h() / 2};
+	}
+	public int zone() { return zone; }
+	public String query() { return query; }
+	public String rowLabel(int i) { return i < shown.size() ? shown.get(i).label() : null; }
+	public static String target() { return target; }
+	public static void target(String id) { target = id; }
+
 	public int selectedRow() { return selected; }
 	public int rowCount() { return shown.size(); }
 
+	/** The toast sits in the lower part of the help column, clear of the HUD. */
+	@Override
+	protected float[] toastAnchor() { return new float[] {ox + rowsRight() + GAP + Math.max(60, Math.min(640, W) - MARGIN - rowsRight() - GAP) / 2, H - 132}; }
+
+	/** The veil sits under the HUD (ui/08 keeps the HUD crisp and bright). */
+	@Override
+	protected void backdrop(GuiGraphicsExtractor g) { Ui.veil(g, W, H, Ui.veilAlpha()); }
+
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
+		NoctenState.flushIfIdle(300);
 		var c = Ui.colors();
-		Ui.veil(g, W, H, 0xA0);
+		if (!backdropDrawn) backdrop(g);
+		backdropDrawn = false;
 		float full = W;
-		ox = Math.max(0, (full - 720) / 2);
+		ox = Math.max(0, (full - 640) / 2);
 		g.pose().pushMatrix();
 		g.pose().translate(ox, 0);
-		W = full - 2 * ox;
-		try { layoutAndDraw(g, c); } finally { W = full; g.pose().popMatrix(); }
+		W = Math.min(full, 640);
+		mx -= ox;
+		try { layoutAndDraw(g, c); } finally { W = full; mx += ox; g.pose().popMatrix(); }
 	}
 
-	private void layoutAndDraw(GuiGraphicsExtractor g, dev.caspel.nocten.core.Themes.Colors c) {
-		float left = 16, rowsX = 118, right = W - 154, detailX = W - 134;
-		// Search across the top.
-		boolean blink = (System.currentTimeMillis() / 530) % 2 == 0;
-		if (query.isEmpty()) Ui.text(g, "Search " + all.size() + " settings", left, 13, Ui.H2, Ui.faint(), Ui.STRONG);
-		else {
-			float w = Ui.text(g, query, left, 13, Ui.H2, Ui.WHITE, Ui.STRONG);
-			if (blink) Ui.rect(g, left + w + 1.5f, 12, 0.8f, 11, Ui.solid(c.structure()));
-		}
-		Ui.hairline(g, left, 28.5f, right - left + 6);
+	private void layoutAndDraw(GuiGraphicsExtractor g, Themes.Colors c) {
+		float rowsX = rowsX(), right = rowsRight() - 6;
+		float helpX = rowsRight() + GAP, helpW = W - MARGIN - helpX;
+		// Search field across the navigation and settings columns.
+		Ui.Rect[] sf = Ui.field(g, MARGIN, 9, rowsRight() - MARGIN, 17, query, "Search " + searchable() + " settings",
+			zone == SEARCH, caret, selectAll, Ui.BODY);
+		searchBox = sf[0];
+		clearBox = sf[1];
+		ring(g, "search", searchBox, zone == SEARCH);
+		Ui.hairline(g, MARGIN, 31, W - 2 * MARGIN);
+		// Change for: a real dropdown.
 		String tl = targetLabel();
 		float pw = Ui.width(tl, Ui.STRONG, Ui.BODY) + 9;
-		Ui.text(g, "Change for", W - 18 - pw - 6 - Ui.width("Change for", Ui.STRONG, Ui.BODY), 15, Ui.BODY, Ui.dim(), Ui.STRONG);
-		profileBox = Ui.dropdown(g, W - 18 - pw, 15, tl, Ui.BODY);
-		// Categories.
+		Ui.text(g, "Change for", W - MARGIN - pw - 6 - Ui.width("Change for", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+		profileBox = Ui.dropdown(g, W - MARGIN - pw, 13.6f, tl, Ui.BODY);
+		ring(g, "scope", profileBox, zone == SCOPE);
+		// Categories; while searching they show how many results each has.
+		String q = query.toLowerCase(Locale.ROOT).strip();
 		for (int i = 0; i < CATS.length; i++) {
-			float y = 37 + i * 15.6f;
-			boolean on = query.isEmpty() && i == cat;
-			Ui.text(g, CATS[i], left, y, Ui.H2, on ? Ui.WHITE : Ui.faint(), Ui.TITLE);
-			catBoxes[i] = new Ui.Rect(left - 2, y - 3, 90, 15);
+			float y = TOP + 4 + i * 15.6f;
+			boolean on = q.isEmpty() && i == cat;
+			int hits = 0;
+			if (!q.isEmpty()) for (Row r : all) if (r.cat().equals(CATS[i]) && matches(r, q)) hits++;
+			float tw = Ui.text(g, CATS[i], MARGIN, y, Ui.H2, on ? Ui.WHITE : !q.isEmpty() && hits > 0 ? Ui.dim() : Ui.faint(), Ui.TITLE);
+			if (hits > 0) Ui.text(g, Integer.toString(hits), MARGIN + tw + 4, y + 2, Ui.SMALL, Ui.link(), Ui.STRONG);
+			catBoxes[i] = new Ui.Rect(MARGIN - 2, y - 3, NAV, 15);
+			ring(g, "cat" + i, new Ui.Rect(MARGIN - 1, y - 2, tw + 2, 13), zone == CATEGORIES && i == cat);
 		}
-		float by = 37 + CATS.length * 15.6f + 6;
-		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.text(g, "Esc", left + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
-		backBox = new Ui.Rect(left - 2, by - 3, 40, 14);
-		// Rows: no band, as in ui/08; the focused row has a lit marker and its detail on the right.
+		float by = TOP + 4 + CATS.length * 15.6f + 6;
+		float bw = Ui.text(g, "Back", MARGIN, by, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.text(g, "Esc", MARGIN + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
+		backBox = new Ui.Rect(MARGIN - 2, by - 3, 40, 14);
+		ring(g, "back", new Ui.Rect(MARGIN - 1, by - 2, bw + 22, 12), zone == BACK);
+		// Rows.
 		hover();
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
-		if (shown.isEmpty()) Ui.text(g, "Nothing matches \"" + query + "\".", rowsX + 9, 39, Ui.BODY, Ui.dim(), Ui.STRONG);
-		float rowH = Math.min(20.3f, (H - 60) / Math.max(1, shown.size()));
+		if (shown.isEmpty()) {
+			Ui.text(g, "Nothing matches \"" + query + "\".", rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
+			Ui.paragraph(g, "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates. Esc clears the search.",
+				rowsX + 8, TOP + 19, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
+		}
+		int visible = (int) ((H - TOP - 26) / ROW_H);
+		if (selected < scroll) scroll = selected;
+		if (selected >= scroll + visible) scroll = selected - visible + 1;
+		scroll = Math.clamp(scroll, 0, Math.max(0, shown.size() - visible));
 		for (int i = 0; i < shown.size(); i++) {
 			Row r = shown.get(i);
-			float cy = 43 + i * rowH;
+			int vi = i - scroll;
+			if (vi < 0 || vi >= visible) { rowBoxes.add(new Ui.Rect(-999, -999, 0, 0)); controlBoxes.add(null); choiceBoxes.add(null); continue; }
+			float cy = TOP + 11 + vi * ROW_H;
 			boolean on = i == selected;
-			Ui.diamondRing(g, rowsX, cy, 7, on ? Ui.WHITE : Ui.alpha(0x78, 0xFFFFFF));
-			Ui.text(g, r.label(), rowsX + 9, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
-			rowBoxes.add(new Ui.Rect(rowsX - 8, cy - 9, right - rowsX + 14, Math.min(18, rowH)));
+			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
+			// Active row: a 10% selection band across the row (audit #21/#22); hover a lighter one.
+			float band = anim("band" + i, on ? 1 : rowRect.hit(mx, my) ? 0.5f : 0, Ui.HOVER_MS, false);
+			if (band > 0.01f) Ui.glassShape(g, rowRect.x(), rowRect.y(), rowRect.w(), rowRect.h(), Ui.alpha(band * (Ui.highContrast() ? 0.3f : 0.1f), c.selection()), 0);
+			Ui.diamondRing(g, rowsX + 8, cy, 6, on ? Ui.WHITE : Ui.alpha(0x78, 0xFFFFFF));
+			float lx = rowsX + 16;
+			if (!q.isEmpty()) lx += Ui.text(g, r.cat() + " ›", lx, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG) + 4;
+			Ui.text(g, r.label(), lx, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
+			rowBoxes.add(rowRect);
 			Ui.Rect box = null;
 			Ui.Rect[] opts = null;
 			switch (r.type()) {
-				case TOGGLE -> box = Ui.toggle(g, right, cy, r.on().getAsBoolean());
+				case TOGGLE -> box = Ui.toggle(g, right, cy, anim("tog:" + r.cat() + r.label(), r.on().getAsBoolean() ? 1 : 0, Ui.TOGGLE_MS, true));
 				case SLIDER -> {
 					String v = r.value().get();
 					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
-					box = Ui.slider(g, right - 36 - 60, cy, 60, r.t().getAsDouble(), on);
+					box = Ui.slider(g, right - 34 - 70, cy, 70, r.t().getAsDouble(), on);
 				}
 				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f, r.opts(), r.chosen().getAsInt(), 1f);
 				case CYCLE -> {
@@ -308,12 +524,12 @@ public final class SettingsScreen extends Canvas {
 					Ui.text(g, "←", right - vw - 22, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
 					Ui.textRight(g, v, right - 12, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					Ui.textRight(g, "→", right, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
-					box = new Ui.Rect(right - vw - 26, cy - 7, vw + 26, 14);
+					box = new Ui.Rect(right - vw - 26, cy - 8, vw + 26, 16);
 				}
 				case LINK -> {
 					String v = r.value().get() + "  →";
 					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.link(), Ui.STRONG);
-					box = new Ui.Rect(right - Ui.width(v, Ui.STRONG) - 4, cy - 7, Ui.width(v, Ui.STRONG) + 8, 14);
+					box = new Ui.Rect(right - Ui.width(v, Ui.STRONG) - 4, cy - 8, Ui.width(v, Ui.STRONG) + 8, 16);
 				}
 				case KEY -> {
 					boolean wait = listening == r;
@@ -322,22 +538,57 @@ public final class SettingsScreen extends Canvas {
 					if (wait) Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.link(), Ui.STRONG);
 					else Ui.keycap(g, right - vw - 6, cy - 3.6f, v, null);
 					if (!wait) Ui.textRight(g, "Change", right - vw - 14, cy - 4.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
-					box = new Ui.Rect(right - vw - 50, cy - 7, vw + 50, 14);
+					box = new Ui.Rect(right - vw - 50, cy - 8, vw + 50, 16);
 				}
 				case NOTE -> { }
 			}
 			controlBoxes.add(box);
 			choiceBoxes.add(opts);
+			ring(g, "row" + i, rowRect, zone == ROWS && on);
 		}
-		// Detail column.
-		if (!shown.isEmpty()) {
+		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", rowsX + COL / 2, TOP - 3, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		int below = shown.size() - scroll - visible;
+		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + COL / 2, TOP + visible * ROW_H + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		// Help: the focused setting, its state and its default.
+		if (!shown.isEmpty() && helpW > 60) {
 			Row r = shown.get(Math.clamp(selected, 0, shown.size() - 1));
-			float dw = W - 16 - detailX;
-			float y = Ui.paragraph(g, r.label(), detailX, 37, Ui.H2, dw, 13, Ui.WHITE, Ui.TITLE) + 3;
-			y = Ui.paragraph(g, r.help().get(), detailX, y, Ui.BODY, dw, 10.5f, Ui.dim(), Ui.STRONG);
-			if (r.def() != null) Ui.text(g, r.def().equals(r.value().get()) ? "Default." : "Default: " + r.def() + ".", detailX, y + 3.5f, Ui.BODY, Ui.dim(), Ui.STRONG);
+			float y = Ui.paragraph(g, r.label(), helpX, TOP + 4, Ui.H2, helpW, 13, Ui.WHITE, Ui.TITLE) + 3;
+			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
+			String v = r.value().get();
+			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
+				float vw = Ui.text(g, "Now: ", helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
+				Ui.text(g, v + scopeNote(), helpX + vw, y + 4, Ui.BODY, Ui.WHITE, Ui.STRONG);
+				y += 11;
+			}
+			if (r.def() != null) Ui.text(g, r.def().equals(v) ? "Default." : "Default: " + r.def() + ".", helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
+			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
 		}
-		if (NoctenState.lastError() != null) Ui.text(g, NoctenState.lastError(), left, H - 52, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+		// Keys hint, by input device (audit #11).
+		String hint = keyboard ? "Tab moves between areas · arrows inside · Enter acts · Ctrl+Z undoes" : "Type to search · click to change · Ctrl+Z undoes";
+		Ui.text(g, hint, MARGIN, H - 16, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		if (NoctenState.lastError() != null) { // danger text needs its backing over a bright world (docs/accessibility.md)
+			Ui.protect(g, MARGIN, H - 28, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
+			Ui.text(g, NoctenState.lastError(), MARGIN, H - 28, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+		}
+		if (scopeOpen) scopeMenu(g, c);
+	}
+
+	private void scopeMenu(GuiGraphicsExtractor g, Themes.Colors c) {
+		scopeBoxes.clear();
+		List<String> items = scopeItems();
+		float a = anim("scopeMenu", 1, Ui.DROPDOWN_MS, false);
+		float w = 104, x = Math.min(profileBox.x(), W - MARGIN - w - 3), y = profileBox.y() + 17 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), h = items.size() * 14 + 6;
+		Ui.panel(g, x, y, w, h);
+		for (int i = 0; i < items.size(); i++) {
+			float cy = y + 10 + i * 14;
+			Ui.Rect b = new Ui.Rect(x + 2, cy - 7, w - 4, 14);
+			boolean focus = i == scopeFocus;
+			if (b.hit(mx, my) || focus) Ui.band(g, b.x(), b.y(), b.w(), b.h());
+			Ui.marker(g, x + 8, cy, i == scopeIndex());
+			Ui.text(g, items.get(i), x + 15, cy - 4.6f, Ui.BODY, Ui.WHITE, Ui.STRONG);
+			if (focus && keyboard) Ui.focusRing(g, b.x(), b.y(), b.w(), b.h(), 1);
+			scopeBoxes.add(b);
+		}
 	}
 
 	private void hover() {
@@ -345,8 +596,8 @@ public final class SettingsScreen extends Canvas {
 		boolean first = lastMx < 0 && lastMy < 0;
 		lastMx = mx; lastMy = my;
 		if (first) return; // a pointer resting where the screen opens must not steal the keyboard focus
-		lastMx = mx; lastMy = my;
-		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) if (rowBoxes.get(i).hit(mx - ox, my)) { selected = i; return; }
+		if (scopeOpen) return;
+		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) if (rowBoxes.get(i).hit(mx, my)) { selected = i; zone = ROWS; return; }
 	}
 
 	// ---- input ----
@@ -357,6 +608,49 @@ public final class SettingsScreen extends Canvas {
 		listening = null;
 	}
 
+	private void setQuery(String q) {
+		query = q.length() > 48 ? q.substring(0, 48) : q;
+		caret = Math.clamp(caret, 0, query.length());
+		selectAll = false;
+		selected = 0;
+		refresh();
+	}
+
+	private void insert(String s) {
+		s = s.replaceAll("[\\r\\n\\t]", " ");
+		if (selectAll) { query = ""; caret = 0; }
+		String q = query.substring(0, caret) + s + query.substring(caret);
+		caret += s.length();
+		setQuery(q);
+	}
+
+	/** Search field keys: caret, Home/End, Delete, Backspace, Ctrl+A, Ctrl+V, Ctrl+C. Returns false for keys it leaves alone. */
+	private boolean searchKey(int key, int mods) {
+		boolean ctl = ctrl(mods);
+		switch (key) {
+			case 263 -> { caret = selectAll ? 0 : Math.max(0, caret - 1); selectAll = false; }
+			case 262 -> { caret = selectAll ? query.length() : Math.min(query.length(), caret + 1); selectAll = false; }
+			case 268 -> { caret = 0; selectAll = false; }
+			case 269 -> { caret = query.length(); selectAll = false; }
+			case 259 -> {
+				if (selectAll) { caret = 0; setQuery(""); }
+				else if (caret > 0) { String q = query.substring(0, caret - 1) + query.substring(caret); caret--; setQuery(q); }
+			}
+			case 261 -> {
+				if (selectAll) { caret = 0; setQuery(""); }
+				else if (caret < query.length()) setQuery(query.substring(0, caret) + query.substring(caret + 1));
+			}
+			case 264, 257, 335 -> { if (!shown.isEmpty()) { zone = ROWS; selected = 0; } }
+			default -> {
+				if (ctl && key == 'A') { selectAll = !query.isEmpty(); caret = query.length(); return true; }
+				if (ctl && key == 'V') { insert(Minecraft.getInstance().keyboardHandler.getClipboard()); return true; }
+				if (ctl && key == 'C') { Minecraft.getInstance().keyboardHandler.setClipboard(query); return true; }
+				return false;
+			}
+		}
+		return true;
+	}
+
 	@Override
 	protected boolean key(int key, int mods) {
 		if (listening != null) {
@@ -365,21 +659,84 @@ public final class SettingsScreen extends Canvas {
 			else bind(InputConstants.Type.KEYBOARD.getOrCreate(rawKey));
 			return true;
 		}
-		if (key == 259) { // backspace
-			if (!query.isEmpty()) { query = query.substring(0, query.length() - 1); refresh(); }
+		if (scopeOpen) {
+			int n = scopeItems().size();
+			switch (key) {
+				case 265 -> scopeFocus = Math.floorMod(scopeFocus - 1, n);
+				case 264 -> scopeFocus = Math.floorMod(scopeFocus + 1, n);
+				case 256 -> scopeOpen = false;
+				case 258 -> { scopeOpen = false; zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); }
+				default -> { if (activate(key)) pickScope(scopeFocus); else return false; }
+			}
+			if (scopeOpen) narrateFocus(scopeItems().get(scopeFocus));
 			return true;
 		}
-		if (shown.isEmpty() && key != 258) return false;
+		boolean ctl = ctrl(mods);
+		if (ctl && key == 'F') { zone = SEARCH; selectAll = !query.isEmpty(); caret = query.length(); return true; }
+		if (ctl && key == 'Z') { if (!shift(mods)) undo(); else redoLast(); return true; }
+		if (ctl && key == 'Y') { redoLast(); return true; }
+		if (key == 256) { // Esc: clear the search first, then leave
+			if (!query.isEmpty()) { caret = 0; setQuery(""); zone = ROWS; return true; }
+			onClose();
+			return true;
+		}
+		if (key == 258) { zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); if (zone == ROWS && shown.isEmpty()) zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); return true; }
+		if (key == 266 || key == 267) { setCategory(cat + (key == 267 ? 1 : -1)); return true; }
+		if (zone == SEARCH) {
+			if (searchKey(key, mods)) return true;
+			if (key != 265) return false; // letters and Space arrive as typed characters
+			zone = ROWS;
+			return true;
+		}
+		switch (zone) {
+			case SCOPE -> {
+				if (activate(key) || key == 264) { scopeOpen = true; scopeFocus = scopeIndex(); return true; }
+				if (key == 263 || key == 262) { pickScope(Math.floorMod(scopeIndex() + (key == 262 ? 1 : -1), scopeItems().size())); return true; }
+				return false;
+			}
+			case CATEGORIES -> {
+				switch (key) {
+					case 265 -> setCategory(cat - 1);
+					case 264 -> setCategory(cat + 1);
+					case 262 -> zone = ROWS;
+					default -> { if (activate(key)) zone = ROWS; else return false; }
+				}
+				narrateFocus("Category " + CATS[cat]);
+				return true;
+			}
+			case BACK -> { if (activate(key)) { onClose(); return true; } return false; }
+			default -> { }
+		}
+		if (key == 259) { // Backspace outside the field still edits the search
+			if (!query.isEmpty()) { caret = query.length(); searchKey(259, 0); }
+			return true;
+		}
+		if (shown.isEmpty()) return false;
+		zone = ROWS;
 		switch (key) {
 			case 265 -> selected = Math.floorMod(selected - 1, shown.size());
 			case 264 -> selected = Math.floorMod(selected + 1, shown.size());
-			case 263, 262 -> { if (steps(shown.get(selected))) shown.get(selected).step().accept(key == 262 ? 1 : -1); }
-			case 258 -> { query = ""; cat = Math.floorMod(cat + (shift(mods) ? -1 : 1), CATS.length); selected = 0; refresh(); }
+			case 263, 262 -> {
+				Row r = shown.get(selected);
+				if (r.type() == Type.SLIDER) r.step().accept(key == 262 ? 1 : -1); // live, written 300 ms after the last key
+				else if (steps(r)) r.step().accept(key == 262 ? 1 : -1);
+			}
+			case 268 -> selected = 0;
+			case 269 -> selected = shown.size() - 1;
 			case 257, 335 -> activateRow(shown.get(selected));
-			case 32 -> { if (!query.isEmpty()) return false; activateRow(shown.get(selected)); }
+			case 32 -> activateRow(shown.get(selected));
 			default -> { return false; }
 		}
+		if (shown.get(selected).type() != Type.SLIDER) endLive();
 		return true;
+	}
+
+	private void setCategory(int i) {
+		caret = 0;
+		query = "";
+		cat = Math.floorMod(i, CATS.length);
+		selected = 0;
+		refresh();
 	}
 
 	/** Rows Left/Right change. Links (Forget, Theme editor), keys and notes only react to Enter or a click. */
@@ -389,14 +746,16 @@ public final class SettingsScreen extends Canvas {
 
 	private void activateRow(Row r) {
 		if (r.type() == Type.KEY) listening = r;
-		else r.step().accept(0);
+		else if (r.type() != Type.SLIDER) r.step().accept(0);
 	}
 
 	@Override
 	protected boolean typed(String s) {
 		if (listening != null) return true;
-		if (s.isBlank() && query.isEmpty()) return false;
-		if (query.length() < 32) { query += s; selected = 0; refresh(); }
+		if (scopeOpen) return true;
+		if (s.isBlank() && (query.isEmpty() || zone != SEARCH)) return false; // Space on a row acts on the row
+		if (zone != SEARCH) { zone = SEARCH; caret = query.length(); }
+		insert(s);
 		return true;
 	}
 
@@ -404,12 +763,29 @@ public final class SettingsScreen extends Canvas {
 	protected boolean click(double x, double y, int button) {
 		x -= ox;
 		if (listening != null) { listening = null; return true; }
-		if (profileBox != null && profileBox.hit(x, y)) { cycleTarget(button == RIGHT ? -1 : 1); return true; }
+		if (scopeOpen) {
+			for (int i = 0; i < scopeBoxes.size(); i++) if (scopeBoxes.get(i).hit(x, y)) { pickScope(i); return true; }
+			scopeOpen = false;
+			return true;
+		}
+		if (clearBox != null && clearBox.hit(x, y)) { caret = 0; setQuery(""); zone = SEARCH; return true; }
+		if (searchBox != null && searchBox.hit(x, y)) {
+			zone = SEARCH;
+			// caret where the text was clicked
+			float tx = searchBox.x() + 18;
+			int at = query.length();
+			for (int i = 0; i <= query.length(); i++) if (tx + Ui.width(query.substring(0, i), Ui.STRONG, Ui.BODY) >= x - 1) { at = i; break; }
+			caret = at;
+			selectAll = doubleClicked && !query.isEmpty();
+			return true;
+		}
+		if (profileBox != null && profileBox.hit(x, y)) { zone = SCOPE; scopeOpen = true; scopeFocus = scopeIndex(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
-		for (int i = 0; i < CATS.length; i++) if (catBoxes[i] != null && catBoxes[i].hit(x, y)) { query = ""; cat = i; selected = 0; refresh(); return true; }
+		for (int i = 0; i < CATS.length; i++) if (catBoxes[i] != null && catBoxes[i].hit(x, y)) { zone = CATEGORIES; setCategory(i); return true; }
 		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) {
 			if (!rowBoxes.get(i).hit(x, y)) continue;
 			selected = i;
+			zone = ROWS;
 			Row r = shown.get(i);
 			Ui.Rect[] opts = choiceBoxes.get(i);
 			if (opts != null) {
@@ -422,11 +798,24 @@ public final class SettingsScreen extends Canvas {
 			}
 			Ui.Rect box = controlBoxes.get(i);
 			if (r.type() == Type.KEY) { listening = r; return true; }
-			if (r.type() == Type.SLIDER && box != null && box.hit(x, y)) { dragging = i; slide(x); return true; }
+			if (r.type() == Type.SLIDER && box != null && box.hit(x, y)) {
+				if (doubleClicked && r.def() != null) { resetSlider(r); return true; }
+				dragging = i; slide(x); return true;
+			}
 			if (r.type() == Type.TOGGLE || r.type() == Type.LINK || box != null && box.hit(x, y)) r.step().accept(button == RIGHT ? -1 : r.type() == Type.CYCLE ? 1 : 0);
 			return true;
 		}
 		return false;
+	}
+
+	/** Double click on a slider: its default (audit #27 asks the same of the Theme sliders). */
+	private void resetSlider(Row r) {
+		switch (r.label()) {
+			case "Hotbar curve" -> live(x -> x.withCurvature(1));
+			case "Lore time" -> live(x -> x.withLoreDuration(LoreModel.DurationPolicy.DEFAULT));
+			default -> { }
+		}
+		endLive();
 	}
 
 	private void slide(double x) {
@@ -443,7 +832,22 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	@Override
-	protected void release(double x, double y) { dragging = -1; }
+	protected void release(double x, double y) {
+		if (dragging >= 0) endLive(); // one write and one undo step per drag (audit #24)
+		dragging = -1;
+	}
+
+	@Override
+	public void removed() {
+		endLive();
+		super.removed();
+	}
+
+	@Override
+	public void onClose() {
+		endLive();
+		super.onClose();
+	}
 
 	/** Opens Settings on a category (tests and the hub use it). */
 	public SettingsScreen category(int i) { cat = Math.floorMod(i, CATS.length); selected = 0; refresh(); return this; }
