@@ -145,6 +145,10 @@ final class InventorySkin {
 	private long lastNanos;
 	private double dt;
 	private InventoryPalette pal;
+	/** The player's turn in the portal: drag to spin, double click to face front (core ModelPose). */
+	private final dev.caspel.nocten.core.ModelPose pose = new dev.caspel.nocten.core.ModelPose();
+	private double poseX = Double.NaN;
+	private long poseT;
 
 	private static final int K_HIDDEN = 0, K_ARMOUR = 1, K_OFFHAND = 2, K_CRAFT = 3, K_RESULT = 4, K_STORAGE = 5, K_HOTBAR = 6,
 		K_CATALOGUE = 7, K_DESTROY = 8;
@@ -370,6 +374,12 @@ final class InventorySkin {
 		keyboard = false;
 		double gx = e.x() / s, gy = e.y() / s;
 		if (bookBounds() != null && bookNarrow()) return false; // the overlay book owns the pointer
+		if (e.button() == InputConstants.MOUSE_BUTTON_LEFT && (!creative || inventoryTab()) && lay.portal().hit(gx, gy)
+			&& host.screen().getMenu().getCarried().isEmpty()) {
+			if (dbl) pose.reset(Ui.reducedMotion());
+			else { pose.press(); poseX = e.x(); poseT = Fx.nanos(); }
+			return true;
+		}
 		boolean left = e.button() == InputConstants.MOUSE_BUTTON_LEFT;
 		if (!creative) {
 			if (left && lay.recipes().hit(gx, gy) && host.screen().getMenu().getCarried().isEmpty()) {
@@ -419,12 +429,20 @@ final class InventorySkin {
 	}
 
 	boolean drag(MouseButtonEvent e) {
+		if (pose.dragging()) {
+			long now = Fx.nanos();
+			pose.dragBy(e.x() - poseX, (now - poseT) / 1e9);
+			poseX = e.x();
+			poseT = now;
+			return true;
+		}
 		if (!thumbDrag) return false;
 		scrollTo(e.y() / s);
 		return true;
 	}
 
 	boolean release(MouseButtonEvent e) {
+		if (pose.dragging()) { pose.release(Ui.reducedMotion()); return true; }
 		if (forced != null || !thumbDrag) return false;
 		thumbDrag = false;
 		return true;
@@ -693,7 +711,15 @@ final class InventorySkin {
 			// centre the model's box so its feet land on the portal's feet line
 			float feet = (float) lay.feetY() * s, centre = feet - 0.9f * size;
 			int y0 = Math.round((float) m.y() * s), y1 = Math.round(2 * centre - y0);
-			if (mc.player != null) HudBridge.playerModel(g, x0, y0, x1, y1, size, mc.player, mouseX, mouseY);
+			if (mc.player != null) {
+				double lx = 0, ly = 0;
+				if (!keyboard) {
+					lx = Math.clamp((pr.x() + pr.w() / 2 - px) / (pr.w() * 1.4), -1, 1);
+					ly = Math.clamp((pr.y() + pr.h() * 0.38 - py) / (pr.h() * 1.2), -1, 1);
+				}
+				pose.step(dt, Fx.millis() / 1000.0, lx, ly, Ui.reducedMotion());
+				HudBridge.playerModel(g, x0, y0, x1, y1, size, mc.player, (float) pose.bodyYaw(), (float) pose.headYaw(), (float) pose.pitch());
+			}
 			g.pose().pushMatrix();
 			g.pose().scale(s, s);
 			Ui.spriteN(g, "inventory_portal_ring", (float) pr.x(), (float) pr.y(), (float) pr.w(), (float) pr.h(),
@@ -1290,6 +1316,7 @@ final class InventorySkin {
 			case "recipes", "back" -> lay.recipes();
 			case "search" -> lay.search();
 			case "inventory" -> lay.inventoryButton();
+			case "portal" -> lay.portal();
 			default -> null;
 		};
 		if (name.startsWith("tab")) {
@@ -1301,6 +1328,11 @@ final class InventorySkin {
 	}
 
 	int hoveredIndex() { return hoveredIdx; }
+
+	/** The body yaw of the portal model, in degrees (test hook). */
+	double poseYaw() { return pose.bodyYaw(); }
+
+	boolean poseDragging() { return pose.dragging(); }
 	int focusedTarget() { return focus >= 0 && focus < nav.size() ? navTarget[focus] : Integer.MIN_VALUE; }
 	boolean keyboardMode() { return keyboard; }
 	List<CreativeModeTab> pageTabs() { return tabs; }

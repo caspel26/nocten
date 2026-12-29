@@ -1267,6 +1267,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
+	private static double poseYaw(ClientGameTestContext context) {
+		return context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).poseYaw());
+	}
+
 	private static float[] invSlot(ClientGameTestContext context, int menuIndex) {
 		return context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.NoctenInventoryScreen s ? s.slotPoint(menuIndex)
 			: c.gui.screen() instanceof dev.caspel.nocten.fabric.NoctenCreativeScreen cs ? cs.slotPoint(menuIndex) : null);
@@ -1336,6 +1340,25 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		guiPoint(context, new float[] {2, 2});
 		context.waitTicks(6);
 		context.takeScreenshot("inventory");
+		// the character: dragging in the portal turns it, a release settles it front, a double click does too
+		float[] portal = context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).controlPoint("portal"));
+		guiPoint(context, portal);
+		context.waitTicks(4);
+		double rest = poseYaw(context);
+		context.takeScreenshot("inventory-model-rest");
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		for (int i = 0; i < 6; i++) { context.getInput().moveCursor(14, 0); context.waitTicks(1); }
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).poseDragging()), "pressing the portal starts a turn");
+		double turned = poseYaw(context);
+		check(Math.abs(turned - rest) > 40, "dragging the portal turns the character: " + rest + " -> " + turned);
+		context.takeScreenshot("inventory-model-turned");
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(90);
+		check(Math.abs(poseYaw(context)) < 4, "after a release the character faces front again: " + poseYaw(context));
+		check("empty".equals(carried(context)), "turning the character picks nothing up");
+		context.takeScreenshot("inventory-model-settled");
+		guiPoint(context, portal);
 		// hover the pickaxe: inspected ring, connector and the Grenze tooltip with its lore
 		guiPoint(context, invSlot(context, 9 + 25));
 		context.waitTicks(4);

@@ -102,10 +102,36 @@ public final class HudBridge {
 	}
 
 	// ---- the Nocten inventory (InventorySkin) ----
-	/** The player in the inventory portal. 26.4: EntityPortraitWidget, which tracks the pointer from the extractor. */
+	private static java.lang.reflect.Method stateMaker;
+
+	/** Vanilla's own render state for the portal model (its fix-ups for scale and shadows are private, so call it). */
+	private static net.minecraft.client.renderer.entity.state.EntityRenderState portalState(net.minecraft.world.entity.LivingEntity e) {
+		try {
+			if (stateMaker == null) {
+				stateMaker = net.minecraft.client.gui.screens.social.EntityPortraitWidget.class.getDeclaredMethod("extractRenderState", net.minecraft.world.entity.Entity.class);
+				stateMaker.setAccessible(true);
+			}
+			return (net.minecraft.client.renderer.entity.state.EntityRenderState) stateMaker.invoke(null, e);
+		} catch (ReflectiveOperationException ex) {
+			throw new IllegalStateException("the inventory portal state", ex);
+		}
+	}
+
+	/**
+	 * The player in the inventory portal, posed by Nocten (ModelPose): body yaw (the drag), head yaw and pitch, all in
+	 * degrees. This is vanilla's follow-the-pointer renderer with the angles supplied instead of read from the pointer.
+	 */
 	static void playerModel(net.minecraft.client.gui.GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, float size,
-			net.minecraft.world.entity.LivingEntity e, int mouseX, int mouseY) {
-		net.minecraft.client.gui.screens.social.EntityPortraitWidget.extractEntityInInventoryFollowsMouse(g, x0, y0, x1, y1, size, 0.0625f, e);
+			net.minecraft.world.entity.LivingEntity e, float body, float head, float pitch) {
+		var st = portalState(e);
+		var camera = new org.joml.Quaternionf().rotateX(pitch * 0.017453292f);
+		var rotation = new org.joml.Quaternionf().rotateZ((float) Math.PI).mul(camera);
+		if (st instanceof net.minecraft.client.renderer.entity.state.LivingEntityRenderState l) {
+			l.bodyRot = 180.0f + body + head * 0.35f;
+			l.yRot = head * 0.65f;
+			l.xRot = l.pose == net.minecraft.world.entity.Pose.FALL_FLYING ? 0.0f : -pitch;
+		}
+		g.entity(st, size, new org.joml.Vector3f(0.0f, st.boundingBoxHeight / 2.0f + 0.0625f, 0.0f), rotation, camera, x0, y0, x1, y1);
 	}
 
 	/** A quick-craft entry as a Slot: 26.4 keeps SlotWidgets there. */

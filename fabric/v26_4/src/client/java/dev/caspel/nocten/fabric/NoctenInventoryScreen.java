@@ -78,6 +78,8 @@ public class NoctenInventoryScreen extends InventoryScreen implements InventoryS
 	public float[] slotPoint(int menuIndex) { return skin.slotPoint(menuIndex); }
 	public float[] controlPoint(String name) { return skin.controlPoint(name); }
 	public int hoveredIndex() { return skin.hoveredIndex(); }
+	public double poseYaw() { return skin.poseYaw(); }
+	public boolean poseDragging() { return skin.poseDragging(); }
 	public int focusedTarget() { return skin.focusedTarget(); }
 	public boolean bookOpen() { return ((InventoryAccess.Book) this).nocten$recipeBook().isVisible(); }
 }
