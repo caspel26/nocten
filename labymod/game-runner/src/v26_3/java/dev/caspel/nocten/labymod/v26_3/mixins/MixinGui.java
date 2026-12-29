@@ -7,12 +7,12 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/** Shows the Nocten rail (ui/02-pause.png) wherever the game opens its pause menu, as the Fabric GuiMixin does. */
+/** Shows the Nocten inventory skin (Settings > HUD > Nocten inventory) and the Nocten rail (ui/02-pause.png) wherever the game opens its pause menu, as the Fabric GuiMixin does. */
 @Mixin(Gui.class)
 public abstract class MixinGui {
 
   @ModifyVariable(method = "setScreen", at = @At("HEAD"), argsOnly = true)
   private Screen nocten$pauseRail(Screen screen) {
-    return NoctenLaby.pauseRail(screen);
+    return NoctenLaby.pauseRail(dev.caspel.nocten.labymod.v26_3.client.NoctenState.inventoryScreen(screen));
   }
 }

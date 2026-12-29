@@ -271,3 +271,78 @@ test passes on 26.4.1 and 26.3 (`spacing` included), and `cd labymod && ./gradle
 stopped at the signals scenario's "timed out waiting for the hit" (health still above 14.5 within 40 ticks after
 `/damage @p 6 magic`); the spacing scenario now ends with full health and no absorption, and the wait also accepts the
 hurt flash. The cause was not proven; if it returns, the assertion message now prints the health and absorption first.
+
+## Inventory (2026-12-29)
+
+The vanilla inventory and creative inventory in Nocten's glass, built from `docs/design/inventory.md` and its three
+studies (`inventory-mock.png`, `inventory-paper.png`, `inventory-creative.png`). Settings > HUD > **Nocten inventory**
+(on by default, kept per computer in `config/nocten-client.properties`, found by search: inventory, crafting, creative,
+armour, recipe book...) turns it off: the game's own screens come back unchanged.
+
+**How it is built.** `Gui.setScreen` swaps exactly `InventoryScreen` / `CreativeModeInventoryScreen` (never modded
+subclasses) for `NoctenInventoryScreen` / `NoctenCreativeScreen`, thin version shims in `fabric/v26_x` that **subclass
+the vanilla screens**: menus, slots, click handlers, the recipe book, creative tabs and search stay native. The shims
+hand the render pass to the shared `InventorySkin` (fabric/common, synced into LabyMod) and map every pointer event
+before the native handler sees it: over a Nocten well it becomes the centre of the same vanilla slot, inside the card
+(or the band down to the hotbar) a neutral inside point, elsewhere a point far outside. So vanilla still decides every
+click, shift-click, drag-split/spread, double-click gather, number-key and offhand swap, drop, crafting result, recipe
+placement and creative rule; Nocten never mutates an inventory itself. 26.3 and 26.4 differ a lot here (26.4 renders
+without pointer arguments and hit-tests through SlotWidgets): the shims bridge `getHoveredSlot`/`hoveredSlot`, the
+render signatures, the effects and recipe-book calls; drag state, the recipe book and the creative tab/scroll/search are
+read through duck-interface mixins with `@Shadow` fields (`ContainerScreenMixin`, `RecipeBookScreenMixin`,
+`CreativeScreenMixin`; LabyMod's processor rejects `@Accessor`). Pure geometry, palette, keyboard focus and stat pills
+are in core (`InventoryLayout`, `InventoryPalette`, `InventoryNav`, `InventoryStats`) with JUnit tests. Sprites:
+`uv run tools/gen_inventory_sprites.py` (card, well, portal frame and scenery, star, stat pill, invalid slash, chevron,
+page arrows, contact shadow).
+
+| Element (spec) | In game |
+|---|---|
+| Layout in gu, glass card 198,32,244,232 radius 9 | Same numbers (`InventoryLayoutTest.compactAt16x9MatchesTheStudy`); centred on wider screens; card and grid widen by 4(p-24) with the HUD's hotbar spacing (Comfortable is the default, so the default card is 276 gu wide; captures at Compact match the study 1:1). Uniform scale for windows narrower than 316 gu. |
+| Header: title + four pills (health, food, armour, XP level) | Space Grotesk title, pills right-aligned with the native heart/food/armour sprites and a diamond for the level; absorption as a gold `+n`; pills grow with long values and move above the card when they would hit a long title. |
+| Armour column, offhand, ghost icons | Wells at the study's positions; empty slots show the native helmet/chest/leggings/boots/shield hints at 13 gu, 58% ink. |
+| Portal with the real player | Dusk gradient, stepped ridge, six fixed stars, contact shadow, structure rim; the vanilla entity renderer with its pointer tracking (EntityPortraitWidget on 26.4, InventoryScreen's helper on 26.3), clipped to the portal. Stays dark on Paper. |
+| 2×2 crafting, chevron, result | At 356/380 × 108/132 and 416,120; recipe ghosts are vanilla's, drawn per well. |
+| Recipes link | Presses the native recipe-book button: filtering, search, paging and ghost placement are vanilla. The open book docks 8 gu left of the card (the card moves right); on windows under 379 GUI units vanilla's overlay mode and slot blocking apply. |
+| Storage 27 + hotbar row | Storage at 320+(c-4)p, rows 190/214/238. The hotbar is the HUD's own thread and knot lifted 42 gu; the inventory draws the nine items on it (22-gu hit boxes on the curve). The HUD hides its stats, level, pennant and side modules while the inventory owns them; the first-person hand is hidden (GameRendererMixin). |
+| Slot states | Recessed well (21 gu, 3-gu radius, 0.35 rim); hover 16% wash + soft halo (80 ms in, 100 ms out); inspected/focus 1-gu selection ring, 32% wash, small solid diamond under the well (keyboard adds an inset line); drag: visited wells get a structure inset and native split counts (yellow when capped), the cursor shows the remainder; an invalid empty target gets a danger rim and slash; a well that receives items flashes for 90 ms. |
+| Thread to the knot | 0.85-gu cubic from the inspected slot's lower edge to the held knot's top vertex, through the gutters for higher rows and round the portal by the margin for the upper group; on the hotbar the arc segment to the knot lights up. Hidden while carrying. |
+| Tooltip | Card 12 gu right of the inventory (left when effects take the right, cursor placement when neither side fits, e.g. with the recipe book open): Grenze name (rarity colour kept, plain names in the link tone), every vanilla line in IBM Plex Sans Condensed with its colours made readable on the card, 4 extra gu before the first lore line, wrapped by measured width. Items with picture tooltips (bundles) keep the native tooltip. |
+| Creative | Tab title, search field that selects the native Search tab (native EditBox: query, `#tag`, caret, IME), nine category icons per page with tooltips and a 20-gu underline with a hollow diamond, 9×5 catalogue, diamond scroll thumb (wheel and drag, vanilla offset), `‹ 1 / 2 ›` pages over the real tab list (operator and mod tabs included), Inventory button opening the player tab with the native destroy slot at 416,120 and "Back to blocks". |
+| Entrance | Veil and glass ease in over 150 ms (cubic), the sheen lifts 3 gu; wells and hit areas are fixed from the first frame. |
+| Keyboard | Tab / Shift+Tab through equipment, crafting, Recipes, storage, hotbar (creative: search, tabs, catalogue, pages and Inventory, hotbar); arrows spatial; Enter or Space acts on the focused slot through the native click path, Shift+Enter quick-moves; the carried stack follows the focus; the narrator reads group, slot, item, count and the carried stack. Text fields keep typing. |
+| Themes and access | All five themes from resolved colours; Paper uses the light mapping; High contrast: opaque card, 1-gu white well outlines, double focus ring, keyed connector, no glow; Reduced motion: no entrance, flashes or ramps. Contrast is unit-tested (`InventoryPaletteTest`, see docs/accessibility.md). |
+| Other containers | Chests, furnaces and the rest stay vanilla (not skinned). |
+
+**Verified in game** (`NoctenClientGameTest.inventory`, 26.4.1 and 26.3, `touch fabric/v26_x/build/nocten-inventory-only`
+runs it alone): E opens the skin (still an `InventoryScreen`); hover lands on the pickaxe's well; left click picks up
+and places 64 stone; right click splits 64 dirt into 32/32; a drag over three empty wells puts 10 planks in each and
+keeps 2 on the cursor; shift-click moves iron to the free hotbar slot; key 3 swaps coal and iron; F swaps diamonds with
+the offhand shield; shift-click equips an iron helmet; one log in the grid, the result gives 4 planks; a click outside
+the card drops the stack, a click in the band above the hotbar does not; the arc picks up the torches; Recipes opens
+and closes the native book and slots still work beside it; four Tabs reach the first storage well, Right moves, Enter
+picks up and puts back; captures of the five themes, High contrast (also on Paper), Reduced motion, 1280x720 s2,
+1920x1080 s2/s3/s4, 2560x1440 s4, 3440x1440 s3, 854x480 s2 (the pointer lands on the right well at each), the three
+spacings; creative: a tab click, a catalogue item into hotbar slot 3, typing `diamond` into the native search, the
+Inventory button and Back to blocks; and with the setting off E opens the plain vanilla `InventoryScreen`.
+Captures and a mock-vs-real sheet: `docs/assets/ingame/inventory/`.
+
+**Deviations and weak points (honest).**
+- The default card is wider than the study because the default HUD spacing is Comfortable (the spec's rule); the
+  study matches at Compact.
+- Recipe book: the book stays at its native position and the card docks beside it, so the pair is not exactly centred;
+  with the book open the tooltip falls back to cursor placement and can cover part of the card.
+- The creative search text is drawn by the native EditBox in the Minecraft font (kept native on purpose).
+- Creative tooltips use the plain item tooltip on 26.4 (vanilla's creative extras such as the tab names in Search are
+  missing there); 26.3 uses the creative screen's own lines.
+- Ghost-recipe tooltips on 26.4 and the vanilla effect boxes beside the card are vanilla-styled.
+- Not implemented: the 90 ms close fade, the 120 ms focus/thread crossfade (the connector snaps), long-translation
+  title/pill collision beyond moving the pills up, slots that mods add to the player inventory (beyond vanilla's 46
+  they are not shown), modded widgets added to the vanilla inventory screen (not drawn).
+- Double-click gather, drop modifiers, middle-click clone and creative delete were not exercised by the test (they run
+  through the unchanged native handlers, but that is not proof). Number keys and F are tested; Q is not.
+- LabyMod: compiles with the same shared skin and mixins (`cd labymod && ./gradlew build`), not run in a LabyMod client.
+
+**Verification (2026-12-29, inventory).** `./gradlew :core:test :fabric-26.4:build :fabric-26.3:build` passes (new
+`InventoryLayoutTest`, `InventoryPaletteTest`, `InventoryNavTest`, `InventoryStatsTest`); the **full** client game test
+passes on 26.4.1 and 26.3 with the inventory scenario at the end (no `error:`, `FAILED` or assertion lines; only the
+known Narrator flite trace); `cd labymod && ./gradlew build` passes and its 26.3 jar lists the three inventory mixins.

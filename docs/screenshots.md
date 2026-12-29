@@ -164,3 +164,23 @@ the turning and zoom sequences.
 | `1280x720.jpg`, `3440x1440.jpg` | The same HUD at 1280x720 GUI scale 2 and 3440x1440 GUI scale 3 |
 | `nether.jpg` | In the Nether, inside a room and two tunnels cut into a block of netherrack: the room and tunnels read from head height down, the rock around them darkened, the open cavern with the lava sea beyond; `Overworld 8, 8` under the map |
 | `map-turn.jpg`, `map-zoom.jpg` | Contact sheets: the map while the player turns 0° to 150° in 30° steps, and the three zooms |
+
+## `docs/assets/ingame/inventory/` (Nocten inventory, Fabric 26.4.1; 26.3 captured in the same run and looks the same)
+
+Captured by `NoctenClientGameTest.inventory` with real keys and clicks (each step also asserts the item counts it
+moved). Reference: `docs/design/inventory.md` and its studies.
+
+| File | What it shows | Reference |
+|---|---|---|
+| `mock-vs-real.jpg` | The three studies beside the matching captures (Compact spacing, Paper, creative) | inventory-mock / -paper / -creative |
+| `inventory.jpg` | E pressed: card, pills, armour column, portal with the real player, offhand, crafting, Recipes, storage, hotbar on the lifted thread (default Comfortable spacing) | inventory-mock |
+| `tooltip.jpg`, `spacing-compact.jpg`, `spacing-airy.jpg` | The pickaxe inspected: ring, diamond, thread to the knot, Grenze tooltip with enchantments and lore; Compact matches the study 1:1 | inventory-mock |
+| `carry.jpg`, `drag.jpg` | A stack on the cursor; drag-spread over three wells with the native split counts and remainder | spec "Slots and input" |
+| `crafting.jpg` | One log in the 2×2 grid, the result offered | inventory-mock |
+| `recipe-book.jpg` | The native recipe book docked left of the card | spec "Recipes" |
+| `keyboard-focus.jpg` | Keyboard focus on a storage well: double ring, diamond, thread | spec "Tab and Shift+Tab" |
+| `theme-paper.jpg`, `theme-ember.jpg`, `theme-tide.jpg`, `theme-orchard.jpg` | The other themes (Paper with the light mapping) | inventory-paper |
+| `high-contrast.jpg`, `paper-high-contrast.jpg`, `reduced-motion-first-frames.jpg` | High contrast (dark and Paper); Reduced motion caught right after E (no entrance) | spec "Motion and access" |
+| `1280x720-s2.jpg`, `1920x1080-s2.jpg`, `1920x1080-s4.jpg`, `2560x1440-s4.jpg`, `3440x1440-s3.jpg`, `854x480-s2.jpg` | Window sizes and GUI scales (the layout is in gu, so it keeps its proportions) | spec "Player layout" |
+| `creative.jpg`, `creative-tab.jpg`, `creative-search.jpg`, `creative-player.jpg` | Creative: Building Blocks with tabs, pages and scroll thumb; another tab; native search for `diamond`; the player tab with the destroy slot and Back to blocks | inventory-creative |
+| `setting-off.jpg` | Settings > HUD > Nocten inventory off: the plain vanilla screen | none |

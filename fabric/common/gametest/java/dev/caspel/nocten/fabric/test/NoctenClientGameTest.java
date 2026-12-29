@@ -1203,6 +1203,316 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 	}
 
+	// ---- the Nocten inventory (docs/design/inventory.md): real keys and clicks, item counts asserted ----
+	private static void guiPoint(ClientGameTestContext context, float[] gui) {
+		if (gui == null) throw new AssertionError("no such point on the inventory");
+		double scale = context.computeOnClient(c -> (double) c.getWindow().getGuiScale());
+		context.getInput().setCursorPos(gui[0] * scale, gui[1] * scale);
+		context.waitTicks(2);
+	}
+
+	private static float[] invSlot(ClientGameTestContext context, int menuIndex) {
+		return context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.NoctenInventoryScreen s ? s.slotPoint(menuIndex)
+			: c.gui.screen() instanceof dev.caspel.nocten.fabric.NoctenCreativeScreen cs ? cs.slotPoint(menuIndex) : null);
+	}
+
+	private static void invClick(ClientGameTestContext context, int menuIndex, int button) {
+		guiPoint(context, invSlot(context, menuIndex));
+		context.getInput().pressMouse(button);
+		context.waitTicks(3);
+	}
+
+	/** Container slot of the player's inventory (0-8 hotbar, 9-35 storage, 36-39 armour feet..head, 40 offhand). */
+	private static String invItem(ClientGameTestContext context, int slot) {
+		return context.computeOnClient(c -> {
+			var st = c.player.getInventory().getItem(slot);
+			return st.isEmpty() ? "empty" : st.getCount() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+		});
+	}
+
+	private static String carried(ClientGameTestContext context) {
+		return context.computeOnClient(c -> {
+			var st = c.player.containerMenu.getCarried();
+			return st.isEmpty() ? "empty" : st.getCount() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+		});
+	}
+
+	private static void openInventory(ClientGameTestContext context) {
+		context.setScreen(() -> null);
+		context.waitTicks(3);
+		context.getInput().pressKey(o -> o.keyInventory);
+		context.waitTicks(6);
+		context.runOnClient(c -> c.gui.toastManager().clear());
+		context.runOnClient(c -> c.gui.hud.getChat().clearMessages(false));
+	}
+
+	private static void inventory(ClientGameTestContext context, TestSingleplayerContext sp) {
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "clear @p");
+		give(sp, 0, "minecraft:iron_axe");
+		give(sp, 1, "minecraft:bow");
+		give(sp, 3, "minecraft:golden_apple 3");
+		give(sp, 4, "minecraft:diamond_sword");
+		give(sp, 5, "minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"}]");
+		give(sp, 6, "minecraft:bread 24");
+		give(sp, 7, "minecraft:shield");
+		give(sp, 8, "minecraft:torch 48");
+		String[] storage = {"stone 64", "oak_planks 32", "oak_log 12", "dirt 64", "grass_block 6", "sand 16", null, null, null,
+			"iron_ingot 18", "coal 44", "diamond 3", "emerald 5", "brick 1", null, null, null, null,
+			"apple 7", "oxeye_daisy 8", null, null, null, null, null, null, null};
+		for (int i = 0; i < storage.length; i++) if (storage[i] != null) cmd(sp, "item replace entity @p inventory." + i + " with minecraft:" + storage[i]);
+		cmd(sp, "item replace entity @p inventory.24 with minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"}]");
+		cmd(sp, "item replace entity @p inventory.25 with minecraft:diamond_pickaxe[custom_name={text:\"Moonstone Pickaxe\",italic:false},"
+			+ "enchantments={\"minecraft:efficiency\":4,\"minecraft:unbreaking\":3},lore=[{text:\"Cut from a fallen star.\",color:\"gray\",italic:false}]]");
+		cmd(sp, "item replace entity @p armor.chest with minecraft:diamond_chestplate");
+		cmd(sp, "item replace entity @p armor.legs with minecraft:diamond_leggings");
+		cmd(sp, "item replace entity @p armor.feet with minecraft:diamond_boots");
+		cmd(sp, "item replace entity @p weapon.offhand with minecraft:shield");
+		cmd(sp, "effect clear @p");
+		cmd(sp, "xp set @p 27 levels");
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
+		context.waitTicks(10);
+
+		// E opens the Nocten skin of the vanilla inventory
+		openInventory(context);
+		check(screen(context, dev.caspel.nocten.fabric.NoctenInventoryScreen.class) != null, "E opens the Nocten inventory, got " + screenName(context));
+		check(context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen), "it is still a vanilla InventoryScreen");
+		guiPoint(context, new float[] {2, 2});
+		context.waitTicks(6);
+		context.takeScreenshot("inventory");
+		// hover the pickaxe: inspected ring, connector and the Grenze tooltip with its lore
+		guiPoint(context, invSlot(context, 9 + 25));
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).hoveredIndex()) == 34, "hovering the pickaxe's well");
+		context.takeScreenshot("inventory-tooltip");
+
+		// pick up and place a stack
+		invClick(context, 9, InputConstants.MOUSE_BUTTON_LEFT);
+		check("64 stone".equals(carried(context)), "left click picks up the stone, carried " + carried(context));
+		context.takeScreenshot("inventory-carry");
+		invClick(context, 9 + 6, InputConstants.MOUSE_BUTTON_LEFT);
+		check("64 stone".equals(invItem(context, 9 + 6)) && "empty".equals(invItem(context, 9)), "and places it in another well: " + invItem(context, 15));
+		// right click takes half
+		invClick(context, 9 + 3, InputConstants.MOUSE_BUTTON_RIGHT);
+		check("32 dirt".equals(carried(context)) && "32 dirt".equals(invItem(context, 12)), "right click splits the dirt, carried " + carried(context));
+		invClick(context, 9 + 7, InputConstants.MOUSE_BUTTON_LEFT);
+		check("32 dirt".equals(invItem(context, 16)), "the half lands in an empty well");
+		// drag-spread 32 planks over three empty wells: 10 each, 2 stay on the cursor
+		invClick(context, 9 + 1, InputConstants.MOUSE_BUTTON_LEFT);
+		check("32 oak_planks".equals(carried(context)), "planks picked up");
+		guiPoint(context, invSlot(context, 9 + 8));
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.getInput().moveCursor(2, 1); // a real drag starts with a small move inside the first well
+		context.waitTicks(1);
+		guiPoint(context, invSlot(context, 9 + 14));
+		guiPoint(context, invSlot(context, 9 + 15));
+		context.waitTicks(2);
+		context.takeScreenshot("inventory-drag");
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check("10 oak_planks".equals(invItem(context, 17)) && "10 oak_planks".equals(invItem(context, 23)) && "10 oak_planks".equals(invItem(context, 24)),
+			"drag-spread puts 10 planks in each well: " + invItem(context, 17) + ", " + invItem(context, 23) + ", " + invItem(context, 24));
+		check("2 oak_planks".equals(carried(context)), "and keeps the remainder on the cursor: " + carried(context));
+		invClick(context, 9 + 1, InputConstants.MOUSE_BUTTON_LEFT);
+		check("empty".equals(carried(context)), "the remainder goes back");
+		// shift-click quick-moves storage to the hotbar's free slot
+		context.getInput().holdShift();
+		invClick(context, 9 + 9, InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().releaseShift();
+		check("18 iron_ingot".equals(invItem(context, 2)) && "empty".equals(invItem(context, 18)), "shift-click moves the iron to the hotbar: " + invItem(context, 2) + ", carried " + carried(context) + ", storage " + invItem(context, 18));
+		// number keys swap the hovered stack with a hotbar slot
+		guiPoint(context, invSlot(context, 9 + 10));
+		context.getInput().pressKey(o -> o.keyHotbarSlots[2]);
+		context.waitTicks(3);
+		check("44 coal".equals(invItem(context, 2)) && "18 iron_ingot".equals(invItem(context, 19)), "key 3 swaps coal and iron: " + invItem(context, 2));
+		// F swaps the hovered stack into the offhand
+		guiPoint(context, invSlot(context, 9 + 11));
+		context.getInput().pressKey(o -> o.keySwapOffhand);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> c.player.getOffhandItem().is(net.minecraft.world.item.Items.DIAMOND)) && "1 shield".equals(invItem(context, 20)),
+			"F swaps the diamonds and the shield: " + invItem(context, 20));
+		guiPoint(context, invSlot(context, 9 + 11));
+		context.getInput().pressKey(o -> o.keySwapOffhand);
+		context.waitTicks(3);
+		// shift-click equips armour into its slot
+		cmd(sp, "item replace entity @p inventory.4 with minecraft:iron_helmet");
+		context.waitTicks(3);
+		context.getInput().holdShift();
+		invClick(context, 9 + 4, InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().releaseShift();
+		check(context.computeOnClient(c -> c.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(net.minecraft.world.item.Items.IRON_HELMET)),
+			"shift-click equips the helmet");
+		// craft planks: one log into the 2x2 grid, take the result
+		invClick(context, 9 + 2, InputConstants.MOUSE_BUTTON_LEFT);
+		invClick(context, 1, InputConstants.MOUSE_BUTTON_RIGHT);
+		invClick(context, 9 + 2, InputConstants.MOUSE_BUTTON_LEFT);
+		check("11 oak_log".equals(invItem(context, 11)), "one log went into the grid: " + invItem(context, 11));
+		context.takeScreenshot("inventory-crafting");
+		invClick(context, 0, InputConstants.MOUSE_BUTTON_LEFT);
+		check("4 oak_planks".equals(carried(context)), "the result gives 4 planks: " + carried(context));
+		invClick(context, 9 + 22, InputConstants.MOUSE_BUTTON_LEFT);
+		check("4 oak_planks".equals(invItem(context, 31)), "placed in storage");
+		// a true outside drop throws the stack
+		invClick(context, 9 + 13, InputConstants.MOUSE_BUTTON_LEFT);
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).controlPoint("outside")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check("empty".equals(carried(context)) && "empty".equals(invItem(context, 22)), "clicking outside the card drops the brick");
+		// clicking between the card and the hotbar is inside: nothing drops
+		invClick(context, 9 + 5, InputConstants.MOUSE_BUTTON_LEFT);
+		float[] gap = context.computeOnClient(c -> {
+			float[] a = ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).slotPoint(36 + 4);
+			return new float[] {a[0], a[1] - 20 * c.getWindow().getGuiScaledHeight() / 360f};
+		});
+		guiPoint(context, gap);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check("16 sand".equals(carried(context)), "the thread band counts as inside, carried " + carried(context));
+		invClick(context, 9 + 5, InputConstants.MOUSE_BUTTON_LEFT);
+		// the hotbar row takes clicks on the arc
+		invClick(context, 36 + 8, InputConstants.MOUSE_BUTTON_LEFT);
+		check("48 torch".equals(carried(context)), "the hotbar arc picks up the torches");
+		invClick(context, 36 + 8, InputConstants.MOUSE_BUTTON_LEFT);
+		// the recipe book opens and closes from Recipes
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).controlPoint("recipes")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).bookOpen()), "Recipes opens the recipe book");
+		guiPoint(context, invSlot(context, 9 + 25));
+		context.takeScreenshot("inventory-recipe-book");
+		invClick(context, 9 + 10, InputConstants.MOUSE_BUTTON_LEFT); // slots still work beside the book
+		check("18 iron_ingot".equals(carried(context)), "a slot beside the open book still picks up, carried " + carried(context));
+		invClick(context, 9 + 10, InputConstants.MOUSE_BUTTON_LEFT);
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).controlPoint("recipes")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		check(!context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).bookOpen()), "and Recipes closes it");
+		// keyboard: Tab reaches the slots, arrows move, Enter picks up
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.getInput().pressKey(InputConstants.KEY_TAB); // equipment, crafting, Recipes, storage
+		context.waitTicks(3);
+		int f = context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).focusedTarget());
+		check(f == 9, "four Tabs reach the first storage well, got " + f);
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.waitTicks(2);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).focusedTarget()) == 10, "Right moves to the next well");
+		context.takeScreenshot("inventory-keyboard-focus");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check(!"empty".equals(carried(context)), "Enter picks up the focused stack: " + carried(context));
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check("empty".equals(carried(context)), "and Enter puts it back: carried " + carried(context) + ", slot " + invItem(context, 10) + ", focus "
+			+ context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).focusedTarget()));
+		// themes and access
+		guiPoint(context, invSlot(context, 9 + 25));
+		var theme = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
+		for (var t : dev.caspel.nocten.core.Themes.values()) {
+			prof(context, p -> p.withTheme(t));
+			context.waitTicks(4);
+			context.takeScreenshot("inventory-theme-" + t.name().toLowerCase(java.util.Locale.ROOT));
+		}
+		prof(context, p -> p.withTheme(theme));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		context.takeScreenshot("inventory-high-contrast");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(3);
+		context.takeScreenshot("inventory-paper-high-contrast");
+		prof(context, p -> p.withTheme(theme));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withReducedMotion(true));
+		openInventory(context);
+		context.takeScreenshot("inventory-reduced-motion-first-frames");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(2);
+		context.takeScreenshot("inventory-reduced-motion-high-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withReducedMotion(false));
+		// window sizes and GUI scales
+		int[][] sizes = {{1280, 720, 2}, {1920, 1080, 2}, {1920, 1080, 3}, {1920, 1080, 4}, {3440, 1440, 3}, {854, 480, 2}, {2560, 1440, 4}};
+		for (int[] r : sizes) {
+			size(context, r[0], r[1], r[2]);
+			openInventory(context);
+			guiPoint(context, invSlot(context, 9 + 25));
+			context.waitTicks(3);
+			check(screen(context, dev.caspel.nocten.fabric.NoctenInventoryScreen.class) != null, "the inventory opens at " + r[0] + "x" + r[1]);
+			check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).hoveredIndex()) == 34,
+				"the pointer lands on the pickaxe at " + r[0] + "x" + r[1] + " scale " + r[2]);
+			context.takeScreenshot("inventory-" + r[0] + "x" + r[1] + "-s" + r[2]);
+		}
+		size(context, 1920, 1080, 3);
+		// spacing presets widen the grid with the HUD
+		for (var sv : dev.caspel.nocten.core.HotbarLayout.Spacing.values()) {
+			prof(context, p -> p.withFeatures(p.features().withSpacing(sv)));
+			openInventory(context);
+			guiPoint(context, invSlot(context, 9 + 25));
+			context.takeScreenshot("inventory-spacing-" + sv.name().toLowerCase(java.util.Locale.ROOT));
+		}
+		prof(context, p -> p.withFeatures(p.features().withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.DEFAULT)));
+
+		// the creative inventory
+		cmd(sp, "gamemode creative @p");
+		context.waitTicks(5);
+		openInventory(context);
+		check(screen(context, dev.caspel.nocten.fabric.NoctenCreativeScreen.class) != null, "E in creative opens the Nocten creative inventory, got " + screenName(context));
+		guiPoint(context, new float[] {2, 2});
+		context.waitTicks(4);
+		context.takeScreenshot("inventory-creative");
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("tab1")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		String tabName = context.computeOnClient(c -> String.valueOf(((dev.caspel.nocten.fabric.InventoryAccess.Creative) c.gui.screen()).nocten$selectedTab().getDisplayName().getString()));
+		context.takeScreenshot("inventory-creative-tab");
+		// take an item from the catalogue into hotbar slot 3
+		invClick(context, 0, InputConstants.MOUSE_BUTTON_LEFT);
+		String took = carried(context);
+		check(!"empty".equals(took), "a catalogue item picks up on " + tabName);
+		invClick(context, 45 + 2, InputConstants.MOUSE_BUTTON_LEFT);
+		check(!"empty".equals(invItem(context, 2)) && took.endsWith(invItem(context, 2).substring(invItem(context, 2).indexOf(' '))), "and lands in hotbar slot 3: " + invItem(context, 2));
+		// search: the field enters the native search
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("search")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		context.getInput().typeChars("diamond");
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.InventoryAccess.Creative) c.gui.screen()).nocten$selectedTab().getType() == net.minecraft.world.item.CreativeModeTab.Type.SEARCH),
+			"the search field selects the native search tab");
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.InventoryAccess.Creative) c.gui.screen()).nocten$searchBox().getValue()).equals("diamond"), "typing goes to the native search box");
+		context.runOnClient(c -> c.gui.toastManager().clear());
+		context.takeScreenshot("inventory-creative-search");
+		// the Inventory button shows the player tab with the destroy slot
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("inventory")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.InventoryAccess.Creative) c.gui.screen()).nocten$selectedTab().getType() == net.minecraft.world.item.CreativeModeTab.Type.INVENTORY),
+			"Inventory opens the creative player tab");
+		context.runOnClient(c -> c.gui.toastManager().clear());
+		context.takeScreenshot("inventory-creative-player");
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("back")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.InventoryAccess.Creative) c.gui.screen()).nocten$selectedTab().getType() == net.minecraft.world.item.CreativeModeTab.Type.CATEGORY),
+			"Back to blocks returns to a category");
+		context.setScreen(() -> null);
+		cmd(sp, "gamemode survival @p");
+		context.waitTicks(5);
+
+		// the setting off gives the vanilla screen
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(false));
+		openInventory(context);
+		check(context.computeOnClient(c -> c.gui.screen() != null && c.gui.screen().getClass() == net.minecraft.client.gui.screens.inventory.InventoryScreen.class),
+			"with Nocten inventory off, E opens the vanilla screen, got " + screenName(context));
+		context.takeScreenshot("inventory-setting-off");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
+		context.setScreen(() -> null);
+		context.waitTicks(3);
+	}
+
 	private static void minimap(ClientGameTestContext context, TestSingleplayerContext sp) {
 		context.setScreen(() -> null);
 		size(context, 1920, 1080, 3);
@@ -1485,6 +1795,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				minimap(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory
+				inventory(context, sp);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-spacing-only"))) { // quick iteration on the hotbar spacing
 				spacing(context, sp);
 				return;
@@ -1655,6 +1969,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			longLore(context, sp);
 			signals(context, sp);
 			minimap(context, sp);
+			inventory(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

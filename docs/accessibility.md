@@ -80,3 +80,22 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
   and the Nether hint are drawn with a text shadow on the world, like the death marker; their contrast over a bright
   world was looked at in captures, not measured by `ContrastReportTest`. The waypoint prompt and list are keyboard-only
   usable (Enter, Esc, Tab / arrows, R, Delete, Ctrl+Z) and the narrator reads the focused waypoint.
+
+## Nocten inventory
+
+The inventory's colours come from core `InventoryPalette` (docs/design/inventory.md, "Material and type"), tested by
+`InventoryPaletteTest.textAndControlsKeepTheirContrastInEveryTheme`: for each of the five themes, with and without High
+contrast (and the Paper light mapping), the card is composited over its veil over five grounds (black, mid grey, white,
+grass green, pale sky) and the test asserts **4.5:1** for ink, secondary text, links and counts on wells, and **3:1** for
+the focus colour. Lilac Nights lands on the study's anchors (card `#201C30` at 93%, well `#141321`, ink `#F7F5FC`,
+secondary `#D1CCDF`), Paper on its light targets (card `#F7F4ED`, well `#E7E2DA`, ink `#241F31`, secondary `#514A5D`).
+
+- Item tooltips keep every line's own colour but move it toward the ink until it reads at 4.5:1 on the card
+  (`InventorySkin.readable`), so rarity and server colours survive on both the dark and the Paper card.
+- Stack counts are white on a dark 0.8-gu keyline, readable on dark and light wells alike.
+- **High contrast**: opaque card, veil at least 90%, white 1-gu outlines on every well, a double focus ring with an
+  outer keyline, the connector keyed, no glow (black-on-white on Paper).
+- **Reduced motion**: no entrance ease, no hover ramps, no transfer flashes; the static connector and ring stay.
+- State is never colour alone: focus has a ring and a diamond, invalid targets a slash, drag targets an inset.
+- Keyboard: Tab / arrows / Enter / Space / Shift+Enter reach and act on every slot and control; the narrator reads the
+  group, slot, item, count and the carried stack.

@@ -137,6 +137,9 @@ final class NoctenHud {
 		HotbarLayout lay = layout(g, prof);
 		double u = unit(g);
 		float dy = bottomShift(g, u);
+		// The Nocten inventory owns the items, stats and pennant while it is open; the thread and knot lift 42 gu above it.
+		boolean inv = InventorySkin.owning();
+		if (inv) dy -= (float) (dev.caspel.nocten.core.InventoryLayout.HUD_LIFT * u);
 		sync(mc, p, ctl, sel, now);
 		ctl.step(dt * style.motion().scale()); // critically damped: a stiffer spring is the same curve, faster
 
@@ -215,7 +218,12 @@ final class NoctenHud {
 			double grow = travel ? 1 + 0.14 * breathe : 1;
 			int ix = cx + (int) Math.round((lay.slotX(s) - 8 * grow) * u);
 			int iy = (int) Math.round((lay.slotY(s) - 8 * grow) * u);
-			item(g, mc, st, ix, iy, u * grow);
+			if (!inv) item(g, mc, st, ix, iy, u * grow);
+		}
+		if (inv) {
+			g.pose().popMatrix();
+			pennantShown = 0;
+			return;
 		}
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.draw(g, p, lay, c, cx, u, now, prof.reducedMotion());
 		if (p.experienceLevel > 0) {

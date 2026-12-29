@@ -53,6 +53,7 @@
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Prism-24.svg"><img src="brand/modules/light/Prism-24.svg" alt="" width="24"></picture> | **Prism** | Pick which pack supplies blocks, items or sounds. Apply the mix with a reload on Fabric. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/Echo-24.svg"><img src="brand/modules/light/Echo-24.svg" alt="" width="24"></picture> | **Echo** | Compare recent play sessions by duration on a local timeline. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/HUD-24.svg"><img src="brand/modules/light/HUD-24.svg" alt="" width="24"></picture> | **Minimap and waypoints** | See the loaded ground around you and mark places with <kbd>B</kbd>; stored locally, radar off by default. [Details](docs/status.md#minimap-and-waypoints) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/modules/dark/HUD-24.svg"><img src="brand/modules/light/HUD-24.svg" alt="" width="24"></picture> | **Inventory** | Open <kbd>E</kbd> on a glass card with your player in a night-sky portal and the hotbar on its thread; every vanilla click, shortcut, recipe book and creative tab works as before (Settings → HUD → Nocten inventory). [Details](docs/status.md#inventory-2026-12-29) |
 
 ## Screenshots
 

@@ -100,4 +100,21 @@ public final class HudBridge {
 	static void upload(com.mojang.blaze3d.platform.NativeImage image, com.mojang.renderpearl.api.textures.GpuTexture texture) {
 		com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image);
 	}
+
+	// ---- the Nocten inventory (InventorySkin) ----
+	/** The player in the inventory portal. 26.3: InventoryScreen's helper, which takes the pointer explicitly. */
+	static void playerModel(net.minecraft.client.gui.GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, float size,
+			net.minecraft.world.entity.LivingEntity e, int mouseX, int mouseY) {
+		net.minecraft.client.gui.screens.inventory.InventoryScreen.extractEntityInInventoryFollowsMouse(g, x0, y0, x1, y1, Math.round(size), 0.0625f, mouseX, mouseY, e);
+	}
+
+	/** A quick-craft entry as a Slot (26.3 keeps Slots there). */
+	static net.minecraft.world.inventory.Slot slotOf(Object o) {
+		return o instanceof net.minecraft.world.inventory.Slot s ? s : null;
+	}
+
+	/** Draws a vanilla widget (the creative search box). */
+	static void widget(net.minecraft.client.gui.components.AbstractWidget w, net.minecraft.client.gui.GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		w.extractRenderState(g, mouseX, mouseY, 0);
+	}
 }

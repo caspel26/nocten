@@ -17,6 +17,15 @@ final class Backdrop {
 	/** Called by the HUD layer registered right after vanilla's misc overlays. */
 	static void hud(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
+		InventorySkin inv = InventorySkin.of(mc.gui.screen());
+		if (inv != null) {
+			// The Nocten inventory: the world blurs once, the veil follows, and the HUD's lifted thread stays crisp above.
+			g.nextStratum();
+			if (mc.options.getMenuBackgroundBlurriness() >= 1) g.blurBeforeThisStratum();
+			blurred = true;
+			inv.backdrop(g);
+			return;
+		}
 		if (mc.gui.screen() instanceof NoctenScreen s && s.blurWorld() && s.crispHud() && mc.options.getMenuBackgroundBlurriness() >= 1) {
 			g.nextStratum();
 			g.blurBeforeThisStratum();

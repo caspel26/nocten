@@ -14,6 +14,7 @@ public abstract class GuiMixin {
 	@ModifyVariable(method = "setScreen", at = @At("HEAD"), argsOnly = true)
 	private Screen nocten$pauseRail(Screen screen) {
 		if (screen instanceof PauseScreen && HubScreen.escapeClosesNexus()) return null; // Esc closes Nexus, not the game
+		screen = dev.caspel.nocten.fabric.NoctenState.inventoryScreen(screen);
 		return screen instanceof PauseScreen p && p.showsPauseMenu() ? new HubScreen(p) : screen;
 	}
 }

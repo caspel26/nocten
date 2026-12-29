@@ -57,6 +57,7 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Equipment", "armor armour durability boots helmet broken"),
 		Map.entry("Full armour set", "armor armour durability"),
 		Map.entry("Performance", "fps ping frames lag latency"),
+		Map.entry("Nocten inventory", "inventory crafting creative armour armor items backpack container slots recipe book"),
 		Map.entry("Status effects", "potions potion effects buffs timers"),
 		Map.entry("Compass", "coords coordinates xyz direction heading north"),
 		Map.entry("Size", "scale gui bigger smaller zoom"),
@@ -133,6 +134,10 @@ public final class SettingsScreen extends Canvas {
 			() -> f().followWorld(), v -> feat(x -> x.withFollowWorld(v)));
 		toggle("HUD", "Damage direction", "A short arc on the edge of the screen toward whatever hit you. With Reduced motion, a brief tint on that side.", "On",
 			() -> f().damageDirection(), v -> feat(x -> x.withDamageDirection(v)));
+		all.add(new Row("HUD", "Nocten inventory", () -> "The inventory and creative inventory in Nocten's glass, with the hotbar on its thread below. "
+				+ "Every click, shortcut and recipe works as in the game. Off shows the vanilla screens. Kept on this computer.",
+			"On", Type.TOGGLE, ClientPrefs::inventory, null, null, () -> ClientPrefs.inventory() ? "On" : "Off", null, null,
+			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
 		// Map: the minimap and waypoints, small and local; nothing is sent anywhere.
 		toggle("Map", "Minimap", "A small map of the ground around you, top right. Drawn only from what your game has loaded; "
 				+ "nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",

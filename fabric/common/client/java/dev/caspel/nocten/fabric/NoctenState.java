@@ -275,12 +275,25 @@ public final class NoctenState {
 		if (vanilla < 1) return vanilla;
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		if (mc == null || mc.gui == null) return vanilla;
+		if (InventorySkin.owning()) return Math.max(1, style().material().blur());
 		if (mc.gui.screen() instanceof Canvas cv) return cv.rampedBlur(style().material().blur());
 		Canvas closing = mc.gui.screen() == null ? Canvas.Exit.active() : null;
 		if (closing == null || closing.sharpWorld() != null || closing.frosted() != null) return vanilla;
 		// the exit: the blur ramps back down as the menu fades away
 		return Math.max(1, Math.round(closing.blur(style().material().blur()) * (1 - Canvas.Exit.progress())));
 	}
+
+	/** Gui.setScreen: the vanilla inventory screens become their Nocten skins while Settings > HUD > Nocten inventory is on. */
+	public static net.minecraft.client.gui.screens.Screen inventoryScreen(net.minecraft.client.gui.screens.Screen screen) {
+		return InventorySkin.replace(screen);
+	}
+
+	/** True while the Nocten inventory is the open screen. */
+	public static boolean inventoryOpen() { return InventorySkin.owning(); }
+
+	/** Test hooks: Settings > HUD > Nocten inventory. */
+	public static boolean inventorySkin() { return ClientPrefs.inventory(); }
+	public static void inventorySkin(boolean on) { ClientPrefs.inventory(on); }
 
 	/** The first problem to show (settings, then layout, then seen items), or null. */
 	public static String lastError() {

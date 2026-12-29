@@ -1,0 +1,1309 @@
+package dev.caspel.nocten.fabric;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.caspel.nocten.core.Contrast;
+import dev.caspel.nocten.core.Ease;
+import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.InventoryLayout;
+import dev.caspel.nocten.core.InventoryLayout.Box;
+import dev.caspel.nocten.core.InventoryLayout.Group;
+import dev.caspel.nocten.core.InventoryNav;
+import dev.caspel.nocten.core.InventoryPalette;
+import dev.caspel.nocten.core.InventoryStats;
+import dev.caspel.nocten.core.Themes;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.ImageButton;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
+
+/**
+ * The Nocten skin of the vanilla inventory and creative inventory (docs/design/inventory.md). The native screens,
+ * menus, slots and click handlers stay in charge; this class only draws, and translates the pointer:
+ *
+ * <ul>
+ * <li><b>Drawing.</b> The version shims (NoctenInventoryScreen, NoctenCreativeScreen) hand their whole render pass
+ *     here. Everything is laid out in gu by core {@link InventoryLayout}: the glass card, header, armour column, portal
+ *     with the real player model, crafting, Recipes, the storage grid, and the hotbar row on the HUD's lifted arc.</li>
+ * <li><b>Input.</b> Vanilla still hit-tests its own (invisible) slot positions. Every pointer event is mapped before
+ *     the native handler sees it: over a Nocten slot it becomes the centre of the same vanilla slot, inside the card
+ *     (or the band down to the hotbar) a neutral inside point, elsewhere a point far outside (a true outside drop).
+ *     So shift-click, drag-split, double-click gather, number keys, offhand swap, drop, recipe placement and the
+ *     creative rules all run unchanged. The recipe book keeps its native place and input.</li>
+ * </ul>
+ */
+final class InventorySkin {
+	/** Implemented by the version shims. */
+	interface Host {
+		AbstractContainerScreen<?> screen();
+		int leftPos();
+		int topPos();
+		int imageWidth();
+		/** Draws vanilla's status effects as if the container's left/top were {@code left}/{@code top}; true if shown. */
+		boolean drawEffects(GuiGraphicsExtractor g, int mx, int my, int left, int top);
+		/** Draws the native recipe book (survival only). */
+		void drawBook(GuiGraphicsExtractor g, int mx, int my);
+		/** Draws the recipe ghost items at the vanilla slot positions of the current pose. */
+		void drawGhosts(GuiGraphicsExtractor g);
+		/** The lines of an item's tooltip, as the native screen builds them. */
+		List<Component> tooltip(Slot slot, ItemStack stack);
+		/** Makes {@code slot} the native "hovered" slot (26.3 field, 26.4 override), or null. */
+		void hovered(Slot slot);
+	}
+
+	private final Host host;
+	private final boolean creative;
+	private final Minecraft mc = Minecraft.getInstance();
+
+	InventorySkin(Host host, boolean creative) {
+		this.host = host;
+		this.creative = creative;
+	}
+
+	// ---- setting ----
+	/** Settings > HUD > Nocten inventory (on by default). Off gives the vanilla screens. */
+	static boolean enabled() { return ClientPrefs.inventory(); }
+
+	/** True while a Nocten inventory is the open screen: the HUD lifts its hotbar and hides what the card shows. */
+	static boolean owning() {
+		Screen s = Minecraft.getInstance().gui.screen();
+		return s instanceof NoctenInventoryScreen || s instanceof NoctenCreativeScreen;
+	}
+
+	/** The skin of a Nocten inventory screen, or null. */
+	static InventorySkin of(Screen s) {
+		if (s instanceof NoctenInventoryScreen n) return n.skin;
+		if (s instanceof NoctenCreativeScreen n) return n.skin;
+		return null;
+	}
+
+	/**
+	 * Swaps the vanilla inventory screens for their Nocten skins when the setting is on (Gui.setScreen). Only the exact
+	 * vanilla classes are replaced, so modded subclasses keep their own screens.
+	 */
+	static Screen replace(Screen screen) {
+		if (screen == null || !enabled()) return screen;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return screen;
+		try {
+			if (screen.getClass() == InventoryScreen.class) return new NoctenInventoryScreen(mc.player);
+			if (screen.getClass() == CreativeModeInventoryScreen.class)
+				return new NoctenCreativeScreen(mc.player, mc.player.connection.enabledFeatures(), mc.options.operatorItemsTab().get());
+		} catch (RuntimeException e) {
+			return screen; // never lose the inventory over the skin
+		}
+		return screen;
+	}
+
+	// ---- per-frame geometry ----
+	private float s = 1, W = 640;
+	private InventoryLayout lay = new InventoryLayout(640, 24);
+	private double px = -1, py = -1;
+	/** Per menu slot (list position): centre in gu, its group code, and whether it is drawn. */
+	private float[] sx = new float[0], sy = new float[0];
+	private int[] kind = new int[0], gidx = new int[0];
+	private float[] hover = new float[0];
+	private long[] flashAt = new long[0];
+	private int[] lastCount = new int[0];
+	private Object[] lastItem = new Object[0];
+	private int slotCount = -1;
+	/** Hotbar item centres in gu (the HUD's lifted arc), and the held knot's top vertex. */
+	private final float[] hx = new float[9], hy = new float[9];
+	private float knotX, knotY;
+	private HotbarLayout hud;
+	private double hudU = 1, hudDy, hudCx;
+	private int hoveredIdx = -1;
+	private long openedAt = -1;
+	private long lastNanos;
+	private double dt;
+	private InventoryPalette pal;
+
+	private static final int K_HIDDEN = 0, K_ARMOUR = 1, K_OFFHAND = 2, K_CRAFT = 3, K_RESULT = 4, K_STORAGE = 5, K_HOTBAR = 6,
+		K_CATALOGUE = 7, K_DESTROY = 8;
+
+	// ---- keyboard ----
+	private final InventoryNav nav = new InventoryNav();
+	/** What each nav node is: a slot list position (>= 0), or one of the controls below. */
+	private final int[] navTarget = new int[InventoryNav.MAX];
+	private static final int N_RECIPES = -2, N_SEARCH = -3, N_INVENTORY = -4, N_BACK = -5, N_PREV = -6, N_NEXT = -7, N_TAB = -100;
+	private int focus = -1;
+	private boolean keyboard;
+	/** The slot a synthetic keyboard click acts on (26.4 asks getHoveredSlot during the click). */
+	private Slot forced;
+
+	// ---- creative ----
+	private int page = -1;
+	private final List<CreativeModeTab> tabs = new ArrayList<>();
+	private float underlineX = Float.NaN;
+	private boolean thumbDrag;
+	private CreativeModeTab lastCategory;
+
+	// ---- text, built once ----
+	private final String inventoryTitle = Component.translatable("container.inventory").getString();
+	private final String craftingTitle = Component.translatable("container.crafting").getString();
+
+	private static final Identifier ARMOUR_ICON = Identifier.withDefaultNamespace("hud/armor_full");
+	/** Icons of the Recipes link, the Inventory button and Back to blocks (created with the screen, in game). */
+	private final ItemStack BOOK = new ItemStack(Items.KNOWLEDGE_BOOK), CHEST = new ItemStack(Items.DIAMOND_CHESTPLATE),
+		BLOCKS = new ItemStack(Items.BRICKS);
+
+	// =====================================================================================================
+	// geometry
+	// =====================================================================================================
+
+	private void geometry(GuiGraphicsExtractor g) {
+		s = g.guiHeight() / 360f;
+		W = g.guiWidth() / s;
+		var prof = NoctenState.settings().active();
+		HotbarLayout hud = NoctenHud.layout(g, prof);
+		double u = NoctenHud.unit(g);
+		float dy = NoctenHud.bottomShift(g, u);
+		int cx = g.guiWidth() / 2;
+		int sel = mc.player == null ? 0 : mc.player.getInventory().getSelectedSlot();
+		this.hud = hud;
+		hudU = u;
+		hudDy = dy;
+		hudCx = cx;
+		for (int i = 0; i < 9; i++) {
+			hx[i] = (float) ((cx + hud.slotX(i + 1) * u) / s);
+			hy[i] = (float) (((hud.slotY(i + 1) - InventoryLayout.HUD_LIFT) * u + dy) / s);
+		}
+		knotX = hx[Math.clamp(sel, 0, 8)];
+		knotY = (float) (hy[Math.clamp(sel, 0, 8)] - 15 * u / s);
+		double shift = 0;
+		float[] book = bookBounds();
+		if (book != null && !bookNarrow()) shift = InventoryLayout.dockShift(W, hud.pitch(), (book[0] + book[2]) / s);
+		lay = new InventoryLayout(W, hud.pitch(), shift);
+		Themes.Colors c = Ui.colors();
+		boolean paper = NoctenState.settings().active().theme() == Themes.PAPER;
+		pal = InventoryPalette.of(c, paper, Ui.highContrast(), mc.options.getMenuBackgroundBlurriness() >= 1);
+		place();
+	}
+
+	/** Assigns every menu slot its place in the Nocten layout. */
+	private void place() {
+		List<Slot> slots = host.screen().getMenu().slots;
+		int n = slots.size();
+		if (n != slotCount) {
+			slotCount = n;
+			sx = new float[n]; sy = new float[n]; kind = new int[n]; gidx = new int[n]; hover = new float[n];
+			flashAt = new long[n]; lastCount = new int[n]; lastItem = new Object[n];
+			java.util.Arrays.fill(lastCount, -1);
+		}
+		boolean invTab = creative && inventoryTab();
+		Slot destroy = creative ? ((InventoryAccess.Creative) host.screen()).nocten$destroySlot() : null;
+		for (int i = 0; i < n; i++) {
+			Slot sl = slots.get(i);
+			int k = K_HIDDEN, gi = 0;
+			if (creative && !invTab) {
+				if (sl.container instanceof Inventory) { k = K_HOTBAR; gi = sl.getContainerSlot(); }
+				else { k = K_CATALOGUE; gi = sl.getContainerSlot(); }
+				if (gi < 0 || (k == K_HOTBAR && gi > 8) || (k == K_CATALOGUE && gi > 44)) k = K_HIDDEN;
+			} else {
+				int ix = creative ? sl.getContainerSlot() : i;
+				if (creative && sl == destroy) { k = K_DESTROY; }
+				else if (ix == 0 && !creative) k = K_RESULT;
+				else if (ix >= 1 && ix <= 4 && !creative) { k = K_CRAFT; gi = ix - 1; }
+				else if (ix >= 5 && ix <= 8) { k = K_ARMOUR; gi = ix - 5; }
+				else if (ix >= 9 && ix <= 35) { k = K_STORAGE; gi = ix - 9; }
+				else if (ix >= 36 && ix <= 44) { k = K_HOTBAR; gi = ix - 36; }
+				else if (ix == 45) k = K_OFFHAND;
+			}
+			kind[i] = k;
+			gidx[i] = gi;
+			switch (k) {
+				case K_ARMOUR -> { sx[i] = (float) lay.slotX(Group.ARMOUR, gi); sy[i] = (float) lay.slotY(Group.ARMOUR, gi); }
+				case K_OFFHAND -> { sx[i] = (float) lay.slotX(Group.OFFHAND, 0); sy[i] = (float) lay.slotY(Group.OFFHAND, 0); }
+				case K_CRAFT -> { sx[i] = (float) lay.slotX(Group.CRAFT, gi); sy[i] = (float) lay.slotY(Group.CRAFT, gi); }
+				case K_RESULT -> { sx[i] = (float) lay.slotX(Group.RESULT, 0); sy[i] = (float) lay.slotY(Group.RESULT, 0); }
+				case K_DESTROY -> { sx[i] = (float) lay.slotX(Group.DESTROY, 0); sy[i] = (float) lay.slotY(Group.DESTROY, 0); }
+				case K_STORAGE -> { sx[i] = (float) lay.slotX(Group.STORAGE, gi); sy[i] = (float) lay.slotY(Group.STORAGE, gi); }
+				case K_CATALOGUE -> { sx[i] = (float) lay.slotX(Group.CATALOGUE, gi); sy[i] = (float) lay.slotY(Group.CATALOGUE, gi); }
+				case K_HOTBAR -> { sx[i] = hx[gi]; sy[i] = hy[gi]; }
+				default -> { sx[i] = -9999; sy[i] = -9999; }
+			}
+		}
+	}
+
+	private boolean inventoryTab() {
+		CreativeModeTab t = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
+		return t != null && t.getType() == CreativeModeTab.Type.INVENTORY;
+	}
+
+	private RecipeBookComponent<?> book() {
+		return !creative && host.screen() instanceof InventoryAccess.Book a ? a.nocten$recipeBook() : null;
+	}
+
+	/** Vanilla's rule (AbstractRecipeBookScreen): narrower than 379 GUI units, the book covers the container. */
+	private boolean bookNarrow() { return host.screen().width < 379; }
+
+	/** The open recipe book's rectangle {x, y, w, h} in GUI units (its tabs included), or null. */
+	private float[] bookBounds() {
+		RecipeBookComponent<?> b = book();
+		if (b == null || !b.isVisible()) return null;
+		int w = host.screen().width, h = host.screen().height;
+		int x0 = (w - 147) / 2 - (bookNarrow() ? 0 : 86), y0 = (h - 166) / 2;
+		return new float[] {x0 - 32, y0, 147 + 32, 166};
+	}
+
+	/** Index of the slot (list position) under a gu point, or -1. */
+	private int slotAt(double gx, double gy) {
+		if (bookCovers()) return -1;
+		if (host.screen().getMenu().slots.size() != slotCount) place(); // the creative tab changed the slots since the last frame
+		for (int i = 0; i < slotCount; i++) {
+			if (kind[i] == K_HIDDEN) continue;
+			if (!host.screen().getMenu().slots.get(i).isActive()) continue;
+			if (lay.hits(sx[i], sy[i], gx, gy)) return i;
+		}
+		return -1;
+	}
+
+	/** True while the narrow recipe book overlays the card: vanilla then blocks the slots. */
+	private boolean bookCovers() {
+		RecipeBookComponent<?> b = book();
+		return b != null && b.isVisible() && bookNarrow();
+	}
+
+	// =====================================================================================================
+	// input mapping
+	// =====================================================================================================
+
+	/** The point vanilla should see for a pointer at GUI (x, y). Writes {x, y} into {@code out}. */
+	void map(double x, double y, double[] out) {
+		float[] book = bookBounds();
+		if (book != null && x >= book[0] && x < book[0] + book[2] && y >= book[1] && y < book[1] + book[3]) { out[0] = x; out[1] = y; return; }
+		double gx = x / s, gy = y / s;
+		int i = slotAt(gx, gy);
+		if (forced != null) {
+			int fi = host.screen().getMenu().slots.indexOf(forced);
+			if (fi >= 0) i = fi;
+		}
+		AbstractContainerScreen<?> sc = host.screen();
+		if (i >= 0) {
+			Slot sl = sc.getMenu().slots.get(i);
+			out[0] = host.leftPos() + sl.x + 8;
+			out[1] = host.topPos() + sl.y + 8;
+			return;
+		}
+		if (insideCard(gx, gy)) { out[0] = host.leftPos() + 2; out[1] = host.topPos() + 2; return; }
+		out[0] = -10000;
+		out[1] = -10000;
+	}
+
+	private boolean insideCard(double gx, double gy) {
+		float l = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = 0;
+		for (int i = 0; i < 9; i++) { l = Math.min(l, hx[i] - 12); r = Math.max(r, hx[i] + 12); b = Math.max(b, hy[i] + 14); }
+		return lay.inside(gx, gy, l, r, b);
+	}
+
+	private final double[] tmp = new double[2];
+
+	/** {@link #map} into a shared array (render thread only). */
+	double[] mapPoint(double x, double y) {
+		map(x, y, tmp);
+		return tmp;
+	}
+
+	MouseButtonEvent mapped(MouseButtonEvent e) {
+		map(e.x(), e.y(), tmp);
+		MouseButtonInfo info = e.buttonInfo();
+		// a held Shift always counts (synthetic and some platform events carry no modifier bits)
+		if (!e.hasShiftDown() && shiftHeld()) info = new MouseButtonInfo(info.button(), info.modifiers() | 1);
+		return new MouseButtonEvent(tmp[0], tmp[1], info);
+	}
+
+	private static boolean shiftHeld() {
+		try {
+			return InputConstants.isKeyDown(InputConstants.KEY_LSHIFT) || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);
+		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
+	/** The native hovered slot for this frame (26.4's getHoveredSlot asks this). */
+	Slot hoveredSlot() {
+		if (forced != null) return forced;
+		int live = hoveredIdx;
+		try { // the pointer now, not at the last frame
+			var w = mc.getWindow();
+			live = slotAt(mc.mouseHandler.getScaledXPos(w) / s, mc.mouseHandler.getScaledYPos(w) / s);
+		} catch (RuntimeException ignored) { /* keep the frame's value */ }
+		int n = Math.min(slotCount, host.screen().getMenu().slots.size());
+		if (live >= 0 && live < n) return host.screen().getMenu().slots.get(live);
+		if (keyboard && focus >= 0 && focus < nav.size() && navTarget[focus] >= 0 && navTarget[focus] < n)
+			return host.screen().getMenu().slots.get(navTarget[focus]);
+		return null;
+	}
+
+	// ---- clicks on Nocten's own controls ----
+	/** Handles a click on a Nocten control (Recipes, tabs, search, pages, scroll rail). True if consumed. */
+	boolean click(MouseButtonEvent e, boolean dbl) {
+		if (forced != null) return false; // a keyboard action replayed as a click: straight to the native handler
+		keyboard = false;
+		double gx = e.x() / s, gy = e.y() / s;
+		if (bookBounds() != null && bookNarrow()) return false; // the overlay book owns the pointer
+		boolean left = e.button() == InputConstants.MOUSE_BUTTON_LEFT;
+		if (!creative) {
+			if (left && lay.recipes().hit(gx, gy) && host.screen().getMenu().getCarried().isEmpty()) {
+				toggleRecipes();
+				return true;
+			}
+			return false;
+		}
+		InventoryAccess.Creative cs = (InventoryAccess.Creative) host.screen();
+		if (!left) return false;
+		boolean invTab = inventoryTab();
+		if (!invTab && lay.search().hit(gx, gy)) {
+			openSearch(cs);
+			EditBox box = cs.nocten$searchBox();
+			if (box != null) box.mouseClicked(e, dbl);
+			return true;
+		}
+		if (invTab) {
+			if (lay.recipes().hit(gx, gy)) { backToBlocks(cs); return true; }
+			return false;
+		}
+		for (int c = 0; c < 9; c++) {
+			int t = page * 9 + c;
+			if (t >= tabs.size()) break;
+			double tx = lay.slotX(Group.TAB, c), ty = lay.slotY(Group.TAB, c);
+			if (Math.abs(gx - tx) <= lay.len(11) && Math.abs(gy - ty) <= lay.len(11)) {
+				cs.nocten$selectTab(tabs.get(t));
+				Fx.sound(Fx.Sound.CLICK);
+				return true;
+			}
+		}
+		if (pages() > 1) {
+			if (Math.abs(gx - lay.pagePrevX()) <= 8 && Math.abs(gy - lay.pageY()) <= 8) { page = Math.floorMod(page - 1, pages()); Fx.sound(Fx.Sound.CLICK); return true; }
+			if (Math.abs(gx - lay.pageNextX()) <= 8 && Math.abs(gy - lay.pageY()) <= 8) { page = Math.floorMod(page + 1, pages()); Fx.sound(Fx.Sound.CLICK); return true; }
+		}
+		if (lay.inventoryButton().hit(gx, gy)) {
+			for (CreativeModeTab t : CreativeModeTabs.tabs()) if (t.getType() == CreativeModeTab.Type.INVENTORY) { cs.nocten$selectTab(t); break; }
+			Fx.sound(Fx.Sound.CLICK);
+			return true;
+		}
+		if (lay.scrollHit().hit(gx, gy) && canScroll()) {
+			thumbDrag = true;
+			scrollTo(gy);
+			return true;
+		}
+		return false;
+	}
+
+	boolean drag(MouseButtonEvent e) {
+		if (!thumbDrag) return false;
+		scrollTo(e.y() / s);
+		return true;
+	}
+
+	boolean release(MouseButtonEvent e) {
+		if (forced != null || !thumbDrag) return false;
+		thumbDrag = false;
+		return true;
+	}
+
+	private void scrollTo(double gy) {
+		Box t = lay.scrollTrack();
+		float v = (float) Math.clamp((gy - t.y()) / t.h(), 0, 1);
+		var cs = (InventoryAccess.Creative) host.screen();
+		cs.nocten$scroll(v);
+		((CreativeModeInventoryScreen.ItemPickerMenu) host.screen().getMenu()).scrollTo(v);
+	}
+
+	private boolean canScroll() {
+		CreativeModeTab t = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
+		return t != null && t.canScroll() && ((CreativeModeInventoryScreen.ItemPickerMenu) host.screen().getMenu()).canScroll();
+	}
+
+	private void openSearch(InventoryAccess.Creative cs) {
+		CreativeModeTab cur = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
+		if (cur == null || cur.getType() != CreativeModeTab.Type.SEARCH) cs.nocten$selectTab(CreativeModeTabs.searchTab());
+		EditBox box = cs.nocten$searchBox();
+		if (box != null) {
+			host.screen().setFocused(box);
+			box.setFocused(true);
+		}
+	}
+
+	private void backToBlocks(InventoryAccess.Creative cs) {
+		CreativeModeTab t = lastCategory != null && lastCategory.shouldDisplay() ? lastCategory : CreativeModeTabs.getDefaultTab();
+		cs.nocten$selectTab(t);
+		Fx.sound(Fx.Sound.CLICK);
+	}
+
+	/** Presses the native recipe-book button: the book toggles with all its native behaviour. */
+	void toggleRecipes() {
+		for (GuiEventListener c : host.screen().children()) {
+			if (c instanceof ImageButton b) { HudBridge.press(b); Fx.sound(Fx.Sound.CLICK); return; }
+		}
+	}
+
+	// ---- keyboard ----
+	/** Tab / Shift+Tab between groups, arrows inside them, Enter or Space acts, Shift+Enter quick-moves. */
+	boolean key(KeyEvent e) {
+		Screen sc = host.screen();
+		if (sc.getFocused() instanceof EditBox box && box.isFocused()) return false; // text fields own typing first
+		int k = e.key();
+		boolean shift = e.hasShiftDown() || shiftHeld();
+		if (k == InputConstants.KEY_TAB) { keyboard = true; setFocus(nav.tab(focus, shift)); return true; }
+		int dx = k == InputConstants.KEY_LEFT ? -1 : k == InputConstants.KEY_RIGHT ? 1 : 0;
+		int dy = k == InputConstants.KEY_UP ? -1 : k == InputConstants.KEY_DOWN ? 1 : 0;
+		if (dx != 0 || dy != 0) {
+			keyboard = true;
+			setFocus(focus < 0 ? nav.tab(-1, false) : nav.move(focus, dx, dy));
+			return true;
+		}
+		if (keyboard && focus >= 0 && focus < nav.size() && (k == InputConstants.KEY_RETURN || k == InputConstants.KEY_NUMPADENTER || k == InputConstants.KEY_SPACE)) {
+			consumedKey = k;
+			activate(navTarget[focus], shift);
+			return true;
+		}
+		consumedKey = -1;
+		return false;
+	}
+
+	private int consumedKey = -1;
+
+	/** Swallows the release of a key whose press the skin handled (vanilla would act on it a second time). */
+	boolean keyUp(KeyEvent e) {
+		if (e.key() != consumedKey) return false;
+		consumedKey = -1;
+		return true;
+	}
+
+	private void setFocus(int f) {
+		if (f == focus) return;
+		focus = f;
+		Fx.sound(Fx.Sound.HOVER);
+		if (f >= 0 && f < nav.size()) narrate(describe(navTarget[f]));
+	}
+
+	private void activate(int target, boolean shift) {
+		if (target >= 0 && target < slotCount) {
+			Slot sl = host.screen().getMenu().slots.get(target);
+			double gx = sx[target] * s, gy = sy[target] * s;
+			int mods = shift ? 1 : 0;
+			MouseButtonEvent ev = new MouseButtonEvent(gx, gy, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, mods));
+			forced = sl;
+			try {
+				host.screen().mouseClicked(ev, false);
+				host.screen().mouseReleased(ev);
+			} finally {
+				forced = null;
+			}
+			return;
+		}
+		if (!creative) { if (target == N_RECIPES) toggleRecipes(); return; }
+		InventoryAccess.Creative cs = (InventoryAccess.Creative) host.screen();
+		if (target == N_SEARCH) openSearch(cs);
+		else if (target == N_INVENTORY) { for (CreativeModeTab t : CreativeModeTabs.tabs()) if (t.getType() == CreativeModeTab.Type.INVENTORY) cs.nocten$selectTab(t); }
+		else if (target == N_BACK) backToBlocks(cs);
+		else if (target == N_PREV) page = Math.floorMod(page - 1, Math.max(1, pages()));
+		else if (target == N_NEXT) page = Math.floorMod(page + 1, Math.max(1, pages()));
+		else if (target <= N_TAB) { int t = N_TAB - target; if (t < tabs.size()) cs.nocten$selectTab(tabs.get(t)); }
+	}
+
+	private String describe(int target) {
+		if (target == N_RECIPES) return "Recipes, button";
+		if (target == N_SEARCH) return "Search items, text field";
+		if (target == N_INVENTORY) return "Inventory, button";
+		if (target == N_BACK) return "Back to blocks, button";
+		if (target == N_PREV) return "Previous tabs";
+		if (target == N_NEXT) return "Next tabs";
+		if (target <= N_TAB) { int t = N_TAB - target; return t < tabs.size() ? tabs.get(t).getDisplayName().getString() + ", tab" : ""; }
+		if (target < 0 || target >= slotCount) return "";
+		Slot sl = host.screen().getMenu().slots.get(target);
+		String group = switch (kind[target]) {
+			case K_ARMOUR -> "Equipment"; case K_OFFHAND -> "Offhand"; case K_CRAFT -> "Crafting"; case K_RESULT -> "Crafting result";
+			case K_STORAGE -> "Inventory"; case K_HOTBAR -> "Hotbar"; case K_CATALOGUE -> "Items"; case K_DESTROY -> "Destroy item";
+			default -> "";
+		};
+		ItemStack st = sl.getItem();
+		String item = st.isEmpty() ? "empty" : (st.getCount() > 1 ? st.getCount() + " " : "") + st.getHoverName().getString();
+		ItemStack carried = host.screen().getMenu().getCarried();
+		return group + ", slot " + (gidx[target] + 1) + ", " + item + (carried.isEmpty() ? "" : ", carrying " + carried.getCount() + " " + carried.getHoverName().getString());
+	}
+
+	private static void narrate(String s) {
+		try {
+			var n = Minecraft.getInstance().getNarrator();
+			if (n.isActive() && !s.isEmpty()) n.saySystemNow(Component.literal(s));
+		} catch (RuntimeException ignored) { /* best effort */ }
+	}
+
+	// ---- creative tab pages ----
+	private void refreshTabs() {
+		tabs.clear();
+		for (CreativeModeTab t : CreativeModeTabs.tabs()) {
+			if (t.getType() == CreativeModeTab.Type.SEARCH || t.getType() == CreativeModeTab.Type.INVENTORY) continue;
+			tabs.add(t);
+		}
+		CreativeModeTab sel = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
+		if (sel != null && sel.getType() == CreativeModeTab.Type.CATEGORY) lastCategory = sel;
+		if (page < 0 || page >= pages()) {
+			int i = sel == null ? -1 : tabs.indexOf(sel);
+			page = i < 0 ? 0 : i / 9;
+		}
+	}
+
+	private int pages() { return Math.max(1, (tabs.size() + 8) / 9); }
+
+	// =====================================================================================================
+	// drawing
+	// =====================================================================================================
+
+	/** The screen background: the backdrop under the HUD draws the blur and veil; without it (HUD hidden), the veil. */
+	void background(GuiGraphicsExtractor g) {
+		if (Backdrop.consume()) return;
+		if (pal == null) geometry(g);
+		Ui.rect(g, 0, 0, g.guiWidth(), g.guiHeight(), Ui.alpha(Math.round(pal.veilA() * entrance()), pal.veil()));
+	}
+
+	/** Veil drawn by the HUD backdrop layer, right after the blur. */
+	void backdrop(GuiGraphicsExtractor g) {
+		if (pal == null) geometry(g);
+		Ui.rect(g, 0, 0, g.guiWidth(), g.guiHeight(), Ui.alpha(Math.round(pal.veilA() * entrance()), pal.veil()));
+	}
+
+	/** Open: 150 ms cubic ease-out for veil and glass (immediate with Reduced motion). */
+	private float entrance() {
+		if (openedAt < 0) return Ui.reducedMotion() ? 1 : 0;
+		if (Ui.reducedMotion()) return 1;
+		return (float) Ease.outCubic(Ease.progress(Fx.millis() - openedAt, 0, 150));
+	}
+
+	void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		if (openedAt < 0) openedAt = Fx.millis();
+		long now = Fx.nanos();
+		dt = lastNanos == 0 ? 0 : Math.clamp((now - lastNanos) / 1e9, 0, 0.1);
+		lastNanos = now;
+		Ui.sync();
+		geometry(g);
+		if (creative) refreshTabs();
+		double npx = mouseX / (double) s, npy = mouseY / (double) s;
+		if (px >= 0 && (Math.abs(npx - px) > 0.5 || Math.abs(npy - py) > 0.5)) keyboard = false;
+		px = npx;
+		py = npy;
+		hoveredIdx = slotAt(px, py);
+		host.hovered(hoveredSlot());
+		buildNav();
+		trackChanges();
+		AbstractContainerMenu menu = host.screen().getMenu();
+		ItemStack carried = menu.getCarried();
+		InventoryAccess.Container drag = (InventoryAccess.Container) host.screen();
+		boolean dragging = drag.nocten$quickCrafting() && !carried.isEmpty();
+
+		g.pose().pushMatrix();
+		g.pose().scale(s, s);
+		float e = entrance();
+		Box card = lay.card();
+		// ---- the glass card ----
+		float prev = Fx.fade(e);
+		try {
+			Ui.spriteN(g, "soft", (float) card.x() - 12, (float) card.y() - 8 + 4, (float) card.w() + 24, (float) card.h() + 24,
+				Ui.alpha(Math.round(pal.shadowA() * (float) Ui.material().shadowScale()), pal.shadow()));
+			card(g, (float) card.x(), (float) card.y(), (float) card.w(), (float) card.h(), Ui.alpha(pal.cardA(), pal.card()),
+				Ui.alpha(Ui.highContrast() ? 0xFF : 0xC8, pal.edge()));
+			// the upper sheen: a 10% structure wash over the first 62 gu, lifting 3 gu as the card opens
+			float lift = Fx.travel() ? (1 - e) * 3 : 0;
+			if (!Ui.highContrast()) Ui.fadeDown(g, (float) card.x() + 1, (float) card.y() + 1 + lift, (float) card.w() - 2, 62, Ui.alpha(pal.light() ? 0x40 : 0x1A, pal.sheen()));
+		} finally {
+			Fx.restore(prev);
+		}
+		if (creative && !inventoryTab()) creativeShell(g); else playerShell(g);
+
+		// ---- hover glow and the connector (behind wells and counts, on glass) ----
+		int insp = inspected(carried);
+		for (int i = 0; i < slotCount; i++) {
+			if (kind[i] == K_HIDDEN) continue;
+			float target = i == hoveredIdx ? 1 : 0;
+			hover[i] = Ui.reducedMotion() ? target : approachHover(hover[i], target);
+			if (hover[i] > 0.01f && Fx.lights()) Fx.glow(g, sx[i], sy[i], 21 + 8, 21 + 8, Ui.alpha(0.32f * hover[i], pal.glow()));
+		}
+		if (insp >= 0 && carried.isEmpty() && !dragging) connector(g, insp);
+
+		// ---- wells ----
+		for (int i = 0; i < slotCount; i++) {
+			if (kind[i] == K_HIDDEN || kind[i] == K_HOTBAR) continue;
+			well(g, i, dragging ? drag.nocten$quickCraftSlots() : null, carried, insp);
+		}
+		// hotbar states (no wells on the arc)
+		for (int i = 0; i < slotCount; i++) if (kind[i] == K_HOTBAR) hotbarState(g, i, insp, dragging ? drag.nocten$quickCraftSlots() : null, carried);
+
+		// ---- items ----
+		for (int i = 0; i < slotCount; i++) {
+			if (kind[i] == K_HIDDEN) continue;
+			Slot sl = menu.slots.get(i);
+			if (!sl.isActive()) continue;
+			ItemStack st = sl.getItem();
+			String countOverride = null;
+			if (dragging && contains(drag.nocten$quickCraftSlots(), sl) && drag.nocten$quickCraftSlots().size() > 1) {
+				if (AbstractContainerMenu.canItemQuickReplace(sl, carried, true) && menu.canDragTo(sl)) {
+					int max = Math.min(carried.getMaxStackSize(), sl.getMaxStackSize(carried));
+					int have = st.isEmpty() ? 0 : st.getCount();
+					int count = AbstractContainerMenu.getQuickCraftPlaceCount(drag.nocten$quickCraftSlots().size(), drag.nocten$quickCraftingType(), carried) + have;
+					if (count > max) { count = max; countOverride = ChatFormatting.YELLOW.toString() + max; }
+					st = carried.copyWithCount(count);
+				}
+			}
+			if (st.isEmpty()) {
+				if (kind[i] == K_ARMOUR || kind[i] == K_OFFHAND) ghost(g, sl, sx[i], sy[i]);
+				if (kind[i] == K_DESTROY) Ui.icon2(g, "close", sx[i] - 5, sy[i] - 5, 10, Ui.alpha(0x96, pal.ink2()));
+				continue;
+			}
+			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256);
+		}
+		if (!creative) ghosts(g);
+		g.pose().popMatrix();
+
+		// ---- the player in the portal (GUI units), then its frame on top ----
+		if (!creative || inventoryTab()) {
+			Box m = lay.modelBox();
+			Box pr = lay.portal();
+			float size = (float) (lay.len(38) * s);
+			int x0 = Math.round((float) pr.x() * s), x1 = Math.round((float) pr.right() * s);
+			// centre the model's box so its feet land on the portal's feet line
+			float feet = (float) lay.feetY() * s, centre = feet - 0.9f * size;
+			int y0 = Math.round((float) m.y() * s), y1 = Math.round(2 * centre - y0);
+			if (mc.player != null) HudBridge.playerModel(g, x0, y0, x1, y1, size, mc.player, mouseX, mouseY);
+			g.pose().pushMatrix();
+			g.pose().scale(s, s);
+			Ui.spriteN(g, "inventory_portal_ring", (float) pr.x(), (float) pr.y(), (float) pr.w(), (float) pr.h(),
+				Ui.alpha(Ui.highContrast() ? 0xFF : 0xE6, Ui.highContrast() ? pal.focus() : Ui.colors().structure()));
+			g.pose().popMatrix();
+		}
+
+		// ---- vanilla's status effects, beside the card ----
+		int left = Math.round((float) card.right() * s) + 2 - host.imageWidth();
+		boolean effects = mc.player != null && !mc.player.getActiveEffects().isEmpty()
+			&& host.drawEffects(g, mouseX, mouseY, left, Math.round((float) card.y() * s));
+
+		// ---- the recipe book, native, beside (or over) the card ----
+		RecipeBookComponent<?> b = book();
+		if (b != null && b.isVisible()) {
+			g.nextStratum();
+			host.drawBook(g, mouseX, mouseY);
+		}
+
+		// ---- tooltip ----
+		g.nextStratum();
+		g.pose().pushMatrix();
+		g.pose().scale(s, s);
+		if (insp >= 0 && carried.isEmpty()) tooltip(g, insp, effects, b != null && b.isVisible(), mouseX, mouseY);
+		else if (creative && hoveredIdx < 0) tabTooltip(g);
+		// ---- the carried stack: at the pointer, or above the focused slot with the keyboard ----
+		if (!carried.isEmpty()) {
+			ItemStack show = carried;
+			if (dragging && drag.nocten$quickCraftSlots().size() > 1) show = carried.copyWithCount(drag.nocten$quickCraftingRemainder());
+			float cx = (float) px, cy = (float) py;
+			if (keyboard && focus >= 0 && focus < nav.size()) { cx = nav.x(focus) + 2; cy = nav.y(focus) - 4; }
+			if (!show.isEmpty()) item(g, show, cx, cy, false, show.getCount() <= 0 ? ChatFormatting.YELLOW + "0" : null, 0);
+		}
+		g.pose().popMatrix();
+	}
+
+	/** The glass card: radius 9 and a 0.5-gu inner edge (sharp corners when the theme's Shape asks for them). */
+	private static void card(GuiGraphicsExtractor g, float x, float y, float w, float h, int fill, int ring) {
+		if (Ui.sharp()) { Ui.glassShape(g, x, y, w, h, fill, ring); return; }
+		Ui.spriteN(g, "inventory_card", x, y, w, h, fill);
+		Ui.spriteN(g, "inventory_card_ring", x, y, w, h, ring);
+	}
+
+	private float approachHover(float cur, float target) {
+		float step = (float) (dt * 1000 / (target > cur ? 80.0 : 100.0));
+		return target > cur ? Math.min(target, cur + step) : Math.max(target, cur - step);
+	}
+
+	private static boolean contains(java.util.Set<?> set, Slot slot) {
+		for (Object o : set) if (HudBridge.slotOf(o) == slot) return true;
+		return false;
+	}
+
+	/** The slot being inspected: the hovered one, else the keyboard focus. */
+	private int inspected(ItemStack carried) {
+		if (hoveredIdx >= 0) return hoveredIdx;
+		if (keyboard && focus >= 0 && focus < nav.size() && navTarget[focus] >= 0) return navTarget[focus];
+		return -1;
+	}
+
+	/** Flash the slot that just received items (90 ms), except with Reduced motion. */
+	private void trackChanges() {
+		List<Slot> slots = host.screen().getMenu().slots;
+		long now = Fx.millis();
+		for (int i = 0; i < slotCount; i++) {
+			ItemStack st = slots.get(i).getItem();
+			int c = st.isEmpty() ? 0 : st.getCount();
+			Object it = st.isEmpty() ? null : st.getItem();
+			if (lastCount[i] >= 0 && (c > lastCount[i] || (it != null && it != lastItem[i])) && kind[i] != K_CATALOGUE) flashAt[i] = now;
+			lastCount[i] = c;
+			lastItem[i] = it;
+		}
+	}
+
+	// ---- the player layout ----
+	private void playerShell(GuiGraphicsExtractor g) {
+		Box card = lay.card();
+		var c = Ui.colors();
+		float tk = 12 / 9f;
+		String title = creative ? ((InventoryAccess.Creative) host.screen()).nocten$selectedTab().getDisplayName().getString() : inventoryTitle;
+		float tw = Ui.width(title, Ui.TITLE, tk);
+		Ui.text(g, title, (float) lay.titleX(), (float) lay.titleY() - 5.6f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
+		if (!creative) pills(g, (float) lay.titleX() + tw);
+		else search(g);
+		// armour column, portal, offhand
+		portal(g);
+		// crafting
+		if (!creative) {
+			Ui.text(g, craftingTitle, (float) lay.craftTitleX(), (float) lay.craftTitleY() - 5.2f, 1.0f, Ui.solid(pal.ink()), Ui.TITLE);
+			Ui.spriteF(g, "inventory_chevron", (float) lay.chevronX0() - 1, (float) lay.chevronY() - 4, 8, 8, Ui.solid(pal.link()));
+			recipesLink(g, "Recipes", BOOK, N_RECIPES);
+		} else {
+			Ui.text(g, "Destroy", (float) lay.craftTitleX(), (float) lay.craftTitleY() - 5.2f, 1.0f, Ui.solid(pal.ink()), Ui.TITLE);
+			recipesLink(g, "Back to blocks", BLOCKS, N_BACK);
+		}
+		Ui.rect(g, (float) lay.dividerX0(), (float) lay.dividerY() - 0.25f, (float) (lay.dividerX1() - lay.dividerX0()), Ui.highContrast() ? 1f : 0.5f,
+			Ui.alpha(Ui.highContrast() ? 0xFF : 0x80, pal.rim()));
+	}
+
+	private void recipesLink(GuiGraphicsExtractor g, String label, ItemStack icon, int navId) {
+		Box r = lay.recipes();
+		boolean hot = r.hit(px, py) || (keyboard && focused(navId));
+		if (hot) Ui.glassShape(g, (float) r.x(), (float) r.y(), (float) r.w(), (float) r.h(), Ui.alpha(0x29, Ui.colors().structure()), 0);
+		g.pose().pushMatrix();
+		g.pose().translate((float) lay.recipesIconX() - 6, (float) lay.recipesY() - 6);
+		g.pose().scale(0.75f, 0.75f);
+		g.item(icon, 0, 0);
+		g.pose().popMatrix();
+		float k = 0.95f;
+		Ui.text(g, label, (float) lay.recipesLabelX(), (float) lay.recipesY() - 4.6f * k, k, Ui.solid(pal.link()), Ui.STRONG);
+		if (keyboard && focused(navId)) focusRing(g, (float) r.x(), (float) r.y(), (float) r.w(), (float) r.h());
+	}
+
+	private boolean focused(int navId) { return focus >= 0 && focus < nav.size() && navTarget[focus] == navId; }
+
+	private final double[] pillW = new double[4], pillL = new double[4];
+	private final String[] pillText = new String[4];
+	private final int[] pillVal = new int[4];
+
+	private void pills(GuiGraphicsExtractor g, float titleRight) {
+		Player p = mc.player;
+		if (p == null) return;
+		int hp = InventoryStats.healthPoints(p.getHealth()), abs = InventoryStats.absorptionPoints(p.getAbsorptionAmount());
+		int food = p.getFoodData().getFoodLevel(), armour = p.getArmorValue(), level = p.experienceLevel;
+		int[] v = {hp, food, armour, level};
+		for (int i = 0; i < 4; i++) {
+			if (pillText[i] == null || pillVal[i] != v[i] + (i == 0 ? abs * 1000 : 0)) {
+				pillVal[i] = v[i] + (i == 0 ? abs * 1000 : 0);
+				pillText[i] = Integer.toString(v[i]);
+			}
+			int chars = pillText[i].length() + (i == 0 && abs > 0 ? Integer.toString(abs).length() + 1 : 0);
+			pillW[i] = InventoryStats.pillWidth(chars) * lay.scale;
+		}
+		boolean fits = InventoryStats.layout(lay.contentRight(), pillW, titleRight, pillL);
+		float y = (float) lay.pill(0).y(), h = (float) lay.len(14);
+		if (!fits) { InventoryStats.layout(lay.contentRight(), pillW, -1e9, pillL); y = (float) lay.card().y() - h - 6; }
+		for (int i = 0; i < 4; i++) {
+			float x = (float) pillL[i], w = (float) pillW[i], cy = y + h / 2;
+			Ui.spriteN(g, "inventory_stat", x, y, w, h, Ui.alpha(Ui.highContrast() ? 0xFF : 0xE6, pal.well()));
+			Ui.spriteN(g, "inventory_stat_ring", x, y, w, h, Ui.alpha(Ui.highContrast() ? 0xFF : 0x90, pal.rim()));
+			float ix = x + 9, k = 0.9f;
+			switch (i) {
+				case 0 -> Ui.spriteF(g, "hud/heart_red", ix - 4.5f, cy - 4.5f, 9, 9, Ui.WHITE);
+				case 1 -> Ui.spriteF(g, "hud/food_full", ix - 4.5f, cy - 4.5f, 9, 9, Ui.WHITE);
+				case 2 -> { g.pose().pushMatrix(); g.pose().translate(ix - 4.5f, cy - 4.5f); HudBridge.blit(g, ARMOUR_ICON, 0, 0, 9, 9, Ui.WHITE); g.pose().popMatrix(); }
+				default -> Ui.diamondRing(g, ix, cy, 8, Ui.solid(pal.link()));
+			}
+			float tx = x + 17;
+			tx += Ui.text(g, pillText[i], tx, cy - 4.6f * k, k, Ui.solid(pal.ink()), Ui.STRONG);
+			if (i == 0 && abs > 0) Ui.text(g, "+" + abs, tx, cy - 4.6f * k, k, Ui.solid(pal.light() ? 0x9A6A00 : 0xFFC45E), Ui.STRONG);
+		}
+	}
+
+	private void portal(GuiGraphicsExtractor g) {
+		Box pr = lay.portal();
+		float x = (float) pr.x(), y = (float) pr.y(), w = (float) pr.w(), h = (float) pr.h();
+		// a single dusk gradient (dark on Paper too), a stepped ridge, a few fixed stars and a contact shadow
+		Ui.spriteN(g, "inventory_portal_mask", x, y, w, h, Ui.solid(pal.portalTop()));
+		Ui.spriteF(g, "inventory_sky", x, y, w, h, Ui.alpha(0xD0, pal.portalBottom()));
+		float[][] stars = {{0.18f, 0.12f, 4}, {0.78f, 0.1f, 5}, {0.62f, 0.24f, 3}, {0.12f, 0.38f, 3.5f}, {0.88f, 0.42f, 3}, {0.36f, 0.06f, 2.5f}};
+		for (float[] st : stars) Ui.spriteF(g, "inventory_star", x + w * st[0] - st[2] / 2, y + h * st[1] - st[2] / 2, st[2], st[2], Ui.alpha(0xC8, 0xFFFFFF));
+		Ui.spriteF(g, "inventory_ridge", x, y, w, h, Ui.solid(pal.ridge()));
+		Ui.spriteF(g, "inventory_shadow", (float) lay.feetX() - 18, (float) lay.feetY() - 3.5f, 36, 9, Ui.alpha(0xB0, Themes.Colors.SHADOW));
+	}
+
+	// ---- the creative layout ----
+	private void creativeShell(GuiGraphicsExtractor g) {
+		CreativeModeTab sel = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
+		float tk = 11 / 9f;
+		String title = sel == null ? "" : sel.getDisplayName().getString();
+		Ui.text(g, title, (float) lay.titleX(), (float) lay.titleY() - 5.6f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
+		search(g);
+		// tabs
+		float lineY = (float) lay.tabLineY();
+		Ui.rect(g, (float) lay.contentLeft(), lineY - 0.25f, (float) (lay.contentRight() - lay.contentLeft()), Ui.highContrast() ? 1 : 0.5f,
+			Ui.alpha(Ui.highContrast() ? 0xFF : 0x80, pal.rim()));
+		float activeX = Float.NaN;
+		for (int c = 0; c < 9; c++) {
+			int t = page * 9 + c;
+			if (t >= tabs.size()) break;
+			CreativeModeTab tab = tabs.get(t);
+			float tx = (float) lay.slotX(Group.TAB, c), ty = (float) lay.slotY(Group.TAB, c);
+			boolean hot = Math.abs(px - tx) <= 11 && Math.abs(py - ty) <= 11;
+			if (hot && Fx.lights()) Fx.glow(g, tx, ty, 28, 28, Ui.alpha(0.3f, pal.glow()));
+			item(g, tab.getIconItem(), tx, ty, false, "", 0);
+			if (tab == sel) activeX = tx;
+			if (keyboard && focused(N_TAB - t)) focusRing(g, tx - 10.5f, ty - 10.5f, 21, 21);
+		}
+		if (!Float.isNaN(activeX)) {
+			underlineX = Float.isNaN(underlineX) || Ui.reducedMotion() ? activeX
+				: (float) (underlineX + (activeX - underlineX) * Math.min(1, dt * 1000 / 40.0));
+			Ui.rect(g, underlineX - 10, lineY - 0.8f, 20, 1.6f, Ui.solid(Ui.link()));
+			Ui.diamond(g, underlineX, lineY, 6, Ui.solid(pal.card()));
+			Ui.diamondRing(g, underlineX, lineY, 6, Ui.solid(Ui.link()));
+		}
+		// scroll rail
+		if (canScroll()) {
+			Box t = lay.scrollTrack();
+			Ui.rect(g, (float) t.x(), (float) t.y(), (float) t.w(), (float) t.h(), Ui.alpha(0x60, pal.rim()));
+			float v = ((InventoryAccess.Creative) host.screen()).nocten$scroll();
+			float ty = (float) (t.y() + 3 + (t.h() - 6) * v);
+			Ui.diamond(g, (float) t.cx(), ty, 6, Ui.solid(thumbDrag ? pal.focus() : Ui.link()));
+		}
+		// pages
+		if (pages() > 1) {
+			float k = 0.95f, y = (float) lay.pageY();
+			Ui.spriteF(g, "inventory_page_prev", (float) lay.pagePrevX() - 4, y - 4, 8, 8, Ui.solid(Ui.link()));
+			Ui.spriteF(g, "inventory_page_next", (float) lay.pageNextX() - 4, y - 4, 8, 8, Ui.solid(Ui.link()));
+			String pg = (page + 1) + " / " + pages();
+			Ui.textCenter(g, pg, (float) (lay.pagePrevX() + lay.pageNextX()) / 2, y - 4.6f * k, k, Ui.solid(Ui.link()), Ui.STRONG);
+			if (keyboard && focused(N_PREV)) focusRing(g, (float) lay.pagePrevX() - 6, y - 6, 12, 12);
+			if (keyboard && focused(N_NEXT)) focusRing(g, (float) lay.pageNextX() - 6, y - 6, 12, 12);
+		}
+		// Inventory button
+		Box ib = lay.inventoryButton();
+		boolean hot = ib.hit(px, py) || (keyboard && focused(N_INVENTORY));
+		if (hot) Ui.glassShape(g, (float) ib.x(), (float) ib.y(), (float) ib.w(), (float) ib.h(), Ui.alpha(0x29, Ui.colors().structure()), 0);
+		g.pose().pushMatrix();
+		float label = Ui.width("Inventory", Ui.STRONG, 0.92f), ix0 = (float) ib.right() - 3 - label - 14;
+		g.pose().translate(ix0, (float) ib.cy() - 6);
+		g.pose().scale(0.75f, 0.75f);
+		g.item(CHEST, 0, 0);
+		g.pose().popMatrix();
+		Ui.text(g, "Inventory", ix0 + 14, (float) ib.cy() - 4.6f * 0.92f, 0.92f, Ui.solid(pal.ink()), Ui.STRONG);
+		if (keyboard && focused(N_INVENTORY)) focusRing(g, (float) ib.x(), (float) ib.y(), (float) ib.w(), (float) ib.h());
+	}
+
+	private void search(GuiGraphicsExtractor g) {
+		if (inventoryTab()) return;
+		InventoryAccess.Creative cs = (InventoryAccess.Creative) host.screen();
+		EditBox box = cs.nocten$searchBox();
+		Box r = lay.search();
+		boolean on = box != null && box.isVisible() && box.isFocused();
+		Ui.glassShape(g, (float) r.x(), (float) r.y(), (float) r.w(), (float) r.h(), Ui.alpha(Ui.highContrast() ? 0xFF : 0xF0, pal.well()),
+			Ui.alpha(on ? 0xE0 : Ui.highContrast() ? 0xFF : 0x90, on ? pal.focus() : pal.rim()));
+		Ui.icon2(g, "search", (float) r.x() + 5, (float) r.cy() - 4.5f, 9, Ui.solid(on ? pal.ink() : pal.ink2()));
+		if (box == null) return;
+		// the native EditBox draws the query, caret and selection; only its place is Nocten's
+		int bx = Math.round((float) (r.x() + 17) * s), by = Math.round((float) (r.cy() - 4) * s);
+		box.setX(bx);
+		box.setY(by);
+		box.setWidth(Math.round((float) (r.w() - 21) * s));
+		if (box.isVisible() && !box.getValue().isEmpty() || on) {
+			g.pose().pushMatrix();
+			g.pose().scale(1 / s, 1 / s);
+			HudBridge.widget(box, g, (int) Math.round(px * s), (int) Math.round(py * s));
+			g.pose().popMatrix();
+		} else {
+			Ui.text(g, "Search", (float) r.x() + 17, (float) r.cy() - 4.6f * 0.9f, 0.9f, Ui.solid(pal.ink2()), Ui.STRONG);
+		}
+		if (keyboard && focused(N_SEARCH)) focusRing(g, (float) r.x(), (float) r.y(), (float) r.w(), (float) r.h());
+	}
+
+	private void tabTooltip(GuiGraphicsExtractor g) {
+		for (int c = 0; c < 9; c++) {
+			int t = page * 9 + c;
+			if (t >= tabs.size()) break;
+			float tx = (float) lay.slotX(Group.TAB, c), ty = (float) lay.slotY(Group.TAB, c);
+			boolean hot = (Math.abs(px - tx) <= 11 && Math.abs(py - ty) <= 11) || (keyboard && focused(N_TAB - t));
+			if (!hot) continue;
+			String name = tabs.get(t).getDisplayName().getString();
+			float k = 0.9f, w = Ui.width(name, Ui.STRONG, k) + 12, h = 15, x = tx - w / 2, y = ty - 13 - h;
+			x = Math.clamp(x, 6, Math.max(6, W - 6 - w));
+			Ui.glassShape(g, x, y, w, h, Ui.alpha(pal.cardA(), pal.card()), Ui.alpha(0xC8, pal.edge()));
+			Ui.text(g, name, x + 6, y + 3.4f, k, Ui.solid(pal.ink()), Ui.STRONG);
+			return;
+		}
+	}
+
+	// ---- slots ----
+	private void well(GuiGraphicsExtractor g, int i, java.util.Set<?> dragSet, ItemStack carried, int insp) {
+		float x = sx[i] - 10.5f, y = sy[i] - 10.5f, w = 21;
+		boolean hc = Ui.highContrast();
+		Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(hc ? 0xFF : 0xF2, pal.well()));
+		Ui.spriteN(g, "inventory_well_ring", x, y, w, w, Ui.alpha(hc ? 0xFF : 0xB4, pal.wellRim()));
+		if (hc) Ui.spriteN(g, "inventory_well_ring", x + 0.35f, y + 0.35f, w - 0.7f, w - 0.7f, Ui.solid(pal.wellRim()));
+		var c = Ui.colors();
+		// hover: a 16% structure wash
+		if (hover[i] > 0.01f) Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.16f * hover[i], c.structure()));
+		// carry / drag: eligible visited slots get a structure inset; an invalid target under the pointer a slash
+		Slot sl = host.screen().getMenu().slots.get(i);
+		if (dragSet != null && contains(dragSet, sl)) Ui.spriteN(g, "inventory_well_ring", x + 1.5f, y + 1.5f, w - 3, w - 3, Ui.solid(c.structure()));
+		if (!carried.isEmpty() && i == hoveredIdx && !sl.mayPlace(carried) && !sl.hasItem()) {
+			Ui.spriteN(g, "inventory_well_ring", x, y, w, w, Ui.solid(pal.danger()));
+			Ui.spriteF(g, "inventory_invalid", sx[i] - 4, sy[i] - 4, 8, 8, Ui.solid(pal.danger()));
+		}
+		// press / transfer: the accepted destination flashes for 90 ms
+		long since = Fx.millis() - flashAt[i];
+		if (flashAt[i] > 0 && since < 90 && !Ui.reducedMotion()) Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.35f * (1 - since / 90f), c.highlight()));
+		// focus / inspected: one 1-gu selection ring, a 32% wash and a small solid diamond at the lower edge
+		if (i == insp && carried.isEmpty()) {
+			Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.32f * (i == hoveredIdx ? Math.max(hover[i], 0.6f) : 1f), c.structure()));
+			focusRing(g, x - 1, y - 1, w + 2, w + 2);
+			if (keyboard) Ui.spriteN(g, "inventory_well_ring", x + 1.4f, y + 1.4f, w - 2.8f, w - 2.8f, Ui.solid(pal.focus()));
+			Ui.diamond(g, sx[i], y + w + 0.5f, 4.5f, Ui.solid(pal.focus()));
+		}
+	}
+
+	private void focusRing(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+		int col = Ui.solid(pal.focus());
+		Ui.spriteN(g, "inventory_well_ring", x, y, w, h, col);
+		Ui.spriteN(g, "inventory_well_ring", x + 0.3f, y + 0.3f, w - 0.6f, h - 0.6f, col);
+		if (Ui.highContrast()) Ui.spriteN(g, "inventory_well_ring", x - 1, y - 1, w + 2, h + 2, Ui.solid(pal.light() ? 0xFFFFFF : 0x000000));
+	}
+
+	private void hotbarState(GuiGraphicsExtractor g, int i, int insp, java.util.Set<?> dragSet, ItemStack carried) {
+		var c = Ui.colors();
+		Slot sl = host.screen().getMenu().slots.get(i);
+		if (dragSet != null && contains(dragSet, sl)) Ui.spriteN(g, "inventory_well_ring", sx[i] - 9.5f, sy[i] - 9.5f, 19, 19, Ui.solid(c.structure()));
+		long since = Fx.millis() - flashAt[i];
+		if (flashAt[i] > 0 && since < 90 && !Ui.reducedMotion() && Fx.lights()) Fx.glow(g, sx[i], sy[i], 30, 30, Ui.alpha(0.5f * (1 - since / 90f), c.highlight()));
+		if (i == insp && carried.isEmpty() && gidx[i] != selected()) {
+			if (Fx.lights()) Fx.glow(g, sx[i], sy[i], 30, 30, Ui.alpha(0.3f, pal.glow()));
+			Ui.diamond(g, sx[i], sy[i] + 11.5f, 4.5f, Ui.solid(pal.focus()));
+			if (keyboard) focusRing(g, sx[i] - 10.5f, sy[i] - 10.5f, 21, 21);
+		}
+	}
+
+	private int selected() { return mc.player == null ? 0 : mc.player.getInventory().getSelectedSlot(); }
+
+	/** Item at 16 gu centred on (cx, cy), with vanilla's bar and cooldown, and Nocten's count (Plex 7, keyline). */
+	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed) {
+		g.pose().pushMatrix();
+		g.pose().translate(cx - 8, cy - 8);
+		if (fake) g.fakeItem(st, 0, 0, seed); else g.item(st, 0, 0, seed);
+		g.itemDecorations(Ui.f(), st, 0, 0, "");
+		g.pose().popMatrix();
+		String n = countOverride != null ? countOverride : st.getCount() > 1 ? Integer.toString(st.getCount()) : null;
+		if (n == null || n.isEmpty()) return;
+		float k = 0.8f, tx = cx + 9.5f - Ui.width(n, Ui.STRONG, k), ty = cy + 6 - 4.2f * k;
+		// white count on a 0.8-gu dark keyline, readable on light (Paper) and dark wells alike
+		int key = Ui.alpha(0xE0, pal != null && pal.light() ? 0x241F31 : 0x0B0910);
+		for (int d = 0; d < 4; d++) Ui.text(g, n, tx + KEY_X[d], ty + KEY_Y[d], k, key, Ui.STRONG);
+		Ui.text(g, n, tx, ty, k, Ui.WHITE, Ui.STRONG);
+	}
+
+	private static final float[] KEY_X = {-0.5f, 0.5f, 0, 0}, KEY_Y = {0, 0, -0.5f, 0.6f};
+
+	/** Empty equipment: the native helmet, chest, leggings, boots and shield hints as 13-gu silhouettes at 58% ink. */
+	private void ghost(GuiGraphicsExtractor g, Slot sl, float cx, float cy) {
+		Identifier icon = sl.getNoItemIcon();
+		if (icon == null) return;
+		g.pose().pushMatrix();
+		g.pose().translate(cx - 6.5f, cy - 6.5f);
+		g.pose().scale(13 / 16f, 13 / 16f);
+		HudBridge.blit(g, icon, 0, 0, 16, 16, Ui.alpha(0x94, pal.ink()));
+		g.pose().popMatrix();
+	}
+
+	/** Recipe ghosts in the crafting wells: vanilla draws them at its own slot spots, so each well clips its own. */
+	private void ghosts(GuiGraphicsExtractor g) {
+		RecipeBookComponent<?> b = book();
+		if (b == null) return;
+		List<Slot> slots = host.screen().getMenu().slots;
+		for (int i = 0; i < slotCount && i < 5; i++) {
+			if (kind[i] != K_CRAFT && kind[i] != K_RESULT) continue;
+			Slot sl = slots.get(i);
+			Fx.clip(g, sx[i] - 10.5f, sy[i] - 10.5f, sx[i] + 10.5f, sy[i] + 10.5f);
+			g.pose().pushMatrix();
+			g.pose().translate(sx[i] - 8 - sl.x, sy[i] - 8 - sl.y);
+			host.drawGhosts(g);
+			g.pose().popMatrix();
+			Fx.unclip(g);
+		}
+	}
+
+	// ---- the connector ----
+	private final float[] cxs = new float[InventoryLayout.CONNECTOR_POINTS], cys = new float[InventoryLayout.CONNECTOR_POINTS];
+
+	private void connector(GuiGraphicsExtractor g, int i) {
+		Slot sl = host.screen().getMenu().slots.get(i);
+		if (!sl.hasItem()) return;
+		var c = Ui.colors();
+		int col = Ui.solid(Ui.highContrast() ? pal.focus() : pal.light() ? c.secondary() : mixLink());
+		if (kind[i] == K_HOTBAR) {
+			// on the arc: the existing thread segment between the item and the knot, lit
+			if (gidx[i] == selected()) return;
+			float x0 = Math.min(sx[i], knotX), x1 = Math.max(sx[i], knotX);
+			float prevX = x0, prevY = (float) arcY(x0);
+			for (float x = x0 + 2; x <= x1; x += 2) {
+				float y = (float) arcY(x);
+				Ui.line(g, prevX, prevY, x, y, 1.2f, col);
+				prevX = x;
+				prevY = y;
+			}
+			return;
+		}
+		int n = lay.connector(sx[i], sy[i], knotX, knotY, cxs, cys);
+		if (pal.light() || Ui.highContrast()) for (int j = 1; j < n; j++) Ui.line(g, cxs[j - 1], cys[j - 1], cxs[j], cys[j], 2.2f, Ui.solid(pal.light() ? c.structure() : 0x000000));
+		for (int j = 1; j < n; j++) Ui.line(g, cxs[j - 1], cys[j - 1], cxs[j], cys[j], 0.85f, col);
+	}
+
+	private int mixLink() { return Ui.mix(Ui.colors().structure(), 0xFFFFFF, 0.1f); }
+
+	/** The lifted HUD thread under the hotbar at gu x (screen). */
+	private double arcY(float x) {
+		if (hud == null) return hy[4] + 14.5;
+		return ((hud.base((x * s - hudCx) / hudU) - InventoryLayout.HUD_LIFT) * hudU + hudDy) / s + 0.5;
+	}
+
+	// ---- the tooltip ----
+	private ItemStack tipStack = ItemStack.EMPTY;
+	private int tipHash;
+	private final List<FormattedCharSequence> tipLines = new ArrayList<>();
+	private final List<Float> tipGaps = new ArrayList<>();
+	private FormattedCharSequence tipName;
+	private float tipW;
+	private static final float NAME_K = 10.5f / 9f, LINE_K = 0.86f, LEAD = 10;
+
+	private void tooltip(GuiGraphicsExtractor g, int i, boolean effectsRight, boolean bookLeft, int mouseX, int mouseY) {
+		Slot sl = host.screen().getMenu().slots.get(i);
+		ItemStack st = sl.getItem();
+		if (st.isEmpty()) return;
+		if (st.getTooltipImage().isPresent()) { // bundles and mod images: the native tooltip, with its picture
+			List<Component> lines = host.tooltip(sl, st);
+			g.pose().pushMatrix();
+			g.pose().scale(1 / s, 1 / s);
+			g.setTooltipForNextFrame(Ui.f(), lines, st.getTooltipImage(), mouseX, mouseY);
+			g.pose().popMatrix();
+			return;
+		}
+		int hash = System.identityHashCode(st) * 31 + st.getCount() + (mc.options.advancedItemTooltips ? 7 : 0) + (pal.light() ? 13 : 0) + (Ui.highContrast() ? 17 : 0);
+		if (st != tipStack || hash != tipHash || tipName == null) buildTooltip(sl, st, hash);
+		float h = 14 + 8 + 2;
+		for (int j = 0; j < tipLines.size(); j++) h += LEAD + tipGaps.get(j);
+		if (tipLines.isEmpty()) h = 26;
+		float w = tipW;
+		float x = (float) lay.tooltipX(w, effectsRight, bookLeft), y = (float) InventoryLayout.tooltipY(sy[i], h);
+		if (kind[i] == K_HOTBAR) y = Math.min(y, sy[i] - 24 - h);
+		boolean beside = x >= lay.card().right() + 6 || x + w <= lay.card().x() - 6;
+		if (!beside) { // neither side has room: native cursor placement, clear of the slot, clamped 6 gu inside
+			x = Math.clamp(sx[i] + 14, 6, Math.max(6, W - 6 - w));
+			if (x < sx[i] + 12 && sx[i] - 14 - w >= 6) x = sx[i] - 14 - w;
+			y = Math.clamp(sy[i] - 12 - h, 6, Math.max(6, 360 - 6 - h));
+		}
+		y = Math.max(6, y);
+		Ui.spriteN(g, "soft", x - 10, y - 6, w + 20, h + 20, Ui.alpha(Math.round(pal.shadowA() * 0.8f), pal.shadow()));
+		card(g, x, y, w, h, Ui.alpha(Math.max(pal.cardA(), 0xF0), pal.card()), Ui.alpha(Ui.highContrast() ? 0xFF : 0xC8, pal.edge()));
+		Ui.diamond(g, x + 12, y + 15, 5, Ui.solid(pal.light() ? Ui.colors().secondary() : Ui.link()));
+		drawSeq(g, tipName, x + 19, y + 14 - 4.9f * NAME_K, NAME_K);
+		float ty = y + 28;
+		for (int j = 0; j < tipLines.size(); j++) {
+			ty += tipGaps.get(j);
+			drawSeq(g, tipLines.get(j), x + 10, ty - 4.6f * LINE_K, LINE_K);
+			ty += LEAD;
+		}
+	}
+
+	private void drawSeq(GuiGraphicsExtractor g, FormattedCharSequence seq, float x, float y, float k) {
+		g.pose().pushMatrix();
+		g.pose().translate(x, y);
+		g.pose().scale(k, k);
+		g.text(Ui.f(), seq, 0, 0, Fx.apply(Ui.solid(pal.ink())), false);
+		g.pose().popMatrix();
+	}
+
+	/** Rebuilds the tooltip lines in Nocten's faces, keeping every line's colours, order and formatting. */
+	private void buildTooltip(Slot sl, ItemStack st, int hash) {
+		tipStack = st;
+		tipHash = hash;
+		tipLines.clear();
+		tipGaps.clear();
+		List<Component> lines = host.tooltip(sl, st);
+		if (lines.isEmpty()) lines = List.of(st.getHoverName());
+		int card = pal.cardOver(pal.veil());
+		// the name: Grenze Bold (or the theme's name face), rarity colour kept, plain white names in the link tone
+		MutableComponent name = restyle(lines.get(0), Ui.NAMES, card, true, false);
+		tipName = name.getVisualOrderText();
+		float nameW = Ui.f().width(name) * NAME_K + 19 + 12;
+		ItemLore lore = st.get(DataComponents.LORE);
+		String firstLore = lore == null || lore.lines().isEmpty() ? null : lore.lines().get(0).getString();
+		boolean inLore = false, gapDone = false;
+		float maxW = 220;
+		float widest = 0;
+		for (int j = 1; j < lines.size(); j++) {
+			Component line = lines.get(j);
+			String text = line.getString();
+			if (!inLore && firstLore != null && text.equals(firstLore)) inLore = true;
+			MutableComponent styled = restyle(line, Ui.STRONG, card, false, inLore);
+			List<FormattedCharSequence> wrapped = Ui.f().split(styled, Math.round((maxW - 20) / LINE_K));
+			if (wrapped.isEmpty()) wrapped = List.of(FormattedCharSequence.EMPTY);
+			for (int w = 0; w < wrapped.size(); w++) {
+				float gap = 0;
+				if (inLore && !gapDone && w == 0) { gap = 4; gapDone = true; }
+				tipLines.add(wrapped.get(w));
+				tipGaps.add(gap);
+				widest = Math.max(widest, Ui.f().width(wrapped.get(w)) * LINE_K);
+			}
+		}
+		tipW = Math.max(110, Math.min(maxW, Math.max(nameW, widest + 22)));
+	}
+
+	/** One line in a Nocten face: each styled run keeps its colour and formatting; colours are kept readable on the card. */
+	private MutableComponent restyle(Component line, Style face, int card, boolean name, boolean lore) {
+		MutableComponent out = Component.empty();
+		HudBridge.visitStyled(line, (style, text) -> {
+			TextColor tc = style.getColor();
+			int rgb;
+			if (tc == null || tc.getValue() == 0xFFFFFF) rgb = name ? (pal.light() ? pal.ink() : Ui.mix(Ui.colors().structure(), 0xFFFFFF, 0.25f)) : pal.ink();
+			else if (tc.getValue() == 0xAAAAAA) rgb = lore ? pal.ink2() : pal.ink();
+			else if (tc.getValue() == 0x555555) rgb = pal.ink2();
+			else rgb = readable(tc.getValue(), card);
+			out.append(Component.literal(text).withStyle(style.withColor(TextColor.fromRgb(rgb)).withFont(face.getFont())));
+			return java.util.Optional.empty();
+		});
+		return out;
+	}
+
+	/** Moves a colour toward the ink until it reads at 4.5:1 on the card. */
+	private int readable(int rgb, int card) {
+		int c = rgb;
+		for (int k = 0; k < 10 && Contrast.ratio(c, card) < 4.5; k++) c = Ui.mix(c, pal.ink(), 0.2f);
+		return c;
+	}
+
+	// ---- keyboard focus nodes, rebuilt every frame (fixed arrays) ----
+	private void buildNav() {
+		nav.clear();
+		boolean player = !creative || inventoryTab();
+		if (player) {
+			addSlots(0, K_ARMOUR);
+			addSlots(0, K_OFFHAND);
+			addSlots(1, K_CRAFT);
+			addSlots(1, K_RESULT);
+			addSlots(1, K_DESTROY);
+			Box r = lay.recipes();
+			int id = nav.add(2, r.cx(), r.cy());
+			if (id >= 0) navTarget[id] = creative ? N_BACK : N_RECIPES;
+			addSlots(3, K_STORAGE);
+			addSlots(4, K_HOTBAR);
+		} else {
+			Box sr = lay.search();
+			int id = nav.add(0, sr.cx(), sr.cy());
+			if (id >= 0) navTarget[id] = N_SEARCH;
+			for (int c = 0; c < 9; c++) {
+				int t = page * 9 + c;
+				if (t >= tabs.size()) break;
+				id = nav.add(1, lay.slotX(Group.TAB, c), lay.slotY(Group.TAB, c));
+				if (id >= 0) navTarget[id] = N_TAB - t;
+			}
+			addSlots(2, K_CATALOGUE);
+			if (pages() > 1) {
+				id = nav.add(3, lay.pagePrevX(), lay.pageY());
+				if (id >= 0) navTarget[id] = N_PREV;
+				id = nav.add(3, lay.pageNextX(), lay.pageY());
+				if (id >= 0) navTarget[id] = N_NEXT;
+			}
+			Box ib = lay.inventoryButton();
+			id = nav.add(3, ib.cx(), ib.cy());
+			if (id >= 0) navTarget[id] = N_INVENTORY;
+			addSlots(4, K_HOTBAR);
+		}
+		if (focus >= nav.size()) focus = nav.size() - 1;
+	}
+
+	private void addSlots(int group, int k) {
+		List<Slot> slots = host.screen().getMenu().slots;
+		// in reading order: rows top to bottom, then left to right (the hotbar by x)
+		int start = nav.size();
+		for (int i = 0; i < slotCount; i++) {
+			if (kind[i] != k || !slots.get(i).isActive()) continue;
+			int id = nav.add(group, sx[i], sy[i]);
+			if (id >= 0) navTarget[id] = i;
+		}
+		// insertion sort by (y, x) inside the block just added
+		for (int a = start + 1; a < nav.size(); a++) {
+			for (int b = a; b > start && before(b, b - 1); b--) swap(b, b - 1);
+		}
+	}
+
+	private boolean before(int a, int b) {
+		float ya = nav.y(a), yb = nav.y(b);
+		if (Math.abs(ya - yb) > 6) return ya < yb;
+		return nav.x(a) < nav.x(b);
+	}
+
+	private void swap(int a, int b) {
+		int ta = navTarget[a];
+		navTarget[a] = navTarget[b];
+		navTarget[b] = ta;
+		nav.swap(a, b);
+	}
+
+	// ---- test hooks ----
+	/** The GUI-unit centre of the Nocten slot showing menu slot {@code menuIndex} (list position), or null. */
+	float[] slotPoint(int menuIndex) {
+		if (menuIndex < 0 || menuIndex >= slotCount || kind[menuIndex] == K_HIDDEN) return null;
+		return new float[] {sx[menuIndex] * s, sy[menuIndex] * s};
+	}
+
+	/** GUI-unit centre of the Recipes link (player) or Inventory button (creative). */
+	float[] controlPoint(String name) {
+		Box b = switch (name) {
+			case "recipes", "back" -> lay.recipes();
+			case "search" -> lay.search();
+			case "inventory" -> lay.inventoryButton();
+			default -> null;
+		};
+		if (name.startsWith("tab")) {
+			int c = Integer.parseInt(name.substring(3));
+			return new float[] {(float) lay.slotX(Group.TAB, c) * s, (float) lay.slotY(Group.TAB, c) * s};
+		}
+		if (name.equals("outside")) return new float[] {4 * s, 4 * s};
+		return b == null ? null : new float[] {(float) b.cx() * s, (float) b.cy() * s};
+	}
+
+	int hoveredIndex() { return hoveredIdx; }
+	int focusedTarget() { return focus >= 0 && focus < nav.size() ? navTarget[focus] : Integer.MIN_VALUE; }
+	boolean keyboardMode() { return keyboard; }
+	List<CreativeModeTab> pageTabs() { return tabs; }
+	int page() { return page; }
+	float tooltipWidth() { return tipW; }
+}

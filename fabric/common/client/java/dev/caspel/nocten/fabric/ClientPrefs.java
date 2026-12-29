@@ -22,6 +22,8 @@ final class ClientPrefs {
 	private static boolean highContrast;
 	/** Settings > Accessibility > Interface sounds: quiet clicks, ticks and chimes in Nocten menus. On by default. */
 	private static boolean interfaceSounds = true;
+	/** Settings > HUD > Nocten inventory: the Nocten skin of the inventory and creative screens. On by default. */
+	private static boolean inventory = true;
 	/** Nexus command names above the slots: 0 the first few times, 1 always, 2 never. */
 	private static int nexusLabels, nexusUses;
 	/** Which command each Nexus slot runs (a permutation of 0..8). */
@@ -39,6 +41,7 @@ final class ClientPrefs {
 		pulseSeen = blank(p.getProperty("pulse.seen"));
 		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
 		interfaceSounds = !"false".equals(p.getProperty("a11y.interfaceSounds"));
+		inventory = !"false".equals(p.getProperty("inventory.nocten"));
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
 		order(p.getProperty("nexus.order"));
@@ -85,6 +88,7 @@ final class ClientPrefs {
 		if (pulseSeen != null) p.setProperty("pulse.seen", pulseSeen);
 		if (highContrast) p.setProperty("a11y.highContrast", "true");
 		if (!interfaceSounds) p.setProperty("a11y.interfaceSounds", "false");
+		if (!inventory) p.setProperty("inventory.nocten", "false");
 		if (nexusLabels != 0) p.setProperty("nexus.labels", Integer.toString(nexusLabels));
 		if (nexusUses != 0) p.setProperty("nexus.uses", Integer.toString(nexusUses));
 		StringBuilder o = new StringBuilder();
@@ -126,6 +130,9 @@ final class ClientPrefs {
 
 	static boolean interfaceSounds() { return interfaceSounds; }
 	static void interfaceSounds(boolean v) { interfaceSounds = v; save(); }
+
+	static boolean inventory() { return inventory; }
+	static void inventory(boolean v) { inventory = v; save(); }
 
 	static int nexusLabels() { return nexusLabels; }
 	static void nexusLabels(int v) { nexusLabels = Math.clamp(v, 0, 2); save(); }
