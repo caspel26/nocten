@@ -293,7 +293,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	/** ui/09: each tab, a custom colour by mouse, "Match others", and the custom theme saved on the live HUD. */
 	private static void theme(ClientGameTestContext context) {
-		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4)); // the Haunted Scythe, as in ui/09
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4)); // the enchanted diamond sword
 		context.waitTicks(4);
 		String[] tabs = {"theme", "theme-shape", "theme-type", "theme-motion"};
 		for (int i = 0; i < tabs.length; i++) {
@@ -670,20 +670,41 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		reloadPacks(context);
 	}
 
-	/** Audit #33: the four interactive steps with real keys, then Skip (the settings stay as they were). */
+	/** The three interactive steps with real keys and clicks (theme cards, layout and spacing, try it), then Skip (nothing changes). */
 	private static void onboarding(ClientGameTestContext context) {
 		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme());
 		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
 		context.waitTicks(40); // the opening (mark, thread, name) runs 1.5 s before the card settles
 		var ob = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
 		context.takeScreenshot("onboarding");
+		context.getInput().pressKey(InputConstants.KEY_RIGHT); // Ember
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> ob.theme()) == 1, "Right picks the next theme card");
+		context.takeScreenshot("onboarding-theme-ember");
+		click(context, context.computeOnClient(c -> ob.themePoint(2))); // Tide, by a real click
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> ob.theme()) == 2, "a click on a theme card picks it");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.colors().structure() == dev.caspel.nocten.core.Themes.values()[2].colors().structure()),
+			"and the HUD behind previews it");
+		context.takeScreenshot("onboarding-theme");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob.step()) == 1, "Enter goes on");
 		context.getInput().pressKey(InputConstants.KEY_RIGHT); // Detailed
 		context.waitTicks(4);
 		check(context.computeOnClient(c -> ob.layout()) == 2, "Right picks Detailed");
+		click(context, context.computeOnClient(c -> ob.spacingPoint(2))); // Airy
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob.spacing()) == 2, "a click on Airy sets the spacing");
 		context.takeScreenshot("onboarding-layout-detailed");
-		context.getInput().pressKey(InputConstants.KEY_RETURN);
-		context.waitTicks(3);
-		check(context.computeOnClient(c -> ob.step()) == 1, "Enter goes on");
+		click(context, context.computeOnClient(c -> ob.layoutPoint(0))); // Compact: also sets the spacing
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob.layout() == 0 && ob.spacing() == 0), "a layout card sets the spacing it goes with");
+		click(context, context.computeOnClient(c -> ob.layoutPoint(1)));
+		context.waitTicks(4);
+		context.takeScreenshot("onboarding-layout");
+		click(context, context.computeOnClient(c -> ob.nextPoint()));
+		check(context.computeOnClient(c -> ob.step()) == 2, "Next by mouse");
 		context.getInput().pressKey(c -> c.keyHotbarSlots[2]);
 		context.waitTicks(3);
 		context.getInput().pressKey(c -> c.keyHotbarSlots[4]);
@@ -695,8 +716,6 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("onboarding-step2");
 		context.getInput().releaseKey(dev.caspel.nocten.fabric.NoctenClient.expandLore);
 		context.waitTicks(2);
-		click(context, context.computeOnClient(c -> ob.nextPoint()));
-		check(context.computeOnClient(c -> ob.step()) == 2, "Next by mouse");
 		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
 		context.getInput().pressKey(InputConstants.KEY_RIGHT);
 		context.getInput().pressKey(InputConstants.KEY_RETURN);
@@ -704,13 +723,6 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> ob.triedNexus()), "Nexus, Right, Enter: a harmless preview");
 		check(screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class) == ob, "and nothing else opened");
 		context.takeScreenshot("onboarding-nexus");
-		context.getInput().pressKey(InputConstants.KEY_RETURN);
-		context.waitTicks(3);
-		context.getInput().pressKey(InputConstants.KEY_RIGHT);
-		context.getInput().pressKey(InputConstants.KEY_DOWN);
-		context.getInput().pressKey(InputConstants.KEY_RIGHT);
-		context.waitTicks(5);
-		context.takeScreenshot("onboarding-theme");
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // Skip: nothing changes
 		context.waitTicks(3);
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme()) == themeBefore, "Skip keeps the theme");
@@ -997,7 +1009,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(4);
 		context.takeScreenshot("signal-durability-fresh");
 
-		// 3. Rare item glint: selecting the Haunted Scythe (it has lore) sends a sparkle over the diamond, then across the pennant.
+		// 3. Rare item glint: selecting the enchanted diamond sword (it is enchanted) sends a sparkle over the diamond, then across the pennant.
 		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(3));
 		context.waitTicks(20);
 		freeze(context);
@@ -1262,8 +1274,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			"apple 7", "oxeye_daisy 8", null, null, null, null, null, null, null};
 		for (int i = 0; i < storage.length; i++) if (storage[i] != null) cmd(sp, "item replace entity @p inventory." + i + " with minecraft:" + storage[i]);
 		cmd(sp, "item replace entity @p inventory.24 with minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"}]");
-		cmd(sp, "item replace entity @p inventory.25 with minecraft:diamond_pickaxe[custom_name={text:\"Moonstone Pickaxe\",italic:false},"
-			+ "enchantments={\"minecraft:efficiency\":4,\"minecraft:unbreaking\":3},lore=[{text:\"Cut from a fallen star.\",color:\"gray\",italic:false}]]");
+		cmd(sp, "item replace entity @p inventory.25 with minecraft:diamond_pickaxe[enchantments={\"minecraft:efficiency\":4,\"minecraft:unbreaking\":3}]");
 		cmd(sp, "item replace entity @p armor.chest with minecraft:diamond_chestplate");
 		cmd(sp, "item replace entity @p armor.legs with minecraft:diamond_leggings");
 		cmd(sp, "item replace entity @p armor.feet with minecraft:diamond_boots");
@@ -1760,20 +1771,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			give(sp, 0, "minecraft:iron_axe");
 			give(sp, 1, "minecraft:bow");
 			give(sp, 3, "minecraft:golden_apple 3");
-			// The sample item of ui/01, ui/04 and ui/09: name and lore in the server's pink, an arrow on each effect line.
-			give(sp, 4, "minecraft:diamond_sword[custom_name={text:\"Haunted Scythe\",color:\"#F28FA5\",italic:false},"
-				+ "lore=[{text:\"➡ +20% Extra Damage to Monsters\",color:\"#F28FA5\",italic:false},"
-				+ "{text:\"➡ Gain Speed V for 10s on Kill\",color:\"#F28FA5\",italic:false},"
-				+ "{text:\"➡ Gain Strength II for 10s on Kill\",color:\"#F28FA5\",italic:false},"
-				+ "[{text:\"Cooldown: \",color:\"white\",italic:false},{text:\"None\",color:\"aqua\",italic:false}],"
-				+ "{text:\"\"},"
-				+ "{text:\"Souls: 1,204\",color:\"gray\",italic:false},"
-				+ "{text:\"Soulbound\",color:\"dark_gray\",italic:false},"
-				+ "{text:\"Requires Level 15\",color:\"yellow\",italic:false},"
-				+ "{text:\"Ability: Reap\",color:\"gold\",italic:false},"
-				+ "{text:\"Slash in a wide arc.\",color:\"gray\",italic:false},"
-				+ "{text:\"Cooldown 8s\",color:\"green\",italic:false},"
-				+ "{text:\"EPIC SWORD\",color:\"dark_purple\",bold:true,italic:false}]]");
+			// The sample item: a vanilla diamond sword with vanilla enchantments (the pennant shows them as its lines).
+			give(sp, 4, "minecraft:diamond_sword[enchantments={\"minecraft:sharpness\":5,\"minecraft:looting\":3,\"minecraft:unbreaking\":3,\"minecraft:fire_aspect\":2,\"minecraft:sweeping_edge\":3,\"minecraft:mending\":1}]");
 			give(sp, 5, "minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"}]");
 			give(sp, 6, "minecraft:bread 24");
 			give(sp, 7, "minecraft:water_bucket");
@@ -1797,6 +1796,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory
 				inventory(context, sp);
+				return;
+			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-onboarding-only"))) { // quick iteration on the introduction
+				onboarding(context);
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-spacing-only"))) { // quick iteration on the hotbar spacing

@@ -11,10 +11,10 @@ class TextFitTest {
 
 	@Test void clipsWithAnEllipsisOnlyWhenNeeded() {
 		assertEquals("Haunted", TextFit.clip("Haunted", 35, TextFitTest::mono));
-		assertEquals("Haun…", TextFit.clip("Haunted Scythe", 25, TextFitTest::mono));
+		assertEquals("Diam…", TextFit.clip("Diamond Sword", 25, TextFitTest::mono));
 		assertEquals("…", TextFit.clip("Haunted", 5, TextFitTest::mono));
 		assertEquals("", TextFit.clip("Haunted", 4, TextFitTest::mono));
-		assertEquals("A…", TextFit.clip("A Scythe", 15, TextFitTest::mono), "no space before the ellipsis");
+		assertEquals("A…", TextFit.clip("A Sword", 15, TextFitTest::mono), "no space before the ellipsis");
 		assertTrue(mono(TextFit.clip("x".repeat(500), 632, TextFitTest::mono)) <= 632);
 	}
 

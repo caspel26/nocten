@@ -657,10 +657,10 @@ final class NoctenHud {
 		Minecraft mc = Minecraft.getInstance();
 		LoreModel m = null;
 		if (mc.player != null && !mc.player.getMainHandItem().isEmpty()) m = model(mc, mc.player, mc.player.getMainHandItem());
-		if (m == null) m = LoreModel.parse(new LoreModel.Segment("Haunted Scythe", 0xFF9AA8, false, false), List.of(
-			List.of(new LoreModel.Segment("+20% Extra Damage to Monsters", 0xFF9AA8, false, false)),
-			List.of(new LoreModel.Segment("Gain Speed V for 10s on Kill", 0xFF9AA8, false, false)),
-			List.of(new LoreModel.Segment("Cooldown: ", 0xFFFFFF, false, false), new LoreModel.Segment("None", 0x55FFFF, false, false))));
+		if (m == null) m = LoreModel.parse(new LoreModel.Segment("Diamond Sword", 0x55FFFF, false, false), List.of(
+			List.of(new LoreModel.Segment("Sharpness V", 0xAAAAAA, false, false)),
+			List.of(new LoreModel.Segment("Looting III", 0xAAAAAA, false, false)),
+			List.of(new LoreModel.Segment("Unbreaking III", 0xAAAAAA, false, false))));
 		LoreModel.View v = m.view(5, LoreModel.Mode.EXPANDED, false, true, false, 0);
 		if (!v.visible()) return;
 		drawPennant(g, v.name(), v.rows(), true, v.hiddenLines(), false, cxGu, 296, screenW, NoctenState.colors());

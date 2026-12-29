@@ -28,15 +28,17 @@ import net.minecraft.client.input.KeyEvent;
  * it again.
  */
 public final class OnboardingScreen extends Canvas {
-	private static final int STEPS = 4;
-	private static final String[] TITLES = {"Choose a layout", "Slots and lore", "Nexus", "Theme, size and motion"};
+	private static final int STEPS = 3;
+	private static final String[] TITLES = {"Pick your night", "Shape the HUD", "Try it"};
+	private static final String[] MOODS = {"Violet dusk, the default.", "Warm embers.", "Cold, clear water.", "Orchard green.", "Light, for daytime."};
+	private static final HotbarLayout.Spacing[] SPACINGS = HotbarLayout.Spacing.values();
 	private static final String[] LAYOUTS = {"Compact", "Balanced", "Detailed"};
 	private static final String[] LAYOUT_HELP = {"Hotbar, hearts and lore, a little closer. No compass or map.", "Adds the compass and the minimap. The default.",
 		"Adds FPS and ping, full lore and a bolder selection."};
 	private static final String[] SIZES = {"Auto", "2×", "3×", "4×"};
 
 	private final Settings orig;
-	private int step, layout = 1, theme, size, focusRow;
+	private int step, layout = 1, theme, size, focusRow, spacing = 1;
 	private boolean reduced;
 	private int switches = 0;
 	private boolean readLore, nexusOpen, nexusPicked;
@@ -44,7 +46,7 @@ public final class OnboardingScreen extends Canvas {
 	private String nexusResult;
 	private Ui.Rect nextBox, backBox, skipBox, defaultsBox;
 	private final Ui.Rect[] layoutBoxes = new Ui.Rect[3], themeBoxes = new Ui.Rect[Themes.values().length], sizeBoxes = new Ui.Rect[4],
-		motionBoxes = new Ui.Rect[2], dotBoxes = new Ui.Rect[STEPS];
+		motionBoxes = new Ui.Rect[2], spacingBoxes = new Ui.Rect[3], dotBoxes = new Ui.Rect[STEPS];
 	private Ui.Rect nexusBox;
 	private boolean finished;
 
@@ -61,6 +63,7 @@ public final class OnboardingScreen extends Canvas {
 		reduced = p.reducedMotion();
 		var f = p.features();
 		layout = !f.compass() ? 0 : f.performance() || p.loreMode() == LoreModel.Mode.EXPANDED ? 2 : 1;
+		spacing = f.spacing() == null ? 1 : f.spacing().ordinal();
 	}
 
 	@Override
@@ -72,9 +75,12 @@ public final class OnboardingScreen extends Canvas {
 	// ---- test hooks ----
 	public int step() { return step; }
 	public int layout() { return layout; }
+	public int theme() { return theme; }
+	public int spacing() { return spacing; }
 	public boolean triedSlots() { return switches >= 2; }
 	public boolean triedLore() { return readLore; }
 	public boolean triedNexus() { return nexusPicked; }
+	public float[] spacingPoint(int i) { return center(spacingBoxes[i]); }
 	public float[] nextPoint() { return center(nextBox); }
 	public float[] backPoint() { return center(backBox); }
 	public float[] defaultsPoint() { return center(defaultsBox); }
@@ -90,12 +96,13 @@ public final class OnboardingScreen extends Canvas {
 			var f = p.features();
 			f = switch (layout) {
 				case 0 -> f.withCompass(false).withPerformance(false).withStrongSelection(false)
-					.withMap(f.map().withShown(false)).withSpacing(HotbarLayout.Spacing.COMPACT);
+					.withMap(f.map().withShown(false));
 				case 2 -> f.withCompass(true).withPerformance(true).withStrongSelection(true)
-					.withMap(f.map().withShown(true)).withSpacing(HotbarLayout.Spacing.DEFAULT);
+					.withMap(f.map().withShown(true));
 				default -> f.withCompass(true).withPerformance(false).withStrongSelection(false)
-					.withMap(f.map().withShown(true)).withSpacing(HotbarLayout.Spacing.DEFAULT);
+					.withMap(f.map().withShown(true));
 			};
+			f = f.withSpacing(SPACINGS[spacing]);
 			f = f.withSize(size == 0 ? 0 : size + 1);
 			Settings.Profile q = p.withFeatures(f).withReducedMotion(reduced);
 			if (p.theme() != t) q = q.withTheme(t);
@@ -129,6 +136,7 @@ public final class OnboardingScreen extends Canvas {
 
 	private void useDefaults() {
 		layout = 1;
+		spacing = HotbarLayout.Spacing.DEFAULT.ordinal();
 		theme = Themes.DEFAULT.ordinal();
 		size = 0;
 		reduced = false;
@@ -255,14 +263,15 @@ public final class OnboardingScreen extends Canvas {
 
 	private void card(GuiGraphicsExtractor g, Themes.Colors c) {
 		trackSlots();
-		float cw = 260, cx = W / 2, x = cx - cw / 2, y = 30;
+		float cw = 300, cx = W / 2, x = cx - cw / 2, y = 30;
 		float p0 = 14;
 		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.BODY, cw - 2 * p0);
-		float bodyH = lines.size() * 10.5f; // at most three lines (audit #33)
-		float h = p0 + 29 + bodyH + new float[] {58, 36, 56, 66}[step] + p0;
+		float bodyH = lines.size() * 10.5f; // at most two lines
+		float h = p0 + 29 + bodyH + new float[] {76, 116, 104}[step] + p0;
 		float a = anim("card" + step, 1, Ui.PANEL_MS, false);
 		float slide = Ui.reducedMotion() ? 0 : (1 - Ui.ease(a)) * 6;
 		Ui.panel(g, x, y + slide, cw, h);
+		if (Fx.lights()) Fx.glowLine(g, x + 20, y + slide + 0.5f, x + cw - 20, y + slide + 0.5f, 5, Ui.alpha(0.22f, c.structure()));
 		float p = 14, ty = y + slide + p;
 		Ui.text(g, (step + 1) + " of " + STEPS + (step == 0 ? " · Welcome to Nocten" : ""), x + p, ty, Ui.SMALL, Ui.link(), Ui.STRONG);
 		Ui.mark(g, x + cw - p - 12, ty - 2, 12);
@@ -271,10 +280,9 @@ public final class OnboardingScreen extends Canvas {
 		for (String l : lines) { Ui.text(g, l, x + p, by, Ui.BODY, Ui.dim(), Ui.STRONG); by += 10.5f; }
 		by += 4;
 		switch (step) {
-			case 0 -> layoutStep(g, c, x + p, by, cw - 2 * p);
-			case 1 -> tryStep(g, c, x + p, by, cw - 2 * p);
-			case 2 -> nexusStep(g, c, x + p, by, cw - 2 * p);
-			default -> lookStep(g, c, x + p, by, cw - 2 * p);
+			case 0 -> themeStep(g, c, x + p, by, cw - 2 * p);
+			case 1 -> layoutStep(g, c, x + p, by, cw - 2 * p);
+			default -> { tryStep(g, c, x + p, by, cw - 2 * p); nexusStep(g, c, x + p, by + 38, cw - 2 * p); }
 		}
 		controls(g, c, x, y + h + 12, cw);
 	}
@@ -283,11 +291,47 @@ public final class OnboardingScreen extends Canvas {
 	private String body() {
 		String key = NexusController.keyName(NoctenClient.openNexus);
 		return switch (step) {
-			case 0 -> "How much should the HUD show? The HUD below follows your choice, and Settings can change it later.";
-			case 1 -> "The diamond is your slot. Press " + NexusController.slotKeys() + " or scroll to switch, and its lore rises above it. Try it now.";
-			case 2 -> key + " turns the hotbar into nine commands. Press " + key + " here, pick one with ← → and press Enter. Nothing runs yet.";
-			default -> "Every theme keeps text, selection and danger readable.";
+			case 0 -> "Five moods for the same thread. The HUD behind this card follows your pick, and Theme can fine-tune it later.";
+			case 1 -> "How much should the HUD show, and how close should the slots sit? The HUD behind follows.";
+			default -> "Press " + NexusController.slotKeys() + " or scroll to switch slots, and " + key + " for Nexus: nine commands on your hotbar. Nothing runs yet.";
 		};
+	}
+
+	/** Step 1: five theme cards, each a miniature of the HUD in that theme. They arrive one after the other. */
+	private void themeStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
+		Themes[] all = Themes.values();
+		int n = all.length;
+		float gap = 5, cwid = (w - gap * (n - 1)) / n, chei = 58;
+		for (int i = 0; i < n; i++) {
+			Themes.Colors tc = all[i].colors();
+			boolean on = i == theme;
+			float lift = anim("theme" + i, on ? 1 : 0, Ui.TOGGLE_MS * 2, true) * 3.5f;
+			float in = (float) Ease.outCubic(Ease.progress(introT(), introLength() - 120 + i * 55, 320));
+			float bx = x + i * (cwid + gap), by = y + 2 - lift + (Fx.travel() ? (1 - in) * 10 : 0);
+			float pf = Fx.fade(in);
+			Ui.Rect r = new Ui.Rect(bx, y + 2 - 3.5f, cwid, chei + 3.5f);
+			if (on && Fx.lights()) Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.7f, Ui.alpha(0.35f, tc.selection()));
+			int bg = Ui.mix(tc.background(), tc.deep(), 0.35f);
+			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.alpha(on ? 0xF0 : 0x38, on ? 0xFFFFFF : tc.structure()));
+			// a miniature HUD: arc thread with the node, four slots, hearts
+			float mid = bx + cwid / 2;
+			Ui.rect(g, bx + 6, by + 6, cwid - 12, 0.7f, Ui.alpha(0x50, tc.structure()));
+			for (int k = 0; k < 5; k++) Ui.diamond(g, bx + 9 + k * (cwid - 18) / 4, by + 15, k == 2 ? 0 : 4, Ui.alpha(0xB0, tc.highlight()));
+			float ly = by + 30;
+			Ui.line(g, bx + 5, ly + 2.2f, mid - 7, ly + 0.2f, 0.9f, Ui.solid(tc.structure()));
+			Ui.line(g, mid + 7, ly + 0.2f, bx + cwid - 5, ly + 2.2f, 0.9f, Ui.alpha(0x90, tc.structure()));
+			Ui.diamond(g, mid, ly - 3.5f, 11, Ui.solid(tc.selection()));
+			Ui.diamond(g, mid, ly - 3.5f, 5.5f, Ui.solid(tc.background()));
+			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 40, 3.6f, Ui.solid(tc.danger()));
+			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11, Ui.SMALL, Ui.solid(Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
+			if (on) Ui.icon2(g, "check", bx + cwid - 11, by + 4, 7, Ui.solid(tc.selection()));
+			Fx.restore(pf);
+			themeBoxes[i] = r;
+			ring(g, "theme" + i, r, on && focusRow == 0);
+		}
+		float ny = y + chei + 10;
+		Ui.text(g, all[theme].displayName(), x, ny, Ui.BODY, Ui.WHITE, Ui.TITLE);
+		Ui.text(g, MOODS[theme], x + Ui.width(all[theme].displayName(), Ui.TITLE, Ui.BODY) + 8, ny, Ui.BODY, Ui.dim(), Ui.STRONG);
 	}
 
 	private void layoutStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -301,8 +345,21 @@ public final class OnboardingScreen extends Canvas {
 			if (on) Ui.icon2(g, "check", bx + cardW - 13, cy + 5, 8, Ui.solid(c.selection()));
 			Ui.paragraph(g, LAYOUT_HELP[i], bx + 6, cy + 19, Ui.SMALL, cardW - 10, 8.6f, Ui.dim(), Ui.STRONG);
 			layoutBoxes[i] = r;
-			ring(g, "layout" + i, r, on);
+			ring(g, "layout" + i, r, on && focusRow == 0);
 		}
+		float ry = cy + 62;
+		String[] sp = {"Compact", "Comfortable", "Airy"};
+		label(g, "Spacing", x, ry, focusRow == 1);
+		segmented(g, c, x + 46, ry, sp, spacing, spacingBoxes);
+		ring(g, "row1", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 1);
+		ry += 20;
+		label(g, "HUD size", x, ry, focusRow == 2);
+		segmented(g, c, x + 46, ry, SIZES, size, sizeBoxes);
+		ring(g, "row2", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 2);
+		ry += 20;
+		label(g, "Motion", x, ry, focusRow == 3);
+		segmented(g, c, x + 46, ry, new String[] {"Full", "Reduced"}, reduced ? 1 : 0, motionBoxes);
+		ring(g, "row3", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 3);
 	}
 
 	private void tryStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -343,36 +400,8 @@ public final class OnboardingScreen extends Canvas {
 		}
 		String line = nexusResult != null ? nexusResult : nexusOpen ? NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor)) + ": "
 			+ NexusController.commandHelp(ClientPrefs.nexusCommand(nexusCursor)) : "Press " + key + " to open it.";
-		Ui.text(g, line, x, iy + 28, Ui.SMALL, nexusResult != null ? Ui.link() : Ui.WHITE, Ui.STRONG);
-		check(g, c, x, iy + 40, "Open Nexus and pick a command", nexusPicked, null);
-	}
-
-	private void lookStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
-		float ry = y + 4;
-		label(g, "Theme", x, ry, focusRow == 0);
-		Themes[] all = Themes.values();
-		float tx = x + 46;
-		for (int i = 0; i < all.length; i++) {
-			boolean on = i == theme;
-			Themes.Colors tc = all[i].colors();
-			Ui.diamond(g, tx + 5, ry + 4, on ? 11 : 9, Ui.alpha(0xA0, c.shadow()));
-			Ui.diamond(g, tx + 5, ry + 4, on ? 9.5f : 7.5f, Ui.solid(tc.structure()));
-			if (on) Ui.diamondRing(g, tx + 5, ry + 4, 9.5f, Ui.WHITE);
-			themeBoxes[i] = new Ui.Rect(tx - 2, ry - 4, 14, 16);
-			tx += 16;
-		}
-		Ui.text(g, all[theme].displayName(), tx + 4, ry, Ui.BODY, Ui.WHITE, Ui.STRONG);
-		ring(g, "row0", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 0);
-		// Size
-		ry += 20;
-		label(g, "HUD size", x, ry, focusRow == 1);
-		segmented(g, c, x + 46, ry, SIZES, size, sizeBoxes);
-		ring(g, "row1", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 1);
-		// Motion
-		ry += 20;
-		label(g, "Motion", x, ry, focusRow == 2);
-		segmented(g, c, x + 46, ry, new String[] {"Full", "Reduced"}, reduced ? 1 : 0, motionBoxes);
-		ring(g, "row2", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 2);
+		Ui.text(g, line, x, iy + 31, Ui.SMALL, nexusResult != null ? Ui.link() : Ui.WHITE, Ui.STRONG);
+		check(g, c, x, iy + 44, "Open Nexus and pick a command", nexusPicked, null);
 	}
 
 	private static void label(GuiGraphicsExtractor g, String s, float x, float y, boolean focus) {
@@ -429,7 +458,7 @@ public final class OnboardingScreen extends Canvas {
 		var pl = Minecraft.getInstance().player;
 		if (pl == null) return;
 		int s = pl.getInventory().getSelectedSlot();
-		if (lastSlot >= 0 && s != lastSlot && step == 1) switches++;
+		if (lastSlot >= 0 && s != lastSlot && step == 2) switches++;
 		lastSlot = s;
 	}
 
@@ -454,40 +483,55 @@ public final class OnboardingScreen extends Canvas {
 		}
 		switch (step) {
 			case 0 -> {
-				if (key == 263 || key == 262) { layout = Math.floorMod(layout + (key == 262 ? 1 : -1), 3); preview(); narrate(LAYOUTS[layout]); return true; }
+				if (key == 263 || key == 262) { pickTheme(Math.floorMod(theme + (key == 262 ? 1 : -1), Themes.values().length)); return true; }
 				if (key == 32) { next(); return true; }
 			}
 			case 1 -> {
-				if (matches(expand(), rawKey)) { expand().setDown(true); readLore = true; return true; }
-				var slots = Minecraft.getInstance().options.keyHotbarSlots;
-				for (int i = 0; i < 9; i++) if (matches(slots[i], rawKey)) { selectSlot(i); return true; }
-				if (key == 263 || key == 262) { var pl = Minecraft.getInstance().player; if (pl != null) selectSlot(Math.floorMod(pl.getInventory().getSelectedSlot() + (key == 262 ? 1 : -1), 9)); return true; }
-			}
-			case 2 -> {
-				if (matches(NoctenClient.openNexus, rawKey)) { nexusOpen = !nexusOpen; nexusResult = null; return true; }
-				if (nexusOpen && (key == 263 || key == 262)) { nexusCursor = Math.floorMod(nexusCursor + (key == 262 ? 1 : -1), 9); nexusResult = null; narrate(NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor))); return true; }
-				var slots = Minecraft.getInstance().options.keyHotbarSlots;
-				if (nexusOpen) for (int i = 0; i < 9; i++) if (matches(slots[i], rawKey)) { nexusCursor = i; pickNexus(); return true; }
-			}
-			default -> {
 				switch (key) {
-					case 265 -> { focusRow = Math.floorMod(focusRow - 1, 3); return true; }
-					case 264, 258 -> { focusRow = Math.floorMod(focusRow + (key == 258 && shift(mods) ? -1 : 1), 3); return true; }
+					case 265 -> { focusRow = Math.floorMod(focusRow - 1, 4); return true; }
+					case 264 -> { focusRow = Math.floorMod(focusRow + 1, 4); return true; }
 					case 263, 262 -> {
 						int d = key == 262 ? 1 : -1;
-						if (focusRow == 0) theme = Math.floorMod(theme + d, Themes.values().length);
-						else if (focusRow == 1) size = Math.floorMod(size + d, 4);
-						else reduced = !reduced;
+						switch (focusRow) {
+							case 0 -> { setLayout(Math.floorMod(layout + d, 3)); narrate(LAYOUTS[layout]); }
+							case 1 -> { spacing = Math.floorMod(spacing + d, 3); narrate(SPACINGS[spacing].label); }
+							case 2 -> { size = Math.floorMod(size + d, 4); narrate(SIZES[size]); }
+							default -> { reduced = !reduced; narrate(reduced ? "Reduced motion" : "Full motion"); }
+						}
 						preview();
-						narrate(focusRow == 0 ? Themes.values()[theme].displayName() : focusRow == 1 ? SIZES[size] : reduced ? "Reduced motion" : "Full motion");
 						return true;
 					}
+					case 32 -> { next(); return true; }
 					default -> { }
+				}
+			}
+			default -> {
+				if (matches(NoctenClient.openNexus, rawKey)) { nexusOpen = !nexusOpen; nexusResult = null; return true; }
+				if (matches(expand(), rawKey)) { expand().setDown(true); readLore = true; return true; }
+				var slots = Minecraft.getInstance().options.keyHotbarSlots;
+				if (nexusOpen && (key == 263 || key == 262)) { nexusCursor = Math.floorMod(nexusCursor + (key == 262 ? 1 : -1), 9); nexusResult = null; narrate(NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor))); return true; }
+				if (nexusOpen) { for (int i = 0; i < 9; i++) if (matches(slots[i], rawKey)) { nexusCursor = i; pickNexus(); return true; } }
+				else {
+					for (int i = 0; i < 9; i++) if (matches(slots[i], rawKey)) { selectSlot(i); return true; }
+					if (key == 263 || key == 262) { var pl = Minecraft.getInstance().player; if (pl != null) selectSlot(Math.floorMod(pl.getInventory().getSelectedSlot() + (key == 262 ? 1 : -1), 9)); return true; }
 				}
 			}
 		}
 		if (key == 258) { go(step + (shift(mods) ? -1 : 1)); return true; }
 		return false;
+	}
+
+	/** A layout card also sets the spacing it goes with; the Spacing row can still override it. */
+	private void setLayout(int l) {
+		layout = l;
+		spacing = l == 0 ? 0 : HotbarLayout.Spacing.DEFAULT.ordinal();
+	}
+
+	private void pickTheme(int i) {
+		theme = i;
+		preview();
+		Fx.sound(Fx.Sound.CLICK);
+		narrate(Themes.values()[theme].displayName());
 	}
 
 	private void pickNexus() {
@@ -503,7 +547,7 @@ public final class OnboardingScreen extends Canvas {
 
 	@Override
 	protected boolean scroll(double x, double y, double amount) {
-		if (step != 1) return false;
+		if (step != 2 || nexusOpen) return false;
 		var pl = Minecraft.getInstance().player;
 		if (pl != null) selectSlot(Math.floorMod(pl.getInventory().getSelectedSlot() + (amount < 0 ? 1 : -1), 9));
 		return true;
@@ -518,17 +562,18 @@ public final class OnboardingScreen extends Canvas {
 		if (skipBox != null && skipBox.hit(x, y)) { finish(false); return true; }
 		if (defaultsBox != null && defaultsBox.hit(x, y)) { useDefaults(); return true; }
 		for (int i = 0; i < STEPS; i++) if (dotBoxes[i] != null && dotBoxes[i].hit(x, y)) { go(i); return true; }
-		if (step == 0) for (int i = 0; i < 3; i++) if (layoutBoxes[i] != null && layoutBoxes[i].hit(x, y)) { layout = i; preview(); return true; }
+		if (step == 0) for (int i = 0; i < themeBoxes.length; i++) if (themeBoxes[i] != null && themeBoxes[i].hit(x, y)) { pickTheme(i); return true; }
+		if (step == 1) {
+			for (int i = 0; i < 3; i++) if (layoutBoxes[i] != null && layoutBoxes[i].hit(x, y)) { setLayout(i); focusRow = 0; preview(); return true; }
+			for (int i = 0; i < 3; i++) if (spacingBoxes[i] != null && spacingBoxes[i].hit(x, y)) { spacing = i; focusRow = 1; preview(); return true; }
+			for (int i = 0; i < 4; i++) if (sizeBoxes[i] != null && sizeBoxes[i].hit(x, y)) { size = i; focusRow = 2; preview(); return true; }
+			for (int i = 0; i < 2; i++) if (motionBoxes[i] != null && motionBoxes[i].hit(x, y)) { reduced = i == 1; focusRow = 3; preview(); return true; }
+		}
 		if (step == 2 && nexusBox != null && nexusBox.hit(x, y)) {
 			if (!nexusOpen) { nexusOpen = true; return true; }
 			nexusCursor = Math.clamp((int) ((x - nexusBox.x()) / (nexusBox.w() / 9)), 0, 8);
 			pickNexus();
 			return true;
-		}
-		if (step == 3) {
-			for (int i = 0; i < themeBoxes.length; i++) if (themeBoxes[i] != null && themeBoxes[i].hit(x, y)) { theme = i; focusRow = 0; preview(); return true; }
-			for (int i = 0; i < 4; i++) if (sizeBoxes[i] != null && sizeBoxes[i].hit(x, y)) { size = i; focusRow = 1; preview(); return true; }
-			for (int i = 0; i < 2; i++) if (motionBoxes[i] != null && motionBoxes[i].hit(x, y)) { reduced = i == 1; focusRow = 2; preview(); return true; }
 		}
 		return false;
 	}
