@@ -539,7 +539,7 @@ final class Ui {
 	/** Brand lockup: the Axis mark, the name, and "by Caspel". */
 	static void lockup(GuiGraphicsExtractor g, float x, float y, float markSize) {
 		mark(g, x, y, markSize);
-		float tx = x + markSize + 5;
+		float tx = x + markSize + 1.5f; // "Close" lockup (docs/design/logo): the name sits nearer the mark
 		text(g, "Nocten", tx, y + markSize * 0.5f - 6, H1, WHITE, TITLE);
 		text(g, "by Caspel", tx + width("Nocten", TITLE, H1) + 5, y + markSize * 0.5f - 3.6f, SMALL, link(), STRONG);
 	}

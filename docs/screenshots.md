@@ -184,3 +184,7 @@ moved). Reference: `docs/design/inventory.md` and its studies.
 | `1280x720-s2.jpg`, `1920x1080-s2.jpg`, `1920x1080-s4.jpg`, `2560x1440-s4.jpg`, `3440x1440-s3.jpg`, `854x480-s2.jpg` | Window sizes and GUI scales (the layout is in gu, so it keeps its proportions) | spec "Player layout" |
 | `creative.jpg`, `creative-tab.jpg`, `creative-search.jpg`, `creative-player.jpg` | Creative: Building Blocks with tabs, pages and scroll thumb; another tab; native search for `diamond`; the player tab with the destroy slot and Back to blocks | inventory-creative |
 | `setting-off.jpg` | Settings > HUD > Nocten inventory off: the plain vanilla screen | none |
+
+| `inventory/model-rest.jpg`, `model-turned.jpg`, `model-settled.jpg` | The inventory character at rest, turned by a drag, and settled front after the release | game test `inventory()` (26.4) |
+| `inventory/double-click.jpg` | After a double click gathers three stone piles on the cursor | game test `inventoryInput` (26.4) |
+| `inventory/creative-delete.jpg` | Creative player tab after the destroy slot deleted the carried stack | game test `inventoryInput` (26.4) |

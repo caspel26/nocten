@@ -750,7 +750,8 @@ final class InventorySkin {
 			g.nextStratum();
 			g.pose().pushMatrix();
 			g.pose().translate((float) (bookDx * s), 0);
-			host.drawBook(g, mouseX - Math.round((float) (bookDx * s)), mouseY);
+			NoctenTint.set(Ui.highContrast() ? 0xFFFFFF : pal.card());
+			try { host.drawBook(g, mouseX - Math.round((float) (bookDx * s)), mouseY); } finally { NoctenTint.clear(); }
 			g.pose().popMatrix();
 		}
 
@@ -1057,6 +1058,13 @@ final class InventorySkin {
 
 	/** Item at 16 gu centred on (cx, cy), with vanilla's bar and cooldown, and Nocten's count (Plex 7, keyline). */
 	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed) {
+		// a soft light under uncommon, rare and epic stacks (enchanted ones count as at least rare), in the rarity's own colour
+		var rarity = st.getRarity();
+		if (rarity != net.minecraft.world.item.Rarity.COMMON && !fake) {
+			var tc = net.minecraft.network.chat.Style.EMPTY.withColor(rarity.color()).getColor();
+			Integer rc = tc == null ? null : tc.getValue();
+			if (rc != null) Ui.spriteF(g, "glow", cx - 12, cy - 12, 24, 24, Ui.alpha(pal != null && pal.light() ? 0x38 : 0x4A, rc));
+		}
 		g.pose().pushMatrix();
 		g.pose().translate(cx - 8, cy - 8);
 		if (fake) g.fakeItem(st, 0, 0, seed); else g.item(st, 0, 0, seed);

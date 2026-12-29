@@ -37,3 +37,6 @@ The SVGs are transparent. Use the specified surface underneath. Ratios compare e
 | contrast · High contrast | #000000 | #FFFFFF | #FFFFFF | 21 / 21 |
 
 The existing Paper entry in `brand/tokens.json` uses #121110 as its surface. Paper light here is a proposed warm inversion for the requested light context. The existing Day variant uses purple. No production tokens change.
+
+
+> **Decision (2026-12-29, owner):** direction A, Close, is adopted for the four dark themes' `horizontal` and `signed` marks, the README lockups, the hero and the in-game lockup. Paper, Ink, White and the small icons are unchanged. See docs/status.md, follow-up pass.

@@ -1267,6 +1267,17 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
+	/** A key event with modifier bits; 26.4's constructor has a trailing flag that 26.3's lacks. */
+	private static net.minecraft.client.input.KeyEvent keyEvent(int key, int modifiers) {
+		try {
+			for (var k : net.minecraft.client.input.KeyEvent.class.getConstructors()) {
+				Object[] args = k.getParameterCount() == 4 ? new Object[] {key, 0, modifiers, false} : new Object[] {key, 0, modifiers};
+				return (net.minecraft.client.input.KeyEvent) k.newInstance(args);
+			}
+		} catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+		throw new AssertionError("no KeyEvent constructor");
+	}
+
 	private static double poseYaw(ClientGameTestContext context) {
 		return context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).poseYaw());
 	}
@@ -1620,7 +1631,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(InputConstants.KEY_Q);
 		context.waitTicks(3);
 		check("4 bread".equals(invItem(context, 12)), "Q drops one item from the hovered well: " + invItem(context, 12));
-		// Ctrl+Q (the whole stack) is not asserted: the test harness's held Control does not reach vanilla's drop handler here
+		// Ctrl+Q drops the whole stack. The harness's held Control does not reach vanilla's drop handler, so send the event itself (SDL modifier bits: left Control is 64)
+		context.runOnClient(c -> c.gui.screen().keyPressed(keyEvent(InputConstants.KEY_Q, 64)));
+		context.waitTicks(3);
+		check("empty".equals(invItem(context, 12)), "Ctrl+Q drops the whole stack: " + invItem(context, 12));
 		context.setScreen(() -> null);
 
 		// creative: the middle click clones a catalogue stack, the destroy slot deletes the carried one
