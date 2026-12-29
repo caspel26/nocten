@@ -178,7 +178,7 @@ Core layout queries and animation steps avoid per-frame allocations. Settings sl
 
 Under **Settings → Accessibility**, enable High contrast or Reduced motion, toggle red edges at low health or replay the introduction. The critical-health number stays visible.
 
-Use Tab or Shift+Tab between areas, arrows within them, Enter or Space to act and Esc to go back. Minecraft’s narrator can read focused controls. The [contrast report](docs/accessibility.md) explains how backgrounds affect readability.
+The introduction is fully keyboard-driven (Left and Right pick a theme or option, Up and Down move between rows, Enter goes on, Esc skips) and its motion follows Reduced motion (the staggered cards and the opening shorten to short fades). Use Tab or Shift+Tab between areas, arrows within them, Enter or Space to act and Esc to go back. Minecraft’s narrator can read focused controls. The [contrast report](docs/accessibility.md) explains how backgrounds affect readability.
 
 ## Contributing
 

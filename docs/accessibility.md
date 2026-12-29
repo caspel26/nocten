@@ -99,3 +99,12 @@ secondary `#D1CCDF`), Paper on its light targets (card `#F7F4ED`, well `#E7E2DA`
 - State is never colour alone: focus has a ring and a diamond, invalid targets a slash, drag targets an inset.
 - Keyboard: Tab / arrows / Enter / Space / Shift+Enter reach and act on every slot and control; the narrator reads the
   group, slot, item, count and the carried stack.
+
+## Introduction (first run)
+
+Added in the 2026-12-29 pass; checked in game, not part of the contrast report. Step 1 (theme cards): Left and Right
+move between the five cards, a click picks one, Enter goes on. Step 2: Up and Down move between Layout, Spacing, HUD size
+and Motion, Left and Right change the value. Step 3: the real slot keys, scroll and the Nexus key. Esc skips and leaves
+every setting as it was; each choice is narrated when Minecraft's narrator is on. With Reduced motion the opening is 0.5 s
+of fades, the cards do not travel and the thread of Pulse and Echo is drawn at once. The theme cards' names use the card's
+own highlight mixed halfway to white on the card's background; each theme's contrast for text roles is in the table above.

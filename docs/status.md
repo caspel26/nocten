@@ -260,7 +260,7 @@ Read against `ui/*.png`, the audit and fresh captures of every screen (26.4.1, 1
 - Five themes, High contrast and Reduced motion paths were not altered; `ContrastReportTest` still passes for every
   theme (Paper is a dark ground with a paper-white thread, not a light theme). No contrast regressions are possible
   from this pass: only positions, wording and which screens show the HUD chrome changed.
-- Theme, Prism, Pulse, Echo and Studio still use the generic entrance (not staggered like Settings and the rail).
+- Theme, Prism and Studio still use the generic entrance (fade and rise). Pulse, Echo and the introduction are now staggered (see the 2026-12-29 pass below); the editors are tools used many times, so a longer entrance would cost more than it gives.
 - The thread and knot are still drawn without anti-aliasing (GUI pipeline); faint steps remain at 1080p.
 - Echo's thread places sessions by time, so sessions in the same minute share one peak.
 - GUI scale 1 was covered by the core layout test, not captured in game (the menus and HUD draw in gu, independent of
@@ -346,3 +346,43 @@ Captures: `docs/assets/ingame/inventory/`.
 `InventoryLayoutTest`, `InventoryPaletteTest`, `InventoryNavTest`, `InventoryStatsTest`); the **full** client game test
 passes on 26.4.1 and 26.3 with the inventory scenario at the end (no `error:`, `FAILED` or assertion lines; only the
 known Narrator flite trace); `cd labymod && ./gradlew build` passes and its 26.3 jar lists the three inventory mixins.
+
+## Overnight pass (2026-12-29)
+
+Evidence kinds: **game** = client game test on Fabric 26.4.1 (and 26.3 where stated) with captures looked at;
+**unit** = `:core:test`; **mock/browser** = none used in this pass.
+
+| Area | What changed | Evidence |
+|---|---|---|
+| Introduction | Rebuilt as **three steps** (was four): 1 *Pick your night*: five theme cards, each a miniature HUD in that theme (thread, node, slots, hearts), arriving one after the other after the opening; the pick lifts its card, lights a halo and the real HUD behind changes at once; Left / Right or a click. 2 *Shape the HUD*: Compact / Balanced / Detailed cards (a card also sets the spacing it goes with), **Spacing** (Compact, Comfortable, Airy), HUD size, Motion. 3 *Try it*: switch slots, hold the lore key and run a harmless Nexus preview, on one card. Back, Next, Use defaults, Skip (Esc), Enter; choices are a draft until Finish; Skip changes nothing. The opening (mark, thread, name) is unchanged. | game: `onboarding` scenario (real keys and clicks: lap round the cards, click on Tide, Enter, Right, click on Airy, a layout card sets spacing, Next, slot keys, lore key, Nexus, Esc keeps theme and layout), captures `onboarding*.jpg`, `readme/reel.apng` |
+| Fixtures | Every server-specific item name, lore and enchantment was removed from code, tests, docs and captures (grep clean). The sample item is a **vanilla diamond sword with vanilla enchantments** (Sharpness V, Looting III, Unbreaking III, Fire Aspect II, Sweeping Edge III, Mending); the pennant shows them as its lines. The inventory fixture's pickaxe is Efficiency IV and Unbreaking III. The mock studies and the reference images that showed the old names (ui/01, 03, 04, 08, 09) left the public tree (`ui/README.md`); earlier commits still contain them. | grep; game |
+| README | New first screen: animated reel, pre-release note, hero and the health / blocks pairs regenerated from real captures with the current Comfortable spacing; vanilla item named in captions. | game captures; the reel is stepped frames, not a screen recording |
+| Pulse, Echo | Staggered entrance: heading, then the thread draws itself from the newest side, then the focused release or session, then the list rows one after the other (Reduced motion: short fades). | game: `pulse.jpg`, `echo.jpg` (settled frames only; the stagger itself was not captured as a sequence) |
+| Thread | One rectangle per screen pixel (about 1.5 thousand columns, two or three fills each, by construction) became joined rotated strokes about 8 gu apart (2.5 gu in the faded ends, extra breaks at the experience ends, the red part and the knot gap). Visually the same or smoother (looked at in `night-slot5-lore.jpg`). | game; profile below |
+| Signals test | The hit check was restored to exact: it now waits for the 20-tick damage immunity to end, records the health, damages 6 and waits for health + absorption to drop by about 6. The likely cause of the two old timeouts is the game ignoring damage inside the previous hit's immunity; not proven by a failure, but the wait removes the condition. | game: signals scenario passes on 26.4.1 |
+| PoCs | Decided one by one: docs/poc.md. | none needed |
+
+### CPU profile of the HUD (honest numbers)
+
+`NoctenClientGameTest.profile` (also `touch fabric/v26_4/build/nocten-profile-only`) measures **thread CPU time**
+(`ThreadMXBean`) and wall time around `NoctenHud.extract` for 360 to 700 frames after a 400-tick warm-up, at 1920 x 1080
+in a client on this development machine (a desktop VM with software GL, so absolute numbers are indicative only):
+
+| Case | CPU p50 | p95 | p99 | Primitives a frame |
+|---|---|---|---|---|
+| HUD at rest (map on) | 2.7 to 2.9 ms | 4.2 to 4.5 ms | 4.5 to 6.8 ms | about 345 fills, 117 sprites, 10 texts |
+| Switching slots with the pennant | 4.7 to 4.8 ms | 5.5 ms | 7 to 11 ms | about 357 fills, 130 sprites, 12 texts |
+
+- Calibration in the same process: 470 plain fills with a matrix push each cost 0.44 to 0.50 ms in the game's own GUI
+  code. So the Nocten HUD costs roughly **six times the engine floor** for its primitive count: the rest is Nocten's own
+  work (layout, state, text, the map), spread thin. Mean split at rest: thread 0.5 ms, node, items and numbers 0.9 to
+  1.0 ms, extras (hearts, food, effects, minimap, compass) 1.3 to 1.5 ms, pennant 0.6 ms while switching.
+- A JFR sample (1 ms) put the minimap's terrain reading (budgeted at 0.3 ms a frame by design) and its raster at about
+  a quarter of the time inside `extract`, and no single other hot spot.
+- The thread change saved about 0.3 to 0.4 ms (median 3.2 before, 2.8 after). A theme-palette cache was tried and
+  changed nothing measurable, so it was removed.
+- **Not measured:** GPU time, memory, frame time of the whole game, a real GPU, other resolutions, LabyMod. At 60 fps
+  2.8 ms is 17% of a frame budget on this machine; that is more than it should be, and the next step would be batching
+  the minimap rasterisation and caching per-frame text widths. The test only guards against regressions
+  (6 ms at rest, 9 ms switching).
+- Sounds: still never listened to by a person; the test only asserts the calls happen.

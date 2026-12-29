@@ -67,7 +67,64 @@ final class NoctenHud {
 	static long frame;
 	static double frameDt;
 
+	// ---- cost of the HUD, only while a test or a profile asks for it (one boolean read otherwise) ----
+	private static final long[] cost = new long[1024], wall = new long[1024];
+	private static long costN;
+	private static boolean profiling;
+	private static final java.lang.management.ThreadMXBean THREADS = java.lang.management.ManagementFactory.getThreadMXBean();
+
+	/** Starts (or stops) recording the CPU and wall time of each HUD extraction on the render thread. */
+	public static void profile(boolean on) { profiling = on; costN = 0; java.util.Arrays.fill(LAP, 0); }
+
+	/** Sorted CPU times (ns) of the last up-to-1024 HUD extractions (thread CPU time, not wall time). */
+	public static long[] extractionCosts() { return sorted(cost); }
+
+	/** Sorted wall-clock times (ns) of the same extractions; larger than CPU time when the thread was descheduled. */
+	public static long[] extractionWall() { return sorted(wall); }
+
+	private static long[] sorted(long[] a) {
+		long[] c = java.util.Arrays.copyOf(a, (int) Math.min(costN, a.length));
+		java.util.Arrays.sort(c);
+		return c;
+	}
+
+	// time per section of a frame, summed (ns): 1 set-up, 2 thread, 3 node, items and numbers, 4 extras (hearts, minimap, effects), 5 nexus and pennant
+	private static final long[] LAP = new long[8];
+	private static long lapT, baseline, baselineN;
+
+	/** Mean ms the engine itself needs for 470 plain fills (a calibration of this machine), or 0. */
+	public static double baselineMillis() { return baselineN == 0 ? 0 : baseline / 1e6 / baselineN; }
+
+	private static void lap(int i) {
+		if (!profiling) return;
+		long n = System.nanoTime();
+		if (i > 0) LAP[i] += n - lapT;
+		lapT = n;
+	}
+
+	/** Mean milliseconds per frame spent in each section of {@link #extract0} (see the LAP comment), for the profile. */
+	public static double[] sectionMillis() {
+		double[] r = new double[LAP.length];
+		for (int i = 0; i < r.length; i++) r[i] = costN == 0 ? 0 : LAP[i] / 1e6 / Math.min(costN, 1 << 30);
+		return r;
+	}
+
 	static void extract(GuiGraphicsExtractor g) {
+		if (!profiling) { extract0(g); return; }
+		if ((costN & 63) == 0) { // every 64th frame: the engine's own price of 470 fills with a matrix push each, drawn almost clear
+			long b0 = THREADS.getCurrentThreadCpuTime();
+			for (int i = 0; i < 470; i++) { g.pose().pushMatrix(); g.pose().translate(i % 7, 0); g.pose().scale(2, 2); g.fill(0, 0, 1, 1, 0x01000000); g.pose().popMatrix(); }
+			baseline += THREADS.getCurrentThreadCpuTime() - b0; baselineN++;
+		}
+		long c0 = THREADS.getCurrentThreadCpuTime(), w0 = System.nanoTime();
+		try { extract0(g); } finally {
+			int k = (int) (costN++ & (cost.length - 1));
+			cost[k] = THREADS.getCurrentThreadCpuTime() - c0;
+			wall[k] = System.nanoTime() - w0;
+		}
+	}
+
+	private static void extract0(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		Player p = mc.player;
 		if (p == null) return;
@@ -131,9 +188,12 @@ final class NoctenHud {
 		g.pose().popMatrix();
 	}
 
+	private static final float[] BREAKS = new float[512];
+
 	private static void draw(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, ThemeStyle style, Themes.Colors c,
 			float wt, int w, int h, int cx, int sel, long now, boolean combat, SlotSwitchController ctl, double dt) {
 
+		lap(0);
 		HotbarLayout lay = layout(g, prof);
 		double u = unit(g);
 		float dy = bottomShift(g, u);
@@ -160,19 +220,33 @@ final class NoctenHud {
 		if (!travel) trail.jump(nodeX);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		float cxg = (float) (cx / u), step = (float) (1 / u);
+		float cxg = (float) (cx / u);
 		float gap = square ? 0 : (float) Knot.breakDistance(HALF);
 		if (lights) threadLight(g, lay, cxg, c, xp > 0 ? xpEnd : -999, now, travel);
+		// The thread as joined strokes: about 8 gu apart (2.5 gu in the faded ends), with extra breaks at the experience
+		// ends, the red part and the knot gap. It used to be one rectangle per screen pixel, about 3500 fills a frame.
 		float ext = (float) lay.threadExtent();
-		for (float gx = -ext; gx <= ext; gx += step) {
-			if (gap > 0 && Math.abs(gx + step / 2 - nodeX) < gap) continue; // the knot draws the thread here
-			float y = (float) lay.base(gx);
-			float fade = (float) Math.min(1, (ext - Math.abs(gx)) / 40);
-			Ui.rect(g, cxg + gx, y + 0.5f - 1.7f * wt, step, 3.4f * wt, alpha(Ui.shade(0.42f) * fade, c.shadow()));
-			boolean red = redLeft && gx < -18;
-			if (gx >= -xe && gx <= xpEnd && xp > 0 && !red) Ui.rect(g, cxg + gx, y + 0.5f - wt, step, 2 * wt, alpha(fade, c.structure()));
-			else Ui.rect(g, cxg + gx, y + 0.5f - 0.5f * wt, step, wt, alpha((red ? 1f : 0.62f) * fade, red ? c.danger() : 0xFFFFFF));
+		int nb = 0;
+		for (float gx = -ext; gx < ext && nb < BREAKS.length - 8; gx += ext - Math.abs(gx) < 40 ? 2.5f : 8f) BREAKS[nb++] = gx;
+		BREAKS[nb++] = ext;
+		BREAKS[nb++] = -xe;
+		BREAKS[nb++] = xpEnd;
+		if (redLeft) BREAKS[nb++] = -18;
+		if (gap > 0) { BREAKS[nb++] = (float) nodeX - gap; BREAKS[nb++] = (float) nodeX + gap; }
+		java.util.Arrays.sort(BREAKS, 0, nb);
+		for (int bi = 0; bi + 1 < nb; bi++) {
+			float ax = BREAKS[bi], bx = BREAKS[bi + 1];
+			if (bx - ax < 1e-3f || ax < -ext || bx > ext + 1e-3f) continue;
+			float mid = (ax + bx) / 2;
+			if (gap > 0 && Math.abs(mid - nodeX) < gap) continue; // the knot draws the thread here
+			float ya = (float) lay.base(ax) + 0.5f, yb = (float) lay.base(bx) + 0.5f;
+			float fade = (float) Math.max(0, Math.min(1, (ext - Math.abs(mid)) / 40));
+			Ui.bar(g, cxg + ax, ya, cxg + bx, yb, 3.4f * wt, alpha(Ui.shade(0.42f) * fade, c.shadow()));
+			boolean red = redLeft && mid < -18;
+			if (mid >= -xe && mid <= xpEnd && xp > 0 && !red) Ui.bar(g, cxg + ax, ya, cxg + bx, yb, 2 * wt, alpha(fade, c.structure()));
+			else Ui.bar(g, cxg + ax, ya, cxg + bx, yb, wt, alpha((red ? 1f : 0.62f) * fade, red ? c.danger() : 0xFFFFFF));
 		}
+		lap(2);
 		comet(g, lay, cxg, c, nodeX, lights);
 		levelSweep(g, lay, cxg, c, now, travel);
 		if (xp > 0 && Math.abs(xpEnd - nodeX) > 13) Ui.diamond(g, cxg + xpEnd, (float) lay.base(xpEnd), 3.2f, Ui.WHITE);
@@ -236,13 +310,16 @@ final class NoctenHud {
 			text(g, lv, cx / u - lw / 2, lay.levelY() - 3.4 - (pop - 1) * 4.5, k, Ui.solid(col), u);
 		}
 		g.pose().popMatrix();
+		lap(3);
 		HudExtras.draw(g, mc, p, prof, lay, c, cx, u, dy, combat, now);
+		lap(4);
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		NexusController.draw(g, mc, lay, c, cx, u);
 		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, dt, travel);
 		else pennantShown = 0;
 		g.pose().popMatrix();
+		lap(5);
 	}
 
 	// ---- signature light (impact pass): every piece is a tinted sprite; nothing allocates per frame ----

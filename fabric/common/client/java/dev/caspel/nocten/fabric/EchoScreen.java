@@ -42,13 +42,17 @@ public final class EchoScreen extends Canvas {
 	}
 
 	@Override
+	protected boolean ownEntrance() { return true; }
+
+	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		Ui.veil(g, W, H, 0xA0);
+		Ui.veil(g, W, H, (int) (0xA0 * reveal(0, 0, 0, 200)));
 		List<EchoSessions.Session> list = NoctenState.echo();
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
 		float left = 39, right = W - 39;
+		float hp = enter(g, reveal(0, 0, 0, 240), 0, 6);
 		float tw = Ui.text(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43, Ui.H1, Ui.WHITE, Ui.TITLE);
 		float x = left + tw + 10;
 		if (!list.isEmpty()) {
@@ -59,6 +63,7 @@ public final class EchoScreen extends Canvas {
 			clearBox = new Ui.Rect(x - 3, 41, cw + 6, 14);
 		} else clearBox = null;
 		Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+		leave(g, hp);
 
 		// The thread with one peak per session, oldest on the left.
 		float base = 123, top = 60;
@@ -73,8 +78,11 @@ public final class EchoScreen extends Canvas {
 			py[i] = base - (base - top) * (0.35f + 0.65f * (float) (end(e) - start(e)) / longest);
 		}
 		int steps = Math.round(right - left);
+		float drawn = reveal(1, 60, 0, Fx.travel() ? 700 : 1); // the thread draws itself from the newest session back
+		float edge = right - (right - left) * drawn;
 		for (int s = 0; s <= steps; s++) {
 			float sx = left + s, y = base;
+			if (sx < edge) continue;
 			for (int i = 0; i < n; i++) {
 				float d = (sx - px[i]) / 9f;
 				y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
@@ -83,6 +91,7 @@ public final class EchoScreen extends Canvas {
 			Ui.rect(g, sx, y, 1, 1, Ui.solid(c.structure()));
 		}
 		for (int i = 0; i < n; i++) {
+			if (px[i] < edge - 5) continue;
 			boolean on = i == focus;
 			if (on) {
 				Ui.diamond(g, px[i], py[i], 12, Ui.alpha(0xA0, c.shadow()));
@@ -99,6 +108,7 @@ public final class EchoScreen extends Canvas {
 
 		// The focused session.
 		float fy = base + 27;
+		float fp = enter(g, reveal(2, 240, 0, 260), 0, 6);
 		prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
 		nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
 		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
@@ -112,6 +122,7 @@ public final class EchoScreen extends Canvas {
 			Ui.text(g, WHEN.format(Instant.ofEpochMilli(start(e))), fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
 		Ui.hairline(g, left, fy + 15, right - left);
+		leave(g, fp);
 
 		// The list, two columns.
 		float colW = (right - left - 20) / 2;
@@ -119,11 +130,13 @@ public final class EchoScreen extends Canvas {
 			EchoSessions.Session e = list.get(i);
 			float cx = left + (i % 2) * (colW + 20), cy = fy + 27 + (i / 2) * 18;
 			boolean on = i == focus;
+			float lp = enter(g, reveal(i, 320, 45, 260), 10, 0);
 			Ui.text(g, e.label(), cx, cy, 1f, on ? Ui.WHITE : Ui.alpha(0xF0, 0xFFFFFF), Ui.STRONG);
 			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
 			Ui.textRight(g, d, cx + colW, cy, 1f, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
 			Ui.textRight(g, when, cx + colW - Ui.width(d, Ui.STRONG) - 12, cy, 1f, Ui.dim(), Ui.STRONG);
 			if (on) Ui.rect(g, cx, cy + 10.4f, Ui.width(e.label(), Ui.STRONG), 1, Ui.solid(c.structure()));
+			leave(g, lp);
 		}
 		float by = fy + 27 + 4 * 18 + 6;
 		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);

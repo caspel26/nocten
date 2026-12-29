@@ -27,7 +27,7 @@ Both 26.4.1 and 26.3 were run for this set; the files below are the 26.4.1 captu
 | `settings.jpg` | Settings, HUD, Hotbar curve focused | ui/08 |
 | `settings-lore.jpg`, `settings-keys.jpg`, `settings-keys-listening.jpg`, `settings-accessibility.jpg`, `settings-server.jpg`, `settings-search.jpg` | Other categories, rebinding, search | ui/08 |
 | `hub.jpg`, `hub-title.jpg`, `title.jpg` | Hub (N) and the title screen entry | ui/02 |
-| `onboarding.jpg`, `onboarding-step2.jpg`, `onboarding-theme.jpg` | First-run card carousel | none |
+| `onboarding.jpg`, `onboarding-step2.jpg`, `onboarding-theme.jpg` | First-run introduction (three steps: theme cards, layout and spacing, try it) | none |
 | `studio.jpg`, `echo.jpg`, `nexus.jpg` | Other screens | none, ui/03 |
 | `theme.jpg`, `theme-shape.jpg`, `theme-type.jpg`, `theme-motion.jpg` | Theme editor, each tab (Material / Shape / Type / Motion), enchanted diamond sword preview, live contrast on the four scenes | ui/09 |
 | `theme-custom.jpg` | Thread hue set to 300° by a real mouse click on the Hue track: the theme becomes Custom, HUD and thumbnails follow live | ui/09 |
@@ -66,7 +66,8 @@ window coordinates); every state below is also asserted by the test.
 | `prism-reload-failed.jpg` | A forced reload failure: previous mix kept, Retry / Restore previous / Details | #05 |
 | `prism-leave-modal.jpg` | Esc with pending changes: Apply & reload / Discard / Continue editing | #31 |
 | `prism-many-packs.jpg`, `prism-many-scrolled.jpg`, `prism-many-drawer.jpg` | 20 more packs with long names: 62-gu columns scrolling sideways, pinned names and results, the drawer with 17 packs | #30 |
-| `onboarding.jpg`, `onboarding-layout-detailed.jpg`, `onboarding-step2.jpg`, `onboarding-nexus.jpg`, `onboarding-theme.jpg` | The interactive introduction: layout choice previewed on the HUD, slots and full lore tried with the real keys, the Nexus preview, theme / size / motion | #33 |
+| `onboarding.jpg`, `onboarding-theme.jpg`, `onboarding-theme-ember.jpg`, `onboarding-layout.jpg`, `onboarding-layout-detailed.jpg`, `onboarding-step2.jpg`, `onboarding-nexus.jpg` | The introduction in three steps: five theme cards, each a miniature HUD, the HUD behind follows the pick (Lilac Nights, Ember, a click on Tide); layout cards, Spacing, HUD size and Motion; slots, full lore and the Nexus preview tried with the real keys | #33 |
+| `docs/assets/readme/reel.apng` (and `reel.jpg`, the still for reduced motion) | README reel: the opening frames, then a lap round the theme cards. Built by `tools/readme_reel.sh` from `motion-intro-*` and `reel-theme-*` captures (the animation clock is frozen and stepped, so each frame is a real framebuffer capture at an exact time) | none |
 | `nexus.jpg` | Slot numbers under the icons and every command name over its slot (first uses) | #32 |
 | `font-before-1080p.png`, `font-after-1080p.png` | Settings labels at 1080p, 2x nearest crop: oversample 6 (minified with nearest sampling) and the density-matched oversample 3 | #01 |
 

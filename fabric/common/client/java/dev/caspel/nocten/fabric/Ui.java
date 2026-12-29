@@ -160,6 +160,7 @@ final class Ui {
 	}
 
 	static float text(GuiGraphicsExtractor g, String s, float x, float y, float k, int argb, Style st, boolean shadow) {
+		drawn[2]++;
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale(k, k);
@@ -195,10 +196,14 @@ final class Ui {
 		return y;
 	}
 
+	/** Primitives submitted since start: [0] fills, [1] sprites, [2] texts (read by the profile). */
+	static final long[] drawn = new long[3];
+
 	// ---- shapes ----
 	/** Fractional rectangle (fills are integers in the current pose, so scale a unit square). */
 	static void rect(GuiGraphicsExtractor g, float x, float y, float w, float h, int argb) {
 		if (w <= 0 || h <= 0) return;
+		drawn[0]++;
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale(w, h);
@@ -212,6 +217,7 @@ final class Ui {
 	static void sprite(GuiGraphicsExtractor g, String name, int x, int y, int w, int h, int argb) {
 		int col = Fx.apply(argb);
 		if ((col >>> 24) == 0) return;
+		drawn[1]++;
 		Identifier id = IDS.get(name);
 		if (id == null) IDS.put(name, id = Identifier.fromNamespaceAndPath("nocten", name));
 		HudBridge.blit(g, id, x, y, w, h, col);
@@ -259,6 +265,17 @@ final class Ui {
 		int a = argb >>> 24;
 		rect(g, -0.15f, -th / 2 - 0.35f, len + 0.3f, th + 0.7f, alpha(Math.round(a * 0.28f), argb));
 		rect(g, -0.1f, -th / 2, len + 0.2f, th, argb);
+		g.pose().popMatrix();
+	}
+
+	/** One rotated quad from (x0, y0) to (x1, y1), {@code th} thick (centred on the line); no under-stroke. */
+	static void bar(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float th, int argb) {
+		float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
+		if (len < 1e-4f || th <= 0) return;
+		g.pose().pushMatrix();
+		g.pose().translate(x0, y0);
+		g.pose().rotate((float) Math.atan2(dy, dx));
+		rect(g, 0, -th / 2, len, th, argb);
 		g.pose().popMatrix();
 	}
 

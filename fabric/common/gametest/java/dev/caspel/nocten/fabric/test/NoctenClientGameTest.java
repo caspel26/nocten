@@ -670,6 +670,38 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		reloadPacks(context);
 	}
 
+	/**
+	 * CPU time inside Nocten's HUD extraction (the whole per-frame HUD: hotbar, thread, hearts, minimap, pennant), measured
+	 * with System.nanoTime around each frame in a real client: still HUD, then switching slots with lore. This is CPU time on
+	 * the render thread only; GPU time is not measured. The log line is quoted in docs/status.md.
+	 */
+	private static void profile(ClientGameTestContext context) {
+		String[] names = {"still", "switching"};
+		context.waitTicks(400); // warm-up: let the JIT compile the HUD path before measuring steady state
+		for (int k = 0; k < 2; k++) {
+			long[] d0 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.drawCounts());
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.profileHud(true));
+			for (int i = 0; i < 40; i++) {
+				if (k == 1) { int slot = i % 9; context.runOnClient(c -> c.player.getInventory().setSelectedSlot(slot)); }
+				context.waitTicks(6);
+			}
+			long[] us = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudCosts());
+			long[] wl = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudWall());
+			double[] sec = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudSections());
+			long[] d1 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.drawCounts());
+			System.out.printf("PROFILE calibration: 470 plain fills with a matrix push each cost %.3f ms on this machine%n", (Double) context.computeOnClient(c -> (Double) dev.caspel.nocten.fabric.NoctenState.hudBaseline()));
+			System.out.printf("PROFILE primitives %s per frame: fills %.0f, sprites %.0f, texts %.0f%n", names[k], (d1[0] - d0[0]) / (double) us.length, (d1[1] - d0[1]) / (double) us.length, (d1[2] - d0[2]) / (double) us.length);
+			System.out.printf("PROFILE sections %s (mean ms per frame): thread %.3f, node+items %.3f, extras %.3f, nexus+pennant %.3f%n", names[k], sec[2], sec[3], sec[4], sec[5]);
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.profileHud(false));
+			int n = us.length;
+			if (n == 0) { check(false, "the profile recorded no frames"); continue; }
+			System.out.printf("PROFILE hud-extract %s: frames=%d cpu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms; wall p50=%.3f p95=%.3f max=%.3f ms%n", names[k], n,
+				us[n / 2] / 1e6, us[(int) (n * 0.95)] / 1e6, us[Math.min(n - 1, (int) (n * 0.99))] / 1e6, us[n - 1] / 1e6,
+				wl[n / 2] / 1e6, wl[(int) (n * 0.95)] / 1e6, wl[n - 1] / 1e6);
+			check(us[n / 2] < (k == 0 ? 6_000_000L : 9_000_000L), "median HUD extraction CPU time under the regression guard (" + us[n / 2] / 1e6 + " ms)"); // loose on purpose: a VM, not a benchmark rig
+		}
+	}
+
 	/** The three interactive steps with real keys and clicks (theme cards, layout and spacing, try it), then Skip (nothing changes). */
 	private static void onboarding(ClientGameTestContext context) {
 		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme());
@@ -1024,10 +1056,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		release(context);
 
 		// 4. Hit: the thread shivers, the hearts hold white 140 ms and drain as a ghost over 380 ms; low health: the vignette.
-		context.waitTicks(10);
+		// A hit inside the 20-tick immunity that follows a previous one is ignored by the game (or only the excess counts), which is
+		// the likely cause of the two old timeouts here: wait for the immunity to end, then the check can be exact again.
+		until(context, c -> c.player.invulnerableTime <= 0 && c.player.hurtTime == 0, 80, "the end of the damage immunity");
+		context.waitTicks(4);
 		freeze(context);
+		float healthBefore = context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount());
 		cmd(sp, "damage @p 6 minecraft:magic");
-		until(context, c -> c.player.getHealth() <= 14.5f || c.player.hurtTime > 0, 40, "the hit (health " + context.computeOnClient(c -> c.player.getHealth() + " + " + c.player.getAbsorptionAmount()) + ")");
+		until(context, c -> c.player.getHealth() + c.player.getAbsorptionAmount() <= healthBefore - 5.9f, 40,
+			"the hit (health " + context.computeOnClient(c -> c.player.getHealth() + " + " + c.player.getAbsorptionAmount()) + ", was " + healthBefore + ")");
 		frames(context, "hit", 0, 40, 80, 140, 200, 280, 380, 520);
 		release(context);
 		cmd(sp, "effect give @p minecraft:instant_health 1 5");
@@ -1792,6 +1829,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("effect give @p minecraft:speed 32 1");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
 			context.waitTicks(320); // let the advancement and recipe toasts pass
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-profile-only"))) { // CPU cost of the HUD
+				profile(context);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-signals-only"))) { // quick iteration on the signals
 				signals(context, sp);
 				return;
@@ -1818,6 +1859,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				return;
 			}
 			context.takeScreenshot("day-slot5-settled");
+			profile(context);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+			context.waitTicks(10);
 			lore(context);
 			context.takeScreenshot("day-slot5-lore");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(0));
@@ -1849,7 +1893,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.waitTicks(6);
 			context.takeScreenshot("pause-other-mods");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
-			context.waitTicks(5);
+			context.waitTicks(40); // the thread draws itself and the lines arrive one by one
 			context.takeScreenshot("pulse");
 			// A saved server, so Settings > Server has something to fix a profile for.
 			context.runOnClient(c -> {
@@ -1909,7 +1953,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				dev.caspel.nocten.fabric.NoctenState.echoEnd();
 			});
 			context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
-			context.waitTicks(5);
+			context.waitTicks(40);
 			context.takeScreenshot("echo");
 			onboarding(context);
 			context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());

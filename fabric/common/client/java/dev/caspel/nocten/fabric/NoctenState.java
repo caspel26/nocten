@@ -367,4 +367,17 @@ public final class NoctenState {
 	}
 
 	static LoreModel.Mode mode() { return settings().active().loreMode(); }
+
+	/** HUD profiling for the game test: start/stop, then the sorted CPU and wall times (ns) of the last frames. */
+	public static void profileHud(boolean on) { NoctenHud.profile(on); }
+
+	public static long[] hudCosts() { return NoctenHud.extractionCosts(); }
+
+	public static long[] drawCounts() { return Ui.drawn.clone(); }
+
+	public static double hudBaseline() { return NoctenHud.baselineMillis(); }
+
+	public static double[] hudSections() { return NoctenHud.sectionMillis(); }
+
+	public static long[] hudWall() { return NoctenHud.extractionWall(); }
 }
