@@ -30,12 +30,23 @@
   <a href="#accessibility">Accessibility</a>
 </p>
 
-<a href="docs/assets/ingame/night-slot5-lore.jpg"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten by Caspel. At night, the diamond marks slot five and the Haunted Scythe’s damage bonus appears above it."></a>
-<p align="center"><sub>Real in-game captures · Fabric 26.4.1 · Night HUD cropped with a lilac gradient and lockup</sub></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/reel.jpg">
+    <img src="docs/assets/readme/reel.apng" alt="The Nocten opening: the mark draws itself, a thread sweeps across, then the first-run card offers five themes. The HUD behind the card changes to Ember, Tide, Orchard and Paper as each one is picked." width="840">
+  </picture>
+</p>
+<p align="center"><sub>Real client captures from the first-run card on Fabric 26.4.1, stepped by the game test's frozen animation clock (<a href="tools/readme_reel.sh"><code>tools/readme_reel.sh</code></a>).</sub></p>
+
+> [!NOTE]
+> Pre-release. No build is published yet; run it from source in a separate client profile. Nocten is client-side only: it sends no telemetry, bundles no Mojang assets and never rewrites your game config.
+
+<a href="docs/assets/ingame/night-slot5-lore.jpg"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten by Caspel. At night the diamond marks slot five, a thread curves under the hotbar, and the enchantments of the selected diamond sword appear above it."></a>
+<p align="center"><sub>Real in-game capture · Fabric 26.4.1 · Comfortable spacing · Night HUD cropped with a lilac gradient and the lockup</sub></p>
 
 ## Why Nocten
 
-**Keep your bearings.** Nine slots stay put while a diamond tracks your selection along a curved thread.<br>
+**Keep your bearings.** Nine slots stay put while a diamond tracks your selection along a curved thread. Three spacings (Compact, Comfortable, Airy) fit it to your screen.<br>
 **Read your gear.** Switch slots for a brief lore preview above the item. Hold Left Alt for the full text.<br>
 **Make room for combat.** Shift hides the compass and trims lore to the item name when a fight starts.
 
@@ -57,11 +68,11 @@
 
 ## Screenshots
 
-Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) with a custom test item. Select a screen for the full 1920 × 1080 capture.
+Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) with a vanilla enchanted diamond sword. Select a screen for the full 1920 × 1080 capture.
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/ingame/day-slot5-lore.jpg"><img src="docs/assets/ingame/day-slot5-lore.jpg" alt="Item lore" width="100%"></a><br><strong>Item lore</strong> · Read a bonus above the selected slot</td>
+    <td width="50%"><a href="docs/assets/ingame/day-slot5-lore.jpg"><img src="docs/assets/ingame/day-slot5-lore.jpg" alt="Item lore" width="100%"></a><br><strong>Item lore</strong> · Read enchantments and lore above the selected slot</td>
     <td width="50%"><a href="docs/assets/ingame/pause-description.jpg"><img src="docs/assets/ingame/pause-description.jpg" alt="Pause rail" width="100%"></a><br><strong>Pause rail</strong> · Browse tools with the world still in view</td>
   </tr>
   <tr>
@@ -70,7 +81,7 @@ Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) wit
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/ingame/prism-many-packs.jpg"><img src="docs/assets/ingame/prism-many-packs.jpg" alt="Prism" width="100%"></a><br><strong>Prism</strong> · Trace each asset to its pack</td>
-    <td width="50%"><a href="docs/assets/ingame/onboarding.jpg"><img src="docs/assets/ingame/onboarding.jpg" alt="First run" width="100%"></a><br><strong>First run</strong> · Preview three HUD layouts</td>
+    <td width="50%"><a href="docs/assets/ingame/onboarding.jpg"><img src="docs/assets/ingame/onboarding.jpg" alt="First run" width="100%"></a><br><strong>First run</strong> · Pick a theme, shape the HUD, try it</td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/ingame/nexus.jpg"><img src="docs/assets/ingame/nexus.jpg" alt="Nexus" width="100%"></a><br><strong>Nexus</strong> · Choose a command from the hotbar</td>
@@ -182,7 +193,7 @@ For a visual bug, include the loader, Minecraft version, resolution, GUI scale, 
 | [fabric/common/](fabric/common/) | Shared client screens, rendering, resources and game tests |
 | [fabric/v26_4/](fabric/v26_4/) · [fabric/v26_3/](fabric/v26_3/) | Version-specific bridges |
 | [labymod/](labymod/) | Separate LabyGradle build and client integration |
-| [brand/](brand/) · [product/](product/) · [ui/](ui/) | Identity, specifications and design references |
+| [brand/](brand/) · [product/](product/) · [ui/](ui/) | Identity, specifications and design references (a subset, see [ui/README.md](ui/README.md)) |
 
 Run `./gradlew :core:test` from the root. For client checks, follow the [capture guide](docs/screenshots.md) and review the Minecraft EULA before launching.
 

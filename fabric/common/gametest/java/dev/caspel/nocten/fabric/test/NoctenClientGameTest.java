@@ -677,6 +677,12 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(40); // the opening (mark, thread, name) runs 1.5 s before the card settles
 		var ob = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
 		context.takeScreenshot("onboarding");
+		for (int k = 1; k <= 5; k++) { // a lap round the five theme cards (the README reel); the fifth press wraps back to Lilac Nights
+			context.getInput().pressKey(InputConstants.KEY_RIGHT);
+			context.waitTicks(14);
+			context.takeScreenshot("reel-theme-" + k);
+		}
+		check(context.computeOnClient(c -> ob.theme()) == 0, "five Right presses make a lap");
 		context.getInput().pressKey(InputConstants.KEY_RIGHT); // Ember
 		context.waitTicks(10);
 		check(context.computeOnClient(c -> ob.theme()) == 1, "Right picks the next theme card");

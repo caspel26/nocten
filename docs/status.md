@@ -275,7 +275,7 @@ hurt flash. The cause was not proven; if it returns, the assertion message now p
 ## Inventory (2026-12-29)
 
 The vanilla inventory and creative inventory in Nocten's glass, built from `docs/design/inventory.md` and its three
-studies (`inventory-mock.png`, `inventory-paper.png`, `inventory-creative.png`). Settings > HUD > **Nocten inventory**
+studies (removed afterwards: their mock items carried non-vanilla names). Settings > HUD > **Nocten inventory**
 (on by default, kept per computer in `config/nocten-client.properties`, found by search: inventory, crafting, creative,
 armour, recipe book...) turns it off: the game's own screens come back unchanged.
 
@@ -324,7 +324,7 @@ picks up and puts back; captures of the five themes, High contrast (also on Pape
 1920x1080 s2/s3/s4, 2560x1440 s4, 3440x1440 s3, 854x480 s2 (the pointer lands on the right well at each), the three
 spacings; creative: a tab click, a catalogue item into hotbar slot 3, typing `diamond` into the native search, the
 Inventory button and Back to blocks; and with the setting off E opens the plain vanilla `InventoryScreen`.
-Captures and a mock-vs-real sheet: `docs/assets/ingame/inventory/`.
+Captures: `docs/assets/ingame/inventory/`.
 
 **Deviations and weak points (honest).**
 - The default card is wider than the study because the default HUD spacing is Comfortable (the spec's rule); the

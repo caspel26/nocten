@@ -1,6 +1,6 @@
 # Inventory · Nocten by Caspel
 
-[Player · Lilac Nights](inventory-mock.png) · [Player · Paper](inventory-paper.png) · [Creative · Lilac Nights](inventory-creative.png)
+The three mock studies were removed (their sample items carried non-vanilla names); real captures are in `docs/assets/ingame/inventory/`.
 
 The player stands in a little window onto the night sky. Below it, one fine thread leads from the item being examined to the familiar knot around the held item. In the player studies the pickaxe is in focus and the sword is equipped. Moving focus never equips the pickaxe.
 

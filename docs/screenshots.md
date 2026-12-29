@@ -29,7 +29,7 @@ Both 26.4.1 and 26.3 were run for this set; the files below are the 26.4.1 captu
 | `hub.jpg`, `hub-title.jpg`, `title.jpg` | Hub (N) and the title screen entry | ui/02 |
 | `onboarding.jpg`, `onboarding-step2.jpg`, `onboarding-theme.jpg` | First-run card carousel | none |
 | `studio.jpg`, `echo.jpg`, `nexus.jpg` | Other screens | none, ui/03 |
-| `theme.jpg`, `theme-shape.jpg`, `theme-type.jpg`, `theme-motion.jpg` | Theme editor, each tab (Material / Shape / Type / Motion), Haunted Scythe preview, live contrast on the four scenes | ui/09 |
+| `theme.jpg`, `theme-shape.jpg`, `theme-type.jpg`, `theme-motion.jpg` | Theme editor, each tab (Material / Shape / Type / Motion), enchanted diamond sword preview, live contrast on the four scenes | ui/09 |
 | `theme-custom.jpg` | Thread hue set to 300° by a real mouse click on the Hue track: the theme becomes Custom, HUD and thumbnails follow live | ui/09 |
 | `theme-match.jpg` | "Match others to this hue" clicked: Selection, Glass and Shade take hue 300°, Danger keeps its own | ui/09 |
 | `theme-custom-shape.jpg` | Shape tab: square slot and sharp corners (keyboard), drawn by the real HUD and pennant | ui/09 |
@@ -131,7 +131,7 @@ alone. Sequences use the frozen animation clock (tile labels are milliseconds af
 |---|---|
 | `world-accent.jpg` | Follow the world: the same HUD at noon (no tint), dawn and dusk (warmer), midnight (cooler) next to midnight with the switch off, rain and thunder (greyer, slower shimmer), the Nether roof and the End. Deliberately subtle: at most 12% blend, contrast kept. The test logs the tint (`FFA45C@0.120` at dawn, `6F9DFF@0.102` at midnight, `9BA1AB@0.096 shimmer 0.60` in thunder) and asserts it is off with the switch off and with High contrast |
 | `durability-60.jpg`, `durability-low.jpg`, `durability-critical.jpg`, `durability-critical-reduced.jpg` | The knot's upper edges as a gauge: 60% left (lilac inlay centred on the top vertex), 12% (amber, soft breath), 4% (danger colour, faster pulse), the same steady with Reduced motion. Boots at 11% on the left use the same thresholds (amber percentage) |
-| `rare.jpg` | Selecting the Haunted Scythe (it has lore): light sweeping through the diamond (80 to 160 ms), then one sheen across the pennant's first line (200 to 360 ms) |
+| `rare.jpg` | Selecting the enchanted diamond sword (it is enchanted): light sweeping through the diamond (80 to 160 ms), then one sheen across the pennant's first line (200 to 360 ms) |
 | `hit.jpg` | 6 damage: hearts solid white until 140 ms, then a translucent ghost draining until about 520 ms; the 200-ms shiver is 1.2 gu and barely visible in stills |
 | `vignette.jpg`, `vignette-reduced.jpg`, `vignette-contrast.jpg` | Low health: the soft vignette breathing (strongest in the corners), static with Reduced motion, crisp borders with High contrast |
 | `direction-left.jpg`, `direction-right.jpg`, `direction-behind.jpg`, `direction-reduced.jpg` | `/damage ... at` a point to the east (left), west (right) and behind while facing south: the arc on that edge (behind: above the hotbar), fading in 250 ms; Reduced motion: a brief tint on that side |
@@ -172,14 +172,13 @@ moved). Reference: `docs/design/inventory.md` and its studies.
 
 | File | What it shows | Reference |
 |---|---|---|
-| `mock-vs-real.jpg` | The three studies beside the matching captures (Compact spacing, Paper, creative) | inventory-mock / -paper / -creative |
-| `inventory.jpg` | E pressed: card, pills, armour column, portal with the real player, offhand, crafting, Recipes, storage, hotbar on the lifted thread (default Comfortable spacing) | inventory-mock |
-| `tooltip.jpg`, `spacing-compact.jpg`, `spacing-airy.jpg` | The pickaxe inspected: ring, diamond, thread to the knot, Grenze tooltip with enchantments and lore; Compact matches the study 1:1 | inventory-mock |
+| `inventory.jpg` | E pressed: card, pills, armour column, portal with the real player, offhand, crafting, Recipes, storage, hotbar on the lifted thread (default Comfortable spacing) | none |
+| `tooltip.jpg`, `spacing-compact.jpg`, `spacing-airy.jpg` | The pickaxe inspected: ring, diamond, thread to the knot, Grenze tooltip with enchantments and lore; Compact matches the study 1:1 | none |
 | `carry.jpg`, `drag.jpg` | A stack on the cursor; drag-spread over three wells with the native split counts and remainder | spec "Slots and input" |
-| `crafting.jpg` | One log in the 2×2 grid, the result offered | inventory-mock |
+| `crafting.jpg` | One log in the 2×2 grid, the result offered | none |
 | `recipe-book.jpg` | The native recipe book docked left of the card | spec "Recipes" |
 | `keyboard-focus.jpg` | Keyboard focus on a storage well: double ring, diamond, thread | spec "Tab and Shift+Tab" |
-| `theme-paper.jpg`, `theme-ember.jpg`, `theme-tide.jpg`, `theme-orchard.jpg` | The other themes (Paper with the light mapping) | inventory-paper |
+| `theme-paper.jpg`, `theme-ember.jpg`, `theme-tide.jpg`, `theme-orchard.jpg` | The other themes (Paper with the light mapping) | none |
 | `high-contrast.jpg`, `paper-high-contrast.jpg`, `reduced-motion-first-frames.jpg` | High contrast (dark and Paper); Reduced motion caught right after E (no entrance) | spec "Motion and access" |
 | `1280x720-s2.jpg`, `1920x1080-s2.jpg`, `1920x1080-s4.jpg`, `2560x1440-s4.jpg`, `3440x1440-s3.jpg`, `854x480-s2.jpg` | Window sizes and GUI scales (the layout is in gu, so it keeps its proportions) | spec "Player layout" |
 | `creative.jpg`, `creative-tab.jpg`, `creative-search.jpg`, `creative-player.jpg` | Creative: Building Blocks with tabs, pages and scroll thumb; another tab; native search for `diamond`; the player tab with the destroy slot and Back to blocks | inventory-creative |
