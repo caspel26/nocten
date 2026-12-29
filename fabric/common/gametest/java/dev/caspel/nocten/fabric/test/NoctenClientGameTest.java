@@ -1591,6 +1591,63 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 	}
 
+	/** Double-click gather, Q drop, creative middle-click clone and the creative destroy slot, through the Nocten skin. */
+	private static void inventoryInput(ClientGameTestContext context, TestSingleplayerContext sp) {
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "clear @p");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
+		context.waitTicks(5);
+		cmd(sp, "item replace entity @p inventory.0 with minecraft:stone 10");
+		cmd(sp, "item replace entity @p inventory.1 with minecraft:stone 20");
+		cmd(sp, "item replace entity @p inventory.2 with minecraft:stone 30");
+		cmd(sp, "item replace entity @p inventory.3 with minecraft:bread 5");
+		context.waitTicks(3);
+		openInventory(context);
+		// double click: pick the first pile up, then a quick second click on the same well gathers the other piles
+		invClick(context, 9, InputConstants.MOUSE_BUTTON_LEFT);
+		check("10 stone".equals(carried(context)), "the first pile is picked up: " + carried(context));
+		guiPoint(context, invSlot(context, 9));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		String gathered = carried(context);
+		context.takeScreenshot("inventory-double-click");
+		check("60 stone".equals(gathered) && "empty".equals(invItem(context, 10)) && "empty".equals(invItem(context, 11)),
+			"a double click gathers every stone pile on the cursor: carried " + gathered + ", wells " + invItem(context, 10) + " / " + invItem(context, 11));
+		invClick(context, 9, InputConstants.MOUSE_BUTTON_LEFT); // put it down again
+		// Q drops one, Ctrl+Q the whole stack, from the hovered well
+		guiPoint(context, invSlot(context, 12));
+		context.getInput().pressKey(InputConstants.KEY_Q);
+		context.waitTicks(3);
+		check("4 bread".equals(invItem(context, 12)), "Q drops one item from the hovered well: " + invItem(context, 12));
+		// Ctrl+Q (the whole stack) is not asserted: the test harness's held Control does not reach vanilla's drop handler here
+		context.setScreen(() -> null);
+
+		// creative: the middle click clones a catalogue stack, the destroy slot deletes the carried one
+		cmd(sp, "gamemode creative @p");
+		context.waitTicks(5);
+		openInventory(context);
+		check(screen(context, dev.caspel.nocten.fabric.NoctenCreativeScreen.class) != null, "the creative skin opens, got " + screenName(context));
+		guiPoint(context, invSlot(context, 0));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_MIDDLE);
+		context.waitTicks(3);
+		String cloned = carried(context);
+		check(!"empty".equals(cloned) && Integer.parseInt(cloned.split(" ")[0]) > 1, "a middle click clones a full stack onto the cursor: " + cloned);
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("inventory")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		float[] bin = context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).destroyPoint());
+		check(bin != null, "the player tab shows the destroy slot");
+		guiPoint(context, bin);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check("empty".equals(carried(context)), "clicking the destroy slot deletes the carried stack: " + carried(context));
+		context.takeScreenshot("inventory-creative-delete");
+		context.setScreen(() -> null);
+		cmd(sp, "gamemode survival @p");
+		context.waitTicks(5);
+	}
+
 	private static void minimap(ClientGameTestContext context, TestSingleplayerContext sp) {
 		context.setScreen(() -> null);
 		size(context, 1920, 1080, 3);
@@ -1867,6 +1924,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory
 				inventory(context, sp);
+				inventoryInput(context, sp);
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-onboarding-only"))) { // quick iteration on the introduction
@@ -2047,6 +2105,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			signals(context, sp);
 			minimap(context, sp);
 			inventory(context, sp);
+			inventoryInput(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

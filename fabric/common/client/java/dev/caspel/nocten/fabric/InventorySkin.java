@@ -1344,6 +1344,12 @@ final class InventorySkin {
 
 	int hoveredIndex() { return hoveredIdx; }
 
+	/** GUI-unit centre of the creative destroy slot, or null when it is not shown (test hook). */
+	float[] destroyPoint() {
+		for (int i = 0; i < slotCount; i++) if (kind[i] == K_DESTROY) return new float[] {sx[i] * s, sy[i] * s};
+		return null;
+	}
+
 	/** The body yaw of the portal model, in degrees (test hook). */
 	double poseYaw() { return pose.bodyYaw(); }
 

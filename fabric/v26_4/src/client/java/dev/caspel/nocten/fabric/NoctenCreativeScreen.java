@@ -71,6 +71,7 @@ public class NoctenCreativeScreen extends CreativeModeInventoryScreen implements
 	/** Test hooks. */
 	public float[] slotPoint(int menuIndex) { return skin.slotPoint(menuIndex); }
 	public float[] controlPoint(String name) { return skin.controlPoint(name); }
+	public float[] destroyPoint() { return skin.destroyPoint(); }
 	public int hoveredIndex() { return skin.hoveredIndex(); }
 	public int focusedTarget() { return skin.focusedTarget(); }
 	public int page() { return skin.page(); }
