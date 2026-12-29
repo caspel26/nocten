@@ -159,3 +159,11 @@ they are not a match for the Fabric look and do not hide the vanilla hotbar.
    the Nocten menu is reachable with N, from the pause menu, and from the add-on settings.
 5. Not run in game: HUD Studio, Prism, Echo, Pulse, Shift, combat, critical health, mounts, multiplayer, the
    release jar in a normal LabyMod installation.
+
+## Dev client start (2026-12-29)
+
+`cd labymod && ./gradlew :game-runner:client_v26.3` was started once with a 110 s timeout (the process was ended by the
+timeout, nothing else was touched). The client starts without credentials; the log shows `Initializing Addon nocten
+v0.1.0-dev` and no Nocten error, with LabyMod's own unrelated warnings (launcher not running, Discord, a missing asset
+index). **Nothing was looked at or clicked in that window**, so this only shows that the addon loads in a real LabyMod
+dev client; the three-step introduction, the new Pulse and Echo entrances and the thread change are not verified there.
