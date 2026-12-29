@@ -35,7 +35,7 @@ In-game evidence: Fabric 26.4.1 and 26.3, client game test, real framebuffer cap
 - ui/07 reads "For 26.2" and "needs 26.5": Nocten only names versions whose pack format it knows from the game jars (26.3, 26.4), so other formats read "For before 26.3" or "needs newer than 26.4".
 - ui/09's hue reads 300° for #B9A0E7; the real hue of #B9A0E7 is 261°, which is what the editor shows.
 - ui/09's slider knobs sit at uneven places for 100%; Nocten's Material sliders run 0-200% (Blur 0-10), so 100% and 5 sit in the middle.
-- LabyMod: the new mixins (Prism reload, theme blur radius) compile in the LabyMod build but are not registered in its mixin config (labymod/ belongs to another agent), so there Prism shows and stores mixes but does not apply them, and Blur uses the vanilla radius.
+- LabyMod: Prism reload and theme blur are now ported as `MixinPackRepository` / `MixinOptionsBlur` next to the other LabyMod mixins (compiled; never run in a LabyMod window, so whether LabyMod applies them is unverified).
 - The selection node is a diamond on the thread; the prototype draws the thread itself rising into the diamond ("knot"). At 1080p the difference is about one pixel at the bottom tip.
 - "Search 27 settings" in ui/08 is a count; Nocten now counts every row you can search (33 with one saved server).
 - The Settings toggles are now 24 x 10 gu switches (audit #22) instead of the bare line-and-diamond of ui/08; the
@@ -329,8 +329,9 @@ Captures: `docs/assets/ingame/inventory/`.
 **Deviations and weak points (honest).**
 - The default card is wider than the study because the default HUD spacing is Comfortable (the spec's rule); the
   study matches at Compact.
-- Recipe book: the book stays at its native position and the card docks beside it, so the pair is not exactly centred;
-  with the book open the tooltip falls back to cursor placement and can cover part of the card.
+- Recipe book: the native book is drawn displaced (its pointer mapped back) so that [book + card] is centred, and the
+  tooltip then fits on the right of the card. The book itself is vanilla grey (native widget, not re-skinned: a
+  re-skin means drawing our own recipe book). On windows too narrow for the pair the old docking applies.
 - The creative search text is drawn by the native EditBox in the Minecraft font (kept native on purpose).
 - Creative tooltips use the plain item tooltip on 26.4 (vanilla's creative extras such as the tab names in Search are
   missing there); 26.3 uses the creative screen's own lines.
@@ -338,8 +339,9 @@ Captures: `docs/assets/ingame/inventory/`.
 - Not implemented: the 90 ms close fade, the 120 ms focus/thread crossfade (the connector snaps), long-translation
   title/pill collision beyond moving the pills up, slots that mods add to the player inventory (beyond vanilla's 46
   they are not shown), modded widgets added to the vanilla inventory screen (not drawn).
-- Double-click gather, drop modifiers, middle-click clone and creative delete were not exercised by the test (they run
-  through the unchanged native handlers, but that is not proof). Number keys and F are tested; Q is not.
+- Double-click gather, Q, creative middle-click clone and the creative destroy slot are now exercised by the game test
+  (`inventoryInput`, 26.4). Ctrl+Q (whole stack) is not asserted: the harness's held Control did not reach vanilla's
+  drop handler (the stack lost one item), so that case is unproven either way. Number keys and F were tested before.
 - LabyMod: compiles with the same shared skin and mixins (`cd labymod && ./gradlew build`), not run in a LabyMod client.
 
 **Verification (2026-12-29, inventory).** `./gradlew :core:test :fabric-26.4:build :fabric-26.3:build` passes (new
@@ -386,3 +388,16 @@ in a client on this development machine (a desktop VM with software GL, so absol
   the minimap rasterisation and caching per-frame text widths. The test only guards against regressions
   (6 ms at rest, 9 ms switching).
 - Sounds: still never listened to by a person; the test only asserts the calls happen.
+
+
+## Follow-up pass (2026-12-29, after the overnight pass)
+
+| Area | Change | Evidence |
+|---|---|---|
+| Inventory character | Drag in the portal turns the character (`core/ModelPose`: 2.2 deg per GUI unit, flick inertia, critically damped spring back to front, double click faces front); breathing sway of about 3 deg and 1 deg; the head follows the pointer only while the body faces front. Reduced motion: no sway, no inertia, no spring (it stays where it was left; double click resets), the head still follows the pointer. Drawn through `g.entity` with Nocten's own angles on 26.3 and 26.4. | 6 unit tests; game test checks the yaw changes by more than 40 deg, settles under 4 deg after a release and that nothing is picked up; captures `inventory-model-rest/turned/settled` looked at (26.4). |
+| Recipe book | Book + card are centred as a pair; the tooltip no longer covers the character. | Capture `inventory-recipe-book` looked at (26.4). The book's own hover tooltips were not checked. |
+| Thread | `Ui.bar` draws a `stroke` sprite with a smoothstep edge: bilinear sampling anti-aliases the rotated edge (the pipeline has no multisampling). | 3x zoom before/after looked at (26.4). Cost per frame not re-profiled. |
+| Tests | Double-click gather, Q, creative middle-click and destroy slot. | Game test passes on 26.4. |
+| LabyMod | Prism and blur mixins ported; HudBridge uses the new character renderer. | `cd labymod && ./gradlew build` passes; not run in a client. |
+
+Still not done: a re-skinned recipe book, GPU time, LabyMod in a window, Ctrl+Q.

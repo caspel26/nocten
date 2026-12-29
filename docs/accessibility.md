@@ -107,3 +107,10 @@ move between the five cards, a click picks one, Enter goes on. Step 2: Up and Do
 and Motion, Left and Right change the value. Step 3: the real slot keys, scroll and the Nexus key. Esc skips and leaves
 every setting as it was; each choice is narrated when Minecraft's narrator is on. With Reduced motion the opening is 0.5 s
 of fades, the cards do not travel and the thread of Pulse and Echo is drawn at once. The theme-card names are not part of the contrast report (not measured).
+
+
+## Inventory character
+
+Turning the character is a pointer-only extra: drag in the portal, double click to face front. Nothing depends on it.
+With Reduced motion the breathing, the flick inertia and the return spring are off: the character stays where it was
+left until a double click. The keyboard cannot turn it (a documented gap; there is no information in the rotation).
