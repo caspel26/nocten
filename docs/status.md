@@ -399,5 +399,7 @@ in a client on this development machine (a desktop VM with software GL, so absol
 | Thread | `Ui.bar` draws a `stroke` sprite with a smoothstep edge: bilinear sampling anti-aliases the rotated edge (the pipeline has no multisampling). | 3x zoom before/after looked at (26.4). Cost per frame not re-profiled. |
 | Tests | Double-click gather, Q, creative middle-click and destroy slot. | Game test passes on 26.4. |
 | LabyMod | Prism and blur mixins ported; HudBridge uses the new character renderer. | `cd labymod && ./gradlew build` passes; not run in a client. |
+| Hotbar fit | The item under the node is drawn at 90 % (an icon's corners reach 16 against the diamond's 15) and the neighbours ease up to 2.6 gu outwards; the effect follows the node while it travels. | Capture `spacing-comfortable-1920x1080-s3` before/after looked at (26.4). Not re-profiled. |
+| Logo | Astra reviewed the logo and proposed two polishes (A Close, B Open) with the Axis geometry untouched; nothing was adopted in `brand/` (the owner decides). | `docs/design/logo/review.md` and `contact.png` read; the SVGs were not opened one by one. |
 
 Still not done: a re-skinned recipe book, GPU time, LabyMod in a window, Ctrl+Q.

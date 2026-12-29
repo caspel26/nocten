@@ -293,9 +293,15 @@ final class NoctenHud {
 				g.pose().popMatrix();
 			}
 			double grow = travel ? 1 + 0.14 * breathe : 1;
-			int ix = cx + (int) Math.round((lay.slotX(s) - 8 * grow) * u);
-			int iy = (int) Math.round((lay.slotY(s) - 8 * grow) * u);
-			if (!inv) item(g, mc, st, ix, iy, u * grow);
+			// Fit: an icon's corners (a sword's tip and hilt, a bow's ends) reach |x|+|y| = 16 and the node's diamond only
+			// holds 15, so the item under the node is drawn at 90 %; the neighbours make room by easing 1.3 gu outwards.
+			double dn = Math.abs(lay.slotX(s) - nodeX), pitch = Math.max(1, lay.pitch());
+			double under = Ease.inOutSine(Math.max(0, 1 - dn / (0.6 * pitch)));
+			double push = Math.signum(lay.slotX(s) - nodeX) * 2.6 * Math.max(0, 1 - dn / (2 * pitch)) * Math.min(1, dn / (0.5 * pitch));
+			double fit = grow * (1 - 0.10 * under);
+			int ix = cx + (int) Math.round((lay.slotX(s) + push - 8 * fit) * u);
+			int iy = (int) Math.round((lay.slotY(s) - 8 * fit) * u);
+			if (!inv) item(g, mc, st, ix, iy, u * fit);
 		}
 		if (inv) {
 			g.pose().popMatrix();
