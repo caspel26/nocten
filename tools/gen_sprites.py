@@ -112,6 +112,17 @@ for scene in ["day", "snow", "night", "combat"]:
 from PIL import ImageFilter
 save("fade_v", ramp(4, 128, horizontal=False))
 
+# A stroke cross-section for lines at any angle (Ui.bar): the GUI pipeline has no multisampling, so the edges are
+# drawn as a 20 % smoothstep ramp that bilinear sampling keeps soft when the quad is rotated. Half coverage sits at
+# 10 % and 90 %, so a quad 1.25x the wanted thickness shows exactly that thickness.
+def smoothstep(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
+stroke = Image.new("RGBA", (4, 128), (255, 255, 255, 0))
+for yy in range(128):
+    t = (yy + 0.5) / 128
+    a = smoothstep(t / 0.2) * smoothstep((1 - t) / 0.2)
+    for xx in range(4): stroke.putpixel((xx, yy), (255, 255, 255, round(255 * a)))
+save("stroke", stroke)
+
 def soft(w, h, r, blur):
     """A rounded rectangle blurred outwards: soft shadows and local text backing. Nine-sliced, so it stretches."""
     pad = blur * 2

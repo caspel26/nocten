@@ -275,7 +275,12 @@ final class Ui {
 		g.pose().pushMatrix();
 		g.pose().translate(x0, y0);
 		g.pose().rotate((float) Math.atan2(dy, dx));
-		rect(g, 0, -th / 2, len, th, argb);
+		// the "stroke" sprite has soft edges (half coverage at 10 % / 90 %), so 1.25x th shows th and bilinear sampling
+		// anti-aliases the rotated edge; the plain rect stayed as a stair of pixels
+		float h = th * 1.25f;
+		g.pose().translate(0, -h / 2);
+		g.pose().scale(len, h);
+		sprite(g, "stroke", 0, 0, 1, 1, argb);
 		g.pose().popMatrix();
 	}
 

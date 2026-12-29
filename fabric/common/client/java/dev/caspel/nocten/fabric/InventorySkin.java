@@ -144,6 +144,8 @@ final class InventorySkin {
 	private long openedAt = -1;
 	private long lastNanos;
 	private double dt;
+	/** GUI units the native recipe book is displaced to centre it with the card (0 when closed or narrow). */
+	private double bookDx;
 	private InventoryPalette pal;
 	/** The player's turn in the portal: drag to spin, double click to face front (core ModelPose). */
 	private final dev.caspel.nocten.core.ModelPose pose = new dev.caspel.nocten.core.ModelPose();
@@ -203,8 +205,17 @@ final class InventorySkin {
 		knotX = hx[Math.clamp(sel, 0, 8)];
 		knotY = (float) (hy[Math.clamp(sel, 0, 8)] - 15 * u / s);
 		double shift = 0;
+		bookDx = 0;
 		float[] book = bookBounds();
-		if (book != null && !bookNarrow()) shift = InventoryLayout.dockShift(W, hud.pitch(), (book[0] + book[2]) / s);
+		if (book != null && !bookNarrow()) {
+			// vanilla centres [book + its own 176-wide inventory]; the Nocten card is wider, so centre [book + card] instead:
+			// the book is drawn (and its input mapped) displaced, and the card docks 8 gu beside it
+			double bl = book[0] / s, bw = book[2] / s;
+			InventoryLayout.Box c0 = new InventoryLayout(W, hud.pitch()).card();
+			double pairW = bw + 8 + c0.w(), pairL = (W - pairW) / 2;
+			if (pairL >= 8) bookDx = pairL - bl;
+			shift = InventoryLayout.dockShift(W, hud.pitch(), bl + bookDx + bw);
+		}
 		lay = new InventoryLayout(W, hud.pitch(), shift);
 		Themes.Colors c = Ui.colors();
 		boolean paper = NoctenState.settings().active().theme() == Themes.PAPER;
@@ -303,7 +314,8 @@ final class InventorySkin {
 	/** The point vanilla should see for a pointer at GUI (x, y). Writes {x, y} into {@code out}. */
 	void map(double x, double y, double[] out) {
 		float[] book = bookBounds();
-		if (book != null && x >= book[0] && x < book[0] + book[2] && y >= book[1] && y < book[1] + book[3]) { out[0] = x; out[1] = y; return; }
+		double dx = bookDx * s; // the book is drawn displaced: its pointer is shifted back to where vanilla thinks it is
+		if (book != null && x >= book[0] + dx && x < book[0] + dx + book[2] && y >= book[1] && y < book[1] + book[3]) { out[0] = x - dx; out[1] = y; return; }
 		double gx = x / s, gy = y / s;
 		int i = slotAt(gx, gy);
 		if (forced != null) {
@@ -736,7 +748,10 @@ final class InventorySkin {
 		RecipeBookComponent<?> b = book();
 		if (b != null && b.isVisible()) {
 			g.nextStratum();
-			host.drawBook(g, mouseX, mouseY);
+			g.pose().pushMatrix();
+			g.pose().translate((float) (bookDx * s), 0);
+			host.drawBook(g, mouseX - Math.round((float) (bookDx * s)), mouseY);
+			g.pose().popMatrix();
 		}
 
 		// ---- tooltip ----
