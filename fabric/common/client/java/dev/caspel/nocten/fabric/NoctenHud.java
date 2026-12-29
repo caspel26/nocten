@@ -74,7 +74,7 @@ final class NoctenHud {
 	private static final java.lang.management.ThreadMXBean THREADS = java.lang.management.ManagementFactory.getThreadMXBean();
 
 	/** Starts (or stops) recording the CPU and wall time of each HUD extraction on the render thread. */
-	public static void profile(boolean on) { profiling = on; costN = 0; java.util.Arrays.fill(LAP, 0); }
+	public static void profile(boolean on) { profiling = on && THREADS.isCurrentThreadCpuTimeSupported(); costN = 0; java.util.Arrays.fill(LAP, 0); }
 
 	/** Sorted CPU times (ns) of the last up-to-1024 HUD extractions (thread CPU time, not wall time). */
 	public static long[] extractionCosts() { return sorted(cost); }
@@ -93,6 +93,9 @@ final class NoctenHud {
 	private static long lapT, baseline, baselineN;
 
 	/** Mean ms the engine itself needs for 470 plain fills (a calibration of this machine), or 0. */
+	/** Frames recorded since profiling started (not capped at the ring size). */
+	public static long frames() { return costN; }
+
 	public static double baselineMillis() { return baselineN == 0 ? 0 : baseline / 1e6 / baselineN; }
 
 	private static void lap(int i) {

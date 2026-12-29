@@ -375,6 +375,8 @@ public final class NoctenState {
 
 	public static long[] drawCounts() { return Ui.drawn.clone(); }
 
+	public static long hudFrames() { return NoctenHud.frames(); }
+
 	public static double hudBaseline() { return NoctenHud.baselineMillis(); }
 
 	public static double[] hudSections() { return NoctenHud.sectionMillis(); }

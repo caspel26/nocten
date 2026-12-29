@@ -688,9 +688,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			long[] us = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudCosts());
 			long[] wl = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudWall());
 			double[] sec = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudSections());
+			long frames = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudFrames());
 			long[] d1 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.drawCounts());
 			System.out.printf("PROFILE calibration: 470 plain fills with a matrix push each cost %.3f ms on this machine%n", (Double) context.computeOnClient(c -> (Double) dev.caspel.nocten.fabric.NoctenState.hudBaseline()));
-			System.out.printf("PROFILE primitives %s per frame: fills %.0f, sprites %.0f, texts %.0f%n", names[k], (d1[0] - d0[0]) / (double) us.length, (d1[1] - d0[1]) / (double) us.length, (d1[2] - d0[2]) / (double) us.length);
+			System.out.printf("PROFILE primitives %s per frame: fills %.0f, sprites %.0f, texts %.0f%n", names[k], (d1[0] - d0[0]) / (double) frames, (d1[1] - d0[1]) / (double) frames, (d1[2] - d0[2]) / (double) frames);
 			System.out.printf("PROFILE sections %s (mean ms per frame): thread %.3f, node+items %.3f, extras %.3f, nexus+pennant %.3f%n", names[k], sec[2], sec[3], sec[4], sec[5]);
 			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.profileHud(false));
 			int n = us.length;
@@ -1058,8 +1059,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		// 4. Hit: the thread shivers, the hearts hold white 140 ms and drain as a ghost over 380 ms; low health: the vignette.
 		// A hit inside the 20-tick immunity that follows a previous one is ignored by the game (or only the excess counts), which is
 		// the likely cause of the two old timeouts here: wait for the immunity to end, then the check can be exact again.
-		until(context, c -> c.player.invulnerableTime <= 0 && c.player.hurtTime == 0, 80, "the end of the damage immunity");
-		context.waitTicks(4);
+		until(context, c -> c.player.hurtTime == 0, 80, "the end of the hurt animation");
+		context.waitTicks(24); // the immunity is 20 ticks (the field is private)
 		freeze(context);
 		float healthBefore = context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount());
 		cmd(sp, "damage @p 6 minecraft:magic");
