@@ -555,6 +555,11 @@ final class NoctenHud {
 
 	/** Pushes inventory changes into the controller as events, not every frame. */
 	private static SlotSwitchController synced;
+	/** Tooltip models per hotbar slot, rebuilt only when the stack, the language or the advanced-tooltips option changes. */
+	private static final ItemStack[] lmStack = new ItemStack[9];
+	private static final LoreModel[] lm = new LoreModel[9];
+	private static final long[] lmHash = new long[9];
+	private static Object lmKey;
 
 	private static void sync(Minecraft mc, Player p, SlotSwitchController ctl, int sel, long now) {
 		if (ctl != synced) { // a new controller (settings or profile changed) starts empty: refill it
@@ -563,10 +568,18 @@ final class NoctenHud {
 			synced = ctl;
 			trail.jump(ctl.nodeX());
 		}
+		Object key = java.util.List.of(mc.getLanguageManager().getSelected(), mc.options.advancedItemTooltips, mc.level == null ? 0 : System.identityHashCode(mc.level));
+		boolean rebuild = !key.equals(lmKey);
+		lmKey = key;
 		for (int i = 0; i < 9; i++) {
 			ItemStack st = p.getInventory().getItem(i);
-			LoreModel m = st.isEmpty() ? null : model(mc, p, st);
-			long hash = m == null ? 0 : m.contentHash();
+			if (rebuild || lmStack[i] == null || !ItemStack.matches(lmStack[i], st)) { // only when the stack (item, components, count) changed
+				lmStack[i] = st.copy();
+				lm[i] = st.isEmpty() ? null : model(mc, p, st);
+				lmHash[i] = lm[i] == null ? 0 : lm[i].contentHash();
+			}
+			LoreModel m = lm[i];
+			long hash = lmHash[i];
 			if (shown[i] == null) {
 				ctl.setItem(i + 1, m, now - 100000); // initial fill, no preview
 				shown[i] = st.copy();
@@ -601,11 +614,9 @@ final class NoctenHud {
 
 	static LoreModel model(Minecraft mc, Player p, ItemStack st) {
 		List<Component> tip = st.getTooltipLines(Item.TooltipContext.of(mc.level), p, TooltipFlag.NORMAL);
-		LoreModel.Segment name = segments(tip.get(0)).stream().findFirst().orElse(new LoreModel.Segment("", 0xFFFFFF, false, false));
 		List<List<LoreModel.Segment>> lines = new ArrayList<>();
 		for (int i = 1; i < tip.size(); i++) lines.add(segments(tip.get(i)));
-		List<LoreModel.Segment> nm = segments(tip.get(0));
-		return LoreModel.parse(merge(nm), lines);
+		return LoreModel.parse(merge(segments(tip.get(0))), lines);
 	}
 
 	private static LoreModel.Segment merge(List<LoreModel.Segment> segs) {

@@ -195,6 +195,21 @@ final class InventorySkin {
 	// geometry
 	// =====================================================================================================
 
+	private Themes.Colors palColors;
+	private boolean palPaper, palHc, palBlur;
+	private InventoryLayout cachedLay;
+	private double cachedW;
+	private double cachedPitch, cachedShift;
+
+	/** The layout for these inputs, rebuilt only when the width, pitch or dock shift changes. */
+	private InventoryLayout layout(double w, double pitch, double shift) {
+		if (cachedLay == null || w != cachedW || pitch != cachedPitch || shift != cachedShift) {
+			cachedLay = new InventoryLayout(w, pitch, shift);
+			cachedW = w; cachedPitch = pitch; cachedShift = shift;
+		}
+		return cachedLay;
+	}
+
 	private void geometry(GuiGraphicsExtractor g) {
 		s = g.guiHeight() / 360f;
 		W = g.guiWidth() / s;
@@ -221,15 +236,19 @@ final class InventorySkin {
 			// vanilla centres [book + its own 176-wide inventory]; the Nocten card is wider, so centre [book + card] instead:
 			// the book is drawn (and its input mapped) displaced, and the card docks 8 gu beside it
 			double bl = book[0] / s, bw = book[2] / s;
-			InventoryLayout.Box c0 = new InventoryLayout(W, hud.pitch()).card();
+			InventoryLayout.Box c0 = layout(W, hud.pitch(), 0).card();
 			double pairW = bw + 8 + c0.w(), pairL = (W - pairW) / 2;
 			if (pairL >= 8) bookDx = pairL - bl;
 			shift = InventoryLayout.dockShift(W, hud.pitch(), bl + bookDx + bw);
 		}
-		lay = new InventoryLayout(W, hud.pitch(), shift);
+		lay = layout(W, hud.pitch(), shift);
 		Themes.Colors c = Ui.colors();
 		boolean paper = NoctenState.settings().active().theme() == Themes.PAPER;
-		pal = InventoryPalette.of(c, paper, Ui.highContrast(), mc.options.getMenuBackgroundBlurriness() >= 1);
+		boolean hc = Ui.highContrast(), blur = mc.options.getMenuBackgroundBlurriness() >= 1;
+		if (pal == null || !c.equals(palColors) || paper != palPaper || hc != palHc || blur != palBlur) { // only when an input changed
+			pal = InventoryPalette.of(c, paper, hc, blur);
+			palColors = c; palPaper = paper; palHc = hc; palBlur = blur;
+		}
 		place();
 	}
 

@@ -61,7 +61,7 @@ final class StatusRows {
 			double x = lay.heartX(i), y = lay.rowY(x);
 			if (shake) y += Math.round(Math.sin(i * 7 + t * 18)) * 0.7;
 			double v = hp / unit - i, gv = ghost / unit - i;
-			String s = v >= 1 ? "heart_" + kind : v >= 0.5 ? "heart_" + kind + "_half" : "heart_empty";
+			String s = v >= 1 ? ids(kind)[0] : v >= 0.5 ? ids(kind)[1] : "heart_empty";
 			double pop = i >= healed0 && i <= healed1 ? dev.caspel.nocten.core.Ease.swell(dev.caspel.nocten.core.Ease.stagger(now - healAt, i - healed0, 0, 35, 260)) : 0;
 			if (pop > 0 && !reduced) sprite(g, s, cx, x, y, u, 1 + 0.3 * pop, tint, true);
 			else sprite(g, s, cx, x, y, u, tint, true);
@@ -88,16 +88,23 @@ final class StatusRows {
 		// Food, emptied from the left like vanilla. A ridden animal shows its own health instead (vanilla row, lifted).
 		if (!(p.getVehicle() instanceof LivingEntity)) {
 			int food = p.getFoodData().getFoodLevel();
-			String f = p.hasEffect(MobEffects.HUNGER) ? "food_low" : "food_full";
+			String[] f = p.hasEffect(MobEffects.HUNGER) ? FOOD_LOW : FOOD_FULL;
 			for (int i = 0; i < 10; i++) {
 				double x = lay.foodX(i), v = food / 2.0 - (9 - i);
-				sprite(g, v >= 1 ? f : v >= 0.5 ? f + "_half" : "food_empty", cx, x, lay.rowY(x), u, Ui.WHITE, true);
+				sprite(g, v >= 1 ? f[0] : v >= 0.5 ? f[1] : "food_empty", cx, x, lay.rowY(x), u, Ui.WHITE, true);
 			}
 		}
 	}
 
 	private static String fmt(float v) {
 		return Math.abs(v - Math.round(v)) < 0.05 ? Integer.toString(Math.round(v)) : String.format(Locale.ROOT, "%.1f", v);
+	}
+
+	private static final String[] FOOD_FULL = {"food_full", "food_full_half"}, FOOD_LOW = {"food_low", "food_low_half"};
+	private static final java.util.Map<String, String[]> HEART_IDS = new java.util.HashMap<>();
+	/** {full, half} sprite names for a heart kind, built once per kind. */
+	private static String[] ids(String kind) {
+		return HEART_IDS.computeIfAbsent(kind, k -> new String[] {"heart_" + k, "heart_" + k + "_half"});
 	}
 
 	/** A 9x9 gu sprite centred on (x, y) gu, snapped to whole pixels, with the prototype's 1 gu dark shadow. */

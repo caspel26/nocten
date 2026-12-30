@@ -294,7 +294,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                 bool(data, p + "worldMarkers", d.worldMarkers()), bool(data, p + "radar", d.radar()));
     }
 
-    private static boolean validId(String id) { return id.matches("[a-zA-Z0-9_-]{1,48}"); }
+    private static final java.util.regex.Pattern VALID_ID = java.util.regex.Pattern.compile("[a-zA-Z0-9_-]{1,48}");
+    private static boolean validId(String id) { return VALID_ID.matcher(id).matches(); }
 
     private static int integer(Properties p, String key, int fallback) {
         try { return Integer.parseInt(p.getProperty(key, "").strip()); }

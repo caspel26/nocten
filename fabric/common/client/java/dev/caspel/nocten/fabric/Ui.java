@@ -165,9 +165,10 @@ final class Ui {
 		g.pose().translate(x, y);
 		g.pose().scale(k, k);
 		int col = Fx.apply(argb);
-		if ((col >>> 24) != 0) g.text(f(), c(s, st), 0, 0, col, shadow);
+		Component comp = c(s, st); // one Component for the draw and the measure
+		if ((col >>> 24) != 0) g.text(f(), comp, 0, 0, col, shadow);
 		g.pose().popMatrix();
-		return width(s, st, k);
+		return f().width(comp) * k;
 	}
 
 	static void textRight(GuiGraphicsExtractor g, String s, float right, float y, float k, int argb, Style st) {
@@ -234,7 +235,8 @@ final class Ui {
 
 	static void diamond(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "diamond", cx - size / 2, cy - size / 2, size, size, argb); }
 	static void diamondRing(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "diamond_ring", cx - size / 2, cy - size / 2, size, size, argb); }
-	static void icon(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) { spriteF(g, "icon_" + name, x, y, size, size, argb); }
+	static void icon(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) { spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, argb); }
+	private static final java.util.Map<String, String> ICONS = new java.util.HashMap<>();
 	static void mark(GuiGraphicsExtractor g, float x, float y, float size) { spriteF(g, "mark", x, y, size, size, WHITE); }
 	static void caret(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "caret", cx - size / 2, cy - size / 2, size, size, argb); }
 
@@ -343,6 +345,12 @@ final class Ui {
 		int a = hc ? 0xFF : Math.max(0xC0, tinted(0xE6));
 		glassShape(g, x, y, w, h, alpha(a, fill), alpha(hc ? 0x90 : edge(0x1A), 0xFFFFFF));
 		rect(g, x + 5, y + 0.5f, w - 10, 0.5f, alpha(edge(0x26), 0xFFFFFF));
+		if (!hc && w > 60) { // the signature: a short lit thread on the top edge, with its diamond node
+			float cx = x + w / 2, half = Math.min(w * 0.3f, 90);
+			if (Fx.lights()) Fx.glowLine(g, cx - half, y + 0.4f, cx + half, y + 0.4f, 4, alpha(0.16f, c.structure()));
+			rect(g, cx - half, y + 0.2f, half * 2, 0.7f, alpha(0x80, c.structure()));
+			diamond(g, cx, y + 0.5f, 3.2f, alpha(0xE0, c.selection()));
+		}
 	}
 
 	/** Outline of a keyboard focus: 1 gu in the selection colour, 2 gu outside the control (audit #11). */
@@ -533,7 +541,7 @@ final class Ui {
 
 	/** One of the small line icons (search, close, check, folder), tinted. */
 	static void icon2(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) {
-		spriteF(g, "icon_" + name, x, y, size, size, argb);
+		spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, argb);
 	}
 
 	/** Brand lockup: the Axis mark, the name, and "by Caspel". */

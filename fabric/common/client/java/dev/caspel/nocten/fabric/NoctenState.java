@@ -129,10 +129,18 @@ public final class NoctenState {
 	 */
 	public static Settings settings() {
 		Settings s = draft != null ? draft : settings;
-		if (previewProfile != null && !previewProfile.equals(s.activeProfile()) && s.profiles().containsKey(previewProfile))
-			return new Settings(previewProfile, s.profiles());
+		if (previewProfile != null && !previewProfile.equals(s.activeProfile()) && s.profiles().containsKey(previewProfile)) {
+			if (previewBase != s || !previewProfile.equals(previewKey)) { // one Settings per (base, profile), not one per call
+				previewCached = new Settings(previewProfile, s.profiles());
+				previewBase = s;
+				previewKey = previewProfile;
+			}
+			return previewCached;
+		}
 		return s;
 	}
+	private static Settings previewBase, previewCached;
+	private static String previewKey;
 
 	/** Profile the Theme editor is previewing (audit #26), or null. Shift keeps switching the real active profile. */
 	private static String previewProfile;
@@ -227,16 +235,27 @@ public final class NoctenState {
 	/** The theme in effect: the profile's style, or the browsed preset with the profile's material, shape and type. */
 	public static dev.caspel.nocten.core.ThemeStyle style() {
 		var s = settings().active().style();
-		return preview != null && preview != s.base() ? s.withBase(preview) : s;
+		if (preview == null || preview == s.base()) return s;
+		if (styleSrc != s || styleBase != preview) { styleSrc = s; styleBase = preview; styleCached = s.withBase(preview); }
+		return styleCached;
 	}
+
+	private static dev.caspel.nocten.core.ThemeStyle styleSrc, styleCached;
+	private static dev.caspel.nocten.core.Themes styleBase;
 
 	/** Theme name for the pause rail and the hub: the preset's name, or "Custom". */
 	static String themeName() { return style().displayName(); }
 	/** The theme's colours as they are (editors and tests read these). */
-	public static dev.caspel.nocten.core.Themes.Colors colors() { return style().colors(); }
+	public static dev.caspel.nocten.core.Themes.Colors colors() {
+		var st = style();
+		if (st != colorsOf) { colorsCached = st.colors(); colorsOf = st; } // ThemeStyle is immutable: derive the palette once per instance
+		return colorsCached;
+	}
+	private static dev.caspel.nocten.core.ThemeStyle colorsOf;
+	private static dev.caspel.nocten.core.Themes.Colors colorsCached;
 
 	/** The colours to draw with: {@link #colors()}, crossfading for 250 ms after a theme change. */
-	static dev.caspel.nocten.core.Themes.Colors shownColors() { return Crossfade.colors(style().colors()); }
+	static dev.caspel.nocten.core.Themes.Colors shownColors() { return Crossfade.colors(colors()); }
 
 	/**
 	 * Theme changes crossfade over 250 ms on the HUD and in every screen (impact pass). Continuous edits (a hue drag,

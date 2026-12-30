@@ -268,8 +268,8 @@ Read against `ui/*.png`, the audit and fresh captures of every screen (26.4.1, 1
 **Verification (2026-12-29).** `./gradlew :core:test :fabric-26.4:build :fabric-26.3:build` passes; the full client game
 test passes on 26.4.1 and 26.3 (`spacing` included), and `cd labymod && ./gradlew build` passes. Two earlier full runs
 stopped at the signals scenario's "timed out waiting for the hit" (health still above 14.5 within 40 ticks after
-`/damage @p 6 magic`); the spacing scenario now ends with full health and no absorption, and the wait also accepts the
-hurt flash. The cause was not proven; if it returns, the assertion message now prints the health and absorption first.
+`/damage @p 6 magic`). The hit check is exact again (health and absorption fall by exactly 6, seen within 40 ticks); see
+the 2026-12-30 note on the signals test below.
 
 ## Inventory (2026-12-29)
 
@@ -423,3 +423,29 @@ Still not done: GPU time, LabyMod in a window (the tint, Prism and blur mixins a
 - **Minimap and inventory**: see their sections (four-neighbour relief, label layout, cave mode; tooltip placement, extras tray, foreign widgets, close fade).
 - Game test passes on 26.4.1 and 26.3 after the merge of all of the above; `:core:test` and the LabyMod build pass. The shared test no longer names `Slot.Section`, which does not exist on 26.3.
 - Not done this session: Theme/Prism/Studio entrance review frame by frame, hotbar anti-aliasing, signals-test tolerance, sounds and GPU time (see docs/NEXT.md).
+
+## Per-frame cost pass (2026-12-30)
+
+- Hotbar tooltip/LoreModel is rebuilt only when a slot's stack changes (`ItemStack.matches`: item, components, count) or the language, advanced-tooltips option or level changes; not every frame for all 9 slots, and not while recording mode hides the HUD. Dead `name` and the duplicate `segments()` call removed.
+- `NoctenState.settings()` / `style()` cache the Theme-preview `Settings` and `withBase` style; `colors()` caches the palette per `ThemeStyle` instance (so `Ui.dim/link/faint...` stop re-deriving it); core `Settings.validId` uses a precompiled `Pattern`.
+- `InventorySkin.geometry()` reuses `InventoryLayout` (W, pitch, shift) and `InventoryPalette` (colours, paper, High contrast, blur) until an input changes.
+- Sprite id strings for `Ui.icon/icon2` and heart/food sprites are precomputed; `Ui.text` builds one Component for draw and measure.
+- CPU profile scenario (hud-extract, 26.4, frames on this machine, calibration 0.30 vs 0.34 ms so the second run was on a slightly slower machine state):
+
+| Scenario | Before p50 / p95 / p99 | After p50 / p95 / p99 |
+|---|---|---|
+| still | 1.971 / 4.574 / 6.351 ms | 1.826 / 4.392 / 6.249 ms |
+| switching | 3.138 / 5.679 / 7.760 ms | 3.119 / 5.165 / 7.355 ms |
+
+  Section means (still): thread 0.447 -> 0.206 ms, node+items 0.737 -> 0.798 (noise), extras 1.154 -> 1.200. The gain is small (about 0.15 ms at p50 still); one run each, so differences under ~0.1 ms are noise. CPU only, no GPU time.
+
+## Signals test, hit check (2026-12-30)
+
+One signals-only run (before the check was instrumented) reproduced the old timeout once: the client still showed 20 after
+40 ticks while the **server's** player already had health 14.0, absorption 0, no effects. So the damage was applied and the
+immunity was not the cause (the earlier guess was wrong for that failure); the health update had not reached or been
+applied by the client within 40 ticks. The cause of that delay was **not found**: six later runs on 26.4.1 (signals-only)
+all saw the hit one tick after the command, so it did not reproduce. The check stays exact (health + absorption fall by
+exactly 6, within 40 ticks, after the 24-tick immunity wait); on a miss the message carries the server's health, and the
+test prints the ticks until the client saw the hit (`[nocten-test] hit seen ...`). If it fails again the server state tells
+whether it is a lost or late health packet (a product or game matter) rather than the damage rules.
