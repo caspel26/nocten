@@ -8,7 +8,6 @@ import dev.caspel.nocten.core.Themes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,6 +71,7 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Replay introduction", "tutorial intro welcome onboarding help"),
 		Map.entry("Offhand", "shield second hand"),
 		Map.entry("Move HUD widgets", "layout position drag studio"),
+		Map.entry("World entry title", "biome dimension name arrival particles"),
 		Map.entry("Follow the world", "time day night weather rain dimension nether end accent tint colour color"),
 		Map.entry("Damage direction", "hit indicator attack arrow pvp combat"),
 		Map.entry("Hide HUD (recording)", "record video screenshot clean cinematic f1 hide"),
@@ -140,10 +140,14 @@ public final class SettingsScreen extends Canvas {
 				+ "Every click, shortcut and recipe works as in the game. Off shows the vanilla screens. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::inventory, null, null, () -> ClientPrefs.inventory() ? "On" : "Off", null, null,
 			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
-		choice("HUD", "Equipment layout", "Thread follows the hotbar. Split places a pair on each side. Square groups armour in two rows. "
+		choice("HUD", "Equipment layout", "Branch grows up from the left end of the hotbar. Thread follows the curve. Split places a pair on each side. Square groups armour in two rows. "
 				+ "Rail runs down the left edge. Halo surrounds the armour score. The offhand moves with each layout.", EquipmentLayout.DEFAULT.label,
 			java.util.Arrays.stream(EquipmentLayout.values()).map(v -> v.label).toArray(String[]::new),
 			() -> f().equipmentLayout().ordinal(), i -> feat(x -> x.withEquipmentLayout(EquipmentLayout.values()[i])));
+		choice("HUD", "World entry title", "Show the biome name when joining a world, changing dimension or entering a biome. "
+				+ "Simple draws the name and thread. Full adds local details. Move or hide Biome title in HUD Studio.", "Full",
+			new String[] {"Off", "Simple", "Full"}, () -> f().worldEntry().ordinal(),
+			i -> feat(x -> x.withWorldEntry(Settings.WorldEntry.values()[i])));
 		// Map: the minimap and waypoints, small and local; nothing is sent anywhere.
 		toggle("Map", "Minimap", "A small map of the ground around you, top right. Drawn only from what your game has loaded; "
 				+ "nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",
@@ -220,7 +224,7 @@ public final class SettingsScreen extends Canvas {
 		for (int s = 0; s < 9; s++) {
 			int slot = s;
 			all.add(new Row("Nexus", "Slot " + (s + 1), () -> "The command on this Nexus slot. Choosing one that is on another slot swaps the two.",
-				NexusController.commandName(slot), Type.CYCLE, null, null, null, () -> NexusController.commandName(ClientPrefs.nexusCommand(slot)), null, null,
+				NexusController.commandName(slot), Type.CYCLE, null, null, null, () -> NexusController.commandName(ClientPrefs.nexusCommand(slot)), null, () -> ClientPrefs.nexusCommand(slot),
 				d -> { int was = ClientPrefs.nexusCommand(slot); ClientPrefs.nexusAssign(slot, Math.floorMod(was + (d == 0 ? 1 : d), 9));
 					record(() -> ClientPrefs.nexusAssign(slot, was), null); }, null));
 		}
@@ -292,15 +296,7 @@ public final class SettingsScreen extends Canvas {
 	private boolean serverPage() { return query.isBlank() && CATS[cat].equals("Server"); }
 
 	private void servers() {
-		Minecraft mc = Minecraft.getInstance();
-		Map<String, String> list = new LinkedHashMap<>();
-		if (mc.getCurrentServer() != null) list.put(mc.getCurrentServer().ip, mc.getCurrentServer().name);
-		try {
-			var saved = new net.minecraft.client.multiplayer.ServerList(mc);
-			saved.load();
-			for (int i = 0; i < saved.size(); i++) list.putIfAbsent(saved.get(i).ip, saved.get(i).name);
-		} catch (RuntimeException ignored) { /* no servers.dat */ }
-		for (String addr : ClientPrefs.servers().keySet()) list.putIfAbsent(addr, addr);
+		Map<String, String> list = serverCards().names;
 		List<String> ids = profileIds();
 		String[] opts = new String[ids.size() + 1];
 		opts[0] = "Automatic";
@@ -311,25 +307,18 @@ public final class SettingsScreen extends Canvas {
 		}
 		for (var e : list.entrySet()) {
 			String addr = e.getKey();
-			boolean current = mc.getCurrentServer() != null && addr.equals(mc.getCurrentServer().ip);
 			IntSupplier chosen = () -> {
 				String pr = ClientPrefs.serverProfile(addr);
 				return pr == null ? 0 : Math.max(0, ids.indexOf(pr) + 1);
 			};
-			boolean uniqueName = java.util.Collections.frequency(list.values(), e.getValue()) == 1;
-			String last = NoctenState.echo().stream().filter(session -> session.label().equals(addr)
-					|| (uniqueName && !session.label().equals("Singleplayer") && session.label().equals(e.getValue())))
-					.findFirst().map(session -> "Last played " + java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
-							.withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(session.endedAt())) + ". ").orElse("");
-			all.add(new Row("Server", e.getValue(), () -> (current ? "Connected now. " : last)
-				+ "Automatic lets Shift choose. Pick a profile to keep it on " + addr + ".", null, Type.CHOICE, null, null, null,
+			all.add(new Row("Server", e.getValue(), () -> "Automatic lets Shift choose a profile as you play. Pick a profile to keep it on this server.", null, Type.CHOICE, null, null, null,
 				() -> opts[chosen.getAsInt()], opts, chosen,
 				d -> {
 					String was = ClientPrefs.serverProfile(addr);
 					int to = Math.floorMod(chosen.getAsInt() + (d == 0 ? 1 : d), opts.length);
 					ClientPrefs.serverProfile(addr, to == 0 ? null : ids.get(to - 1));
 					record(() -> ClientPrefs.serverProfile(addr, was), e.getValue() + ": " + opts[to]);
-				}, null));
+				}, null, addr, false));
 			serverAddresses.put(all.getLast(), addr);
 		}
 	}
@@ -534,12 +523,16 @@ public final class SettingsScreen extends Canvas {
 
 	private void layoutAndDraw(GuiGraphicsExtractor g, Themes.Colors c) {
 		float rowsX = rowsX(), right = rowsRight() - 6;
-		float helpX = rowsRight() + GAP, helpW = W - MARGIN - helpX;
+		float helpX = rowsRight() + GAP + Ui.PAD, helpW = W - MARGIN - helpX;
 		// Entrance: the header first, then the categories and the rows 25 to 28 ms apart, the help last.
-		float head = reveal(0, 0, 0, 220);
-		float hp = enter(g, head, 0, -6);
-		// Search field across the navigation and settings columns.
-		Ui.Rect[] sf = Ui.field(g, MARGIN, 9, rowsRight() - MARGIN, 17, query, "Search " + searchable() + " settings",
+		float hp = enterFrame(g);
+		Ui.frame(g, "Settings", MARGIN + 4, 12, TOP + CATS.length * 16 + 24);
+		if (!serverPage()) Ui.card(g, rowsX - 4, TOP - 2, COL + 8, LIST_BOTTOM - TOP + 4, false);
+		if (helpW > 60) Ui.card(g, helpX - 6, TOP - 2, helpW + 12, LIST_BOTTOM - TOP + 4, false);
+		// Reserve the scope control before sizing the search field on narrower windows.
+		float scopeWidth = Ui.width(serverPage() ? "Per server" : "Applies to " + targetLabel(), Ui.STRONG, Ui.BODY) + 32;
+		float searchWidth = Math.clamp(W - MARGIN - rowsX - scopeWidth, 96, COL);
+		Ui.Rect[] sf = Ui.field(g, rowsX, 9, searchWidth, 17, query, "Search " + searchable() + " settings",
 			zone == SEARCH, caret, selectAll, Ui.BODY);
 		searchBox = sf[0];
 		clearBox = sf[1];
@@ -560,21 +553,24 @@ public final class SettingsScreen extends Canvas {
 		// Categories; while searching they show how many results each has.
 		String q = query.toLowerCase(Locale.ROOT).strip();
 		for (int i = 0; i < CATS.length; i++) {
-			float y = TOP + 4 + i * 15.6f;
+			float y = TOP + 4 + i * 16f;
 			boolean on = q.isEmpty() && i == cat;
 			float cp = enter(g, reveal(i, 40, 25, 220), -10, 0);
 			float sel = anim("catSel" + i, on ? 1 : 0, Ui.FOCUS_MS, true);
-			if (sel > 0.01f) Ui.rect(g, MARGIN - 7, y + 0.5f, 1.6f, 9 * sel, Ui.alpha(sel, c.structure()));
+			if (sel > 0.01f) {
+				Ui.fadeRight(g, MARGIN - 8, y - 3, NAV, 16, Ui.alpha(sel * 0.32f, c.structure()));
+				Ui.timelineNode(g, MARGIN - 8, y + 5, true);
+			}
 			int hits = 0;
 			if (!q.isEmpty()) for (Row r : all) if (r.cat().equals(CATS[i]) && matches(r, q)) hits++;
-			float tw = Ui.text(g, CATS[i], MARGIN, y, Ui.H2, on ? Ui.WHITE : !q.isEmpty() && hits > 0 ? Ui.dim() : Ui.faint(), Ui.TITLE);
+			float tw = Ui.text(g, CATS[i], MARGIN, y, Ui.H2, on ? Ui.WHITE : Ui.dim(), Ui.TITLE);
 			if (hits > 0) Ui.text(g, Integer.toString(hits), MARGIN + tw + 4, y + 2, Ui.SMALL, Ui.link(), Ui.STRONG);
 			catBoxes[i] = new Ui.Rect(MARGIN - 2, y - 3, NAV, 15);
 			ring(g, "cat" + i, new Ui.Rect(MARGIN - 1, y - 2, tw + 2, 13), zone == CATEGORIES && i == cat);
 			leave(g, cp);
 		}
 		float backIn = enter(g, reveal(CATS.length, 40, 25, 220), -10, 0);
-		float by = TOP + 4 + CATS.length * 15.6f + 6;
+		float by = TOP + 4 + CATS.length * 16f + 6;
 		backBox = Ui.backLink(g, MARGIN, by, mx, my);
 		ring(g, "back", new Ui.Rect(MARGIN - 1, by - 2, Ui.width("Back", Ui.STRONG, Ui.BODY) + 22, 12), zone == BACK);
 		leave(g, backIn);
@@ -582,23 +578,24 @@ public final class SettingsScreen extends Canvas {
 		hover();
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
 		if (shown.isEmpty()) {
-			Ui.text(g, "Nothing matches \"" + query + "\".", rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, Ui.fitLabel("Nothing matches \"" + query + "\".", Ui.STRONG, Ui.BODY, COL - 16), rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
 			Ui.paragraph(g, "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates. Esc clears the search.",
 				rowsX + 8, TOP + 19, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
 		// the list ends above the HUD (pennant, hearts and hotbar stay visible and untouched under the veil)
-		int visible = (int) ((LIST_BOTTOM - TOP) / ROW_H);
+		float rowHeight = serverPage() ? 52 : ROW_H;
+		int visible = (int) ((LIST_BOTTOM - TOP) / rowHeight);
 		if (selected < scroll) scroll = selected;
 		if (selected >= scroll + visible) scroll = selected - visible + 1;
 		scroll = Math.clamp(scroll, 0, Math.max(0, shown.size() - visible));
 		// The focus band: one soft glass bar with a lit left edge, gliding to the selected row.
 		if (!shown.isEmpty() && selected >= scroll && selected < scroll + visible) {
-			float target = TOP + 11 + (selected - scroll) * ROW_H;
+			float target = TOP + rowHeight / 2 + (selected - scroll) * rowHeight;
 			if (bandY < 0) bandY = target;
 			double[] sp = spring(bandY, bandV, target, 34, dt);
 			bandY = sp[0]; bandV = sp[1];
 			float bp = Fx.fade(reveal(0, 60, 0, 240));
-			if (!serverPage()) Ui.selectedRow(g, rowsX, (float) bandY, COL, ROW_H);
+			if (!serverPage()) Ui.selectedRow(g, rowsX, (float) bandY, COL, rowHeight);
 			Fx.restore(bp);
 		}
 		if (selected != heard) { if (heard >= 0) Fx.sound(Fx.Sound.HOVER); heard = selected; }
@@ -606,10 +603,11 @@ public final class SettingsScreen extends Canvas {
 			Row r = shown.get(i);
 			int vi = i - scroll;
 			if (vi < 0 || vi >= visible) { rowBoxes.add(new Ui.Rect(-999, -999, 0, 0)); controlBoxes.add(null); choiceBoxes.add(null); continue; }
-			float cy = TOP + 11 + vi * ROW_H;
+			float cy = TOP + rowHeight / 2 + vi * rowHeight;
 			boolean on = i == selected;
-			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
+			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - rowHeight / 2 + 1, COL, rowHeight - 2);
 			float rp = enter(g, reveal(vi, 70, 28, 240), 0, 7);
+			if (serverPage()) Ui.card(g, rowsX, cy - 24, COL, 48, on);
 			// Hover: a lighter band on rows other than the selected one (the selected row has the gliding band).
 			float band = anim("band" + i, !on && rowRect.hit(mx, my) ? 0.5f : 0, Ui.HOVER_MS, false);
 			if (band > 0.01f) Ui.glassShape(g, rowRect.x(), rowRect.y(), rowRect.w(), rowRect.h(), Ui.alpha(band * (Ui.highContrast() ? 0.3f : 0.1f), c.selection()), 0);
@@ -618,8 +616,19 @@ public final class SettingsScreen extends Canvas {
 			Ui.diamondRing(g, rowsX + 8, cy, 6, on ? Ui.WHITE : Ui.alpha(0x78, 0xFFFFFF));
 			float lx = rowsX + 16;
 			if (!q.isEmpty()) lx += Ui.text(g, r.cat() + " ›", lx, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG) + 4;
+			if (r.cat().equals("Nexus") && r.type() == Type.CYCLE) {
+				int command = r.chosen().getAsInt();
+				Ui.icon(g, NexusController.commandIcon(command), lx, cy - 6, 12, Ui.link());
+				lx += 16;
+			}
 			String address = serverAddresses.get(r);
-			if (address != null) {
+			if (address != null && serverPage()) {
+				serverCards().identity(g, address, lx, cy - 19, 174);
+				Ui.chip(g, serverCards().profile(address), right - 84, cy - 9, 84, true);
+				Ui.chip(g, serverCards().last(address), lx, cy + 12, 112, false);
+			} else if (address != null) {
+				serverCards().icon(g, address, lx, cy - 7, 14);
+				lx += 18;
 				float room = right - lx - 6;
 				for (String opt : r.opts()) room -= Ui.width(opt, Ui.STRONG, Ui.BODY) + 7;
 				Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1, room), lx, cy - 9, 1, Ui.WHITE, Ui.STRONG);
@@ -638,10 +647,11 @@ public final class SettingsScreen extends Canvas {
 					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					box = Ui.slider(g, right - 34 - 70, cy, 70, r.t().getAsDouble(), on);
 				}
-				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f, r.opts(), r.chosen().getAsInt(), address == null ? 1f : Ui.BODY);
+				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f + (serverPage() ? 12 : 0), r.opts(), r.chosen().getAsInt(), address == null && r.opts().length < 6 ? 1f : Ui.BODY);
 				case CYCLE -> {
 					String v = r.value().get();
 					float vw = Ui.width(v, Ui.STRONG);
+					Ui.card(g, right - vw - 26, cy - 8, vw + 30, 16, on);
 					Ui.text(g, "←", right - vw - 22, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
 					Ui.textRight(g, v, right - 12, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					Ui.textRight(g, "→", right, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
@@ -668,9 +678,9 @@ public final class SettingsScreen extends Canvas {
 			ring(g, "row" + i, rowRect, zone == ROWS && on);
 			leave(g, rp);
 		}
-		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", rowsX + COL / 2, TOP - 3, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		if (scroll > 0) Ui.chip(g, "↑ " + scroll + " more", rowsX + COL / 2 - 20, TOP - 5, 64, false);
 		int below = shown.size() - scroll - visible;
-		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + COL / 2, TOP + visible * ROW_H + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + COL / 2, TOP + visible * rowHeight + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		// Help: the focused setting, its state and its default.
 		float helpIn = reveal(0, 160, 0, 260);
 		float hlp = enter(g, helpIn, 10, 0);
@@ -680,13 +690,36 @@ public final class SettingsScreen extends Canvas {
 			if (r != helpRow) { helpRow = r; helpSince = Fx.millis(); }
 			float swap = (float) dev.caspel.nocten.core.Ease.outCubic(dev.caspel.nocten.core.Ease.progress(Fx.millis() - helpSince, 0, 140));
 			float sp = Fx.fade(swap);
-			float y = Ui.paragraph(g, r.label(), helpX, TOP + 4, Ui.H2, helpW, 13, Ui.WHITE, Ui.TITLE) + 3;
-			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
+			float y = TOP + 8;
+			if (serverAddresses.containsKey(r) && helpW > 100) {
+				String address = serverAddresses.get(r);
+				int size = 40;
+				serverCards().icon(g, address, helpX + (helpW - size) / 2, y + 4, size);
+				Ui.textCenter(g, Ui.fitLabel(r.label(), Ui.TITLE, Ui.H1, helpW), helpX + helpW / 2, y + 52, Ui.H1, Ui.WHITE, Ui.TITLE);
+				Ui.textCenter(g, Ui.fitLabel(address, Ui.STRONG, Ui.BODY, helpW), helpX + helpW / 2, y + 68, Ui.BODY, Ui.dim(), Ui.STRONG);
+				y += 84;
+			} else {
+				y = Ui.paragraph(g, Ui.fitLabel(r.label(), Ui.TITLE, Ui.H1, helpW), helpX, y, Ui.H1, helpW, 14, Ui.WHITE, Ui.TITLE) + 4;
+			}
+			Ui.hairline(g, helpX, y, helpW);
+			y += Ui.PAD;
+			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 12, Ui.dim(), Ui.STRONG);
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
 				String defaults = r.def() == null ? "" : r.def().equals(v) ? " · default" : " · default " + r.def();
 				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : "Now: " + v + scopeNote() + defaults, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
 			} else if (r.def() != null) Ui.paragraph(g, "Default: " + r.def(), helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
+			if (r.cat().equals("Nexus") && helpW >= 144) {
+				float step = helpW / 9;
+				for (int slot = 0; slot < 9; slot++) {
+					float cx = helpX + (slot + 0.5f) * step;
+					int command = ClientPrefs.nexusCommand(slot);
+					boolean active = r.type() == Type.CYCLE && r.chosen().getAsInt() == command;
+					Ui.card(g, cx - step / 2 + 1, TOP + 124, step - 2, 20, active);
+					Ui.icon(g, NexusController.commandIcon(command), cx - 6, TOP + 128, 12, active ? Ui.WHITE : Ui.link());
+					Ui.textCenter(g, Integer.toString(slot + 1), cx, TOP + 148, Ui.SMALL, Ui.dim(), Ui.STRONG);
+				}
+			}
 			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
 			Fx.restore(sp);
 		}
@@ -694,7 +727,7 @@ public final class SettingsScreen extends Canvas {
 		// Keys hint, by input device (audit #11).
 		String hint = keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z to undo";
 		float hintIn = Fx.fade(reveal(0, 200, 0, 260));
-		Ui.text(g, hint, MARGIN, H - 16, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		Ui.chip(g, hint, MARGIN, H - 12, W - 2 * MARGIN, false);
 		Fx.restore(hintIn);
 		if (NoctenState.lastError() != null) { // danger text needs its backing over a bright world (docs/accessibility.md)
 			Ui.protect(g, MARGIN, H - 28, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);

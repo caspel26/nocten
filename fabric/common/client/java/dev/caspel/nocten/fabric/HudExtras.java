@@ -16,7 +16,6 @@ import dev.caspel.nocten.core.WorldMarker;
 import java.util.Collection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -53,11 +52,10 @@ final class HudExtras {
 			return visible ? t : 1 - t;
 		}
 	}
-	private static long equipUntil;
-	private static String lastBiome;
-	private static long biomeUntil;
+	private static long equipUntil, branchStart;
+	private static EquipmentLayout growingLayout;
+	private static final WorldEntryTitle entry = new WorldEntryTitle();
 	private static Ui.Rect biomeBounds;
-	private static String biomeName = "";
 
 	private HudExtras() {}
 
@@ -82,6 +80,11 @@ final class HudExtras {
 		handBounds = armorBounds = rightBounds = null;
 		int mask = f.equipment() ? equipment(p, f, now) : 0;
 		var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
+		if (mask == 0 || !gear.branching()) growingLayout = null;
+		else if (growingLayout != gear.layout()) {
+			growingLayout = gear.layout();
+			branchStart = now;
+		}
 		if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
 			gearRow(g, mc, p, gear, c, cx, u, 0, now);
 		if (mask != 0) gearRow(g, mc, p, gear, c, cx, u, mask, now);
@@ -99,7 +102,8 @@ final class HudExtras {
 		}
 		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
 		biomeBounds = null;
-		if (f.biomeTitle()) at(g, "biome", u, () -> biome(g, mc, p, c, cx, u, now));
+		if (f.biomeTitle() && f.worldEntry() != Settings.WorldEntry.OFF)
+			at(g, "biome", u, () -> biomeBounds = entry.draw(g, mc, p, c, cx, u, now, f.worldEntry()));
 		if (f.performance() && chrome) performance(g, mc, p, u);
 		if (chrome && map.worldMarkers()) waypointMarkers(g, mc, p, c, u, now);
 		if (chrome && !Waypoints.deathHere) deathMarker(g, mc, p, prof, c, u, now);
@@ -154,21 +158,30 @@ final class HudExtras {
 
 	static int sockets(Gear row, int mask) {
 		if (mask == 0) return 1 << HAND;
-		return (row.layout() == EquipmentLayout.THREAD ? mask : 15) | (1 << Gear.SCORE);
+		return (row.layout() == EquipmentLayout.THREAD || row.layout() == EquipmentLayout.BRANCH ? mask : 15) | (1 << Gear.SCORE);
+	}
+
+	private static boolean showTab(Gear row, ItemStack stack) {
+		return row.branching() ? stack.isDamageableItem() : warning(stack);
 	}
 
 	static GearBox gearBox(Gear row, Player p, int bits) {
+		boolean hand = bits == (1 << HAND);
 		double l = Double.POSITIVE_INFINITY, t = l, r = -l, b = -l;
 		for (; bits != 0; bits &= bits - 1) {
 			int i = Integer.numberOfTrailingZeros(bits);
 			var point = row.at(i);
-			boolean tab = p != null && i != Gear.SCORE && warning(i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]));
+			boolean tab = p != null && i != Gear.SCORE && showTab(row, i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]));
 			l = Math.min(l, point.x() - Gear.RADIUS * row.scale());
 			r = Math.max(r, point.x() + Gear.RADIUS * row.scale());
 			t = Math.min(t, point.y() - (tab ? 21 : 11) * row.scale());
 			b = Math.max(b, point.y() + 17 * row.scale());
 		}
-		if (row.layout() == EquipmentLayout.RAIL || row.layout() == EquipmentLayout.SQUARE)
+		if (row.branching() && hand) {
+			l = Math.min(l, row.root().x() - 2);
+			r = Math.max(r, row.root().x() + 2);
+			b = row.root().y() + 2;
+		} else if (!row.branching() && (row.layout() == EquipmentLayout.RAIL || row.layout() == EquipmentLayout.SQUARE))
 			l -= 3 * row.scale(); // include the spine beside the leftmost crest
 		return new GearBox(l, t, r - l, b - t);
 	}
@@ -227,22 +240,42 @@ final class HudExtras {
 			double left = remaining(p.getItemBySlot(ARMOR[i]));
 			if (left < min) { min = left; weakest = i; }
 		}
+		float growth = row.branching() && Fx.travel() ? Math.clamp((now - branchStart) / 360f, 0f, 1f) : 1;
+		if (mask == 0 && row.branching()) {
+			float prev = Fx.fade(open);
+			branch(g, row, HAND, open);
+			Fx.restore(prev);
+		}
 		if (mask != 0 && open > 0) {
 			boolean attached = handBounds != null && offset.equals(gearShift(gearBox(row, p, 1 << HAND),
 					"offhand", g.guiWidth() / u, g.guiHeight() / u));
 			float prev = Fx.fade(open);
-			connect(g, row, mask, attached);
+			if (row.branching()) {
+				float x = (float) row.root().x(), root = (float) row.root().y();
+				// A detached Studio widget ends at its lowest junction, inside its drag box.
+				boolean moved = offset.dx() != 0 || offset.dy() != 0;
+				float start = attached ? root - 6 : moved ? (float) (box.y() + box.height() - 3) : root;
+				float tip = (float) row.at(Gear.SCORE).y() + 14;
+				Ui.bar(g, x, start, x, start + (tip - start) * Math.min(1, growth / 0.82f), 0.5f, threadInk(Ui.link()));
+				if (!attached && !moved) Ui.diamond(g, x, root, 3, Ui.link());
+				for (int bits = slots & 15; bits != 0; bits &= bits - 1) {
+					int i = Integer.numberOfTrailingZeros(bits);
+					branch(g, row, i, sprout(row, i, growth));
+				}
+			} else connect(g, row, mask, attached);
 			Fx.restore(prev);
-			g.pose().pushMatrix();
-			moveTo(g, row, Gear.SCORE);
-			g.pose().translate(0, 14);
-			float opacity = Fx.fade(open);
-			crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
-			HudBridge.blit(g, ARMOUR_ICON, -4, -22, 8, 8, Ui.WHITE);
-			String value = Integer.toString(p.getArmorValue());
-			Ui.textCenter(g, value, 0, -14, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
-			Fx.restore(opacity);
-			g.pose().popMatrix();
+			if (growth > 0.82f) {
+				g.pose().pushMatrix();
+				moveTo(g, row, Gear.SCORE);
+				g.pose().translate(0, 14);
+				float opacity = Fx.fade(open * Ui.ease((growth - 0.82f) / 0.18f));
+				crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
+				HudBridge.blit(g, ARMOUR_ICON, -4, -22, 8, 8, Ui.WHITE);
+				String value = Integer.toString(p.getArmorValue());
+				Ui.textCenter(g, value, 0, -14, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+				Fx.restore(opacity);
+				g.pose().popMatrix();
+			}
 		}
 		slots &= ~(1 << Gear.SCORE);
 		for (int bits = slots; bits != 0; bits &= bits - 1) {
@@ -250,6 +283,7 @@ final class HudExtras {
 			ItemStack st = i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]);
 			boolean ghost = (active & (1 << i)) == 0;
 			float amount = ghost ? open * (Ui.highContrast() ? 0.65f : 0.32f) : crests[i].amount(now);
+			if (row.branching() && i != HAND) amount *= sprout(row, i, growth);
 			if (ghost) st = ItemStack.EMPTY;
 			if (amount > 0) {
 				g.pose().pushMatrix();
@@ -257,7 +291,7 @@ final class HudExtras {
 				float opacity = Fx.fade(amount);
 				crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
 				if (!st.isEmpty()) NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
-				if (warning(st)) {
+				if (showTab(row, st)) {
 					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
 					float k = Math.min(0.8f, 16 / Ui.width(label, Ui.STRONG));
 					int level = Durability.level(remaining(st));
@@ -271,6 +305,25 @@ final class HudExtras {
 			}
 		}
 		g.pose().popMatrix();
+	}
+
+	// Each twig opens as the rising thread reaches its junction.
+	private static float sprout(Gear row, int i, float growth) {
+		double root = row.root().y();
+		double fraction = (root - row.at(i).y() - 14) / (root - row.at(Gear.SCORE).y() - 14);
+		return Ui.ease((growth - 0.82f * (float) fraction) / 0.18f);
+	}
+
+	private static void branch(GuiGraphicsExtractor g, Gear row, int i, float amount) {
+		if (amount <= 0) return;
+		float x = (float) row.root().x(), y = (float) row.at(i).y() + 14;
+		int ink = threadInk(Ui.link());
+		if (i == HAND) {
+			Ui.bar(g, x, y + 6, x, y, 0.5f, ink);
+			Ui.diamond(g, x, y + 6, 3, Ui.link());
+		}
+		Ui.bar(g, x, y, x + ((float) row.at(i).x() - x) * amount, y, 0.5f, ink);
+		Ui.diamond(g, x, y, 3 * amount, Ui.link());
 	}
 
 	private static void moveTo(GuiGraphicsExtractor g, Gear row, int id) {
@@ -513,34 +566,6 @@ final class HudExtras {
 		if (marks > 0) compassMarkers(g, cxg, u);
 		String xyz = p.blockPosition().getX() + "   " + p.blockPosition().getY() + "   " + p.blockPosition().getZ();
 		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
-	}
-
-	private static void biome(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, int cx, double u, long now) {
-		if (mc.level == null) return;
-		String key = mc.level.getBiome(p.blockPosition()).getRegisteredName();
-		if (!key.equals(lastBiome)) {
-			if (lastBiome != null) {
-				Identifier id = Identifier.parse(key);
-				biomeName = Component.translatable("biome." + id.getNamespace() + "." + id.getPath()).getString();
-				biomeUntil = now + 4000;
-			}
-			lastBiome = key;
-		}
-		if (now >= biomeUntil) return;
-		long age = biomeUntil - now;
-		float a = Math.min(1f, Math.min((4000 - age) / 300f, age / 600f));
-		float mid = (float) (cx / u), k = Math.min(1.6f, 136 / Math.max(1, Ui.width(biomeName, Ui.STRONG)));
-		float half = Ui.width(biomeName, Ui.STRONG, k) / 2;
-		var offset = NoctenState.offsets().get("biome");
-		biomeBounds = new Ui.Rect(mid - half - 3 + (float) offset.dx(), 44 + (float) offset.dy(), 2 * half + 6, 24);
-		g.pose().pushMatrix();
-		g.pose().scale((float) u, (float) u);
-		Ui.textCenter(g, biomeName, mid, 46, k, Ui.alpha(a, Ui.WHITE), Ui.STRONG);
-		Ui.diamond(g, mid, 64, 3, Ui.alpha(a, c.selection()));
-		for (int side = -1; side <= 1; side += 2)
-			for (int i = 0; i < 12; i++)
-				Ui.rect(g, mid + side * (4 + i) - 0.5f, 63.75f, 1, 0.5f, Ui.alpha(a * (12 - i) / 16, c.structure()));
-		g.pose().popMatrix();
 	}
 
 	private static void criticalNumber(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {

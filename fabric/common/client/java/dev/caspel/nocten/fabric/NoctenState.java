@@ -11,25 +11,24 @@ import dev.caspel.nocten.core.EchoSessions;
 import dev.caspel.nocten.core.EchoStore;
 import java.util.ArrayList;
 import java.util.List;
-import net.fabricmc.loader.api.FabricLoader;
 
 /** Process-wide Nocten state: settings (persisted atomically) and the slot controller. */
 public final class NoctenState {
-	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path FILE() { return NoctenClient.loader().getConfigDir().resolve("nocten.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static Settings settings = Settings.defaults();
 	private static SlotSwitchController controller;
 	/** One error per concern, so a good save of one file never hides the failure of another. */
 	private static String settingsError, layoutError, seenError;
 	/** The settings file could not be read safely (newer version, or damaged and not backed up): never write over it. */
 	private static boolean settingsReadOnly;
-	private static Path LAYOUT() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-layout.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
-	private static Path ECHO() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-echo.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
-	private static Path ONBOARDED() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-onboarded"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
-	private static Path SEEN() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-seen.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path LAYOUT() { return NoctenClient.loader().getConfigDir().resolve("nocten-layout.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path ECHO() { return NoctenClient.loader().getConfigDir().resolve("nocten-echo.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path ONBOARDED() { return NoctenClient.loader().getConfigDir().resolve("nocten-onboarded"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path SEEN() { return NoctenClient.loader().getConfigDir().resolve("nocten-seen.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static SeenItems seen;
 	private static WidgetOffsets offsets = new WidgetOffsets();
 	private static final List<EchoSessions.Session> echo = new ArrayList<>(); // newest first
-	private static String echoLabel;
+	private static String echoLabel, echoAddress;
 	private static long echoStart;
 
 	private NoctenState() {}
@@ -98,13 +97,19 @@ public final class NoctenState {
 	/** When the current play session started (Echo), or 0 outside a world. */
 	static long sessionStart() { return echoLabel == null ? 0 : echoStart; }
 
-	public static void echoStart(String label) { echoLabel = label; echoStart = System.currentTimeMillis(); }
+	public static void echoStart(String label) { echoStart(label, null); }
+	static void echoStart(String label, String address) {
+		echoLabel = label;
+		echoAddress = address;
+		echoStart = System.currentTimeMillis();
+	}
 
 	public static void echoEnd() {
 		if (echoLabel == null) return;
-		echo.add(0, new EchoSessions.Session(echoLabel, Math.max(0, echoStart), Math.max(echoStart, System.currentTimeMillis())));
+		echo.add(0, new EchoSessions.Session(echoLabel, Math.max(0, echoStart), Math.max(echoStart, System.currentTimeMillis()),
+				echoAddress, echoAddress == null ? null : saved().activeProfile()));
 		while (echo.size() > EchoStore.CAPACITY) echo.remove(echo.size() - 1);
-		echoLabel = null;
+		echoLabel = echoAddress = null;
 		saveEcho();
 	}
 

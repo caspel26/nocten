@@ -1,7 +1,7 @@
 # Accessibility: measured contrast
 
-Numbers come from `core/src/test/java/dev/caspel/nocten/core/ContrastReportTest.java` (WCAG 2.x relative luminance,
-run with `./gradlew :core:test`, written to `core/build/reports/contrast.md`). Nothing here is estimated by eye.
+The table uses the formulas in `core/src/test/java/dev/caspel/nocten/core/ContrastReportTest.java` (WCAG 2.x relative luminance,
+run with `./gradlew :core:test`, written to `core/build/reports/contrast.md`). The opaque High contrast column was recalculated directly from the theme RGB values.
 
 Grounds measured, for each of the five themes in core `Themes`:
 - **Background**: the theme `background` colour (opaque).
@@ -11,7 +11,7 @@ Grounds measured, for each of the five themes in core `Themes`:
   pure white. The vanilla blur under it does not darken, so this is the worst case for any Nocten menu over snow or sky.
 - **Veil + label backing on snow**: the same, plus the local Shade backing `Ui.protect()` draws under labels that sit
   straight on the world (Theme role names, Prism warnings), at 44% (`Ui.BACKING`).
-- **High contrast on snow**: Settings > Accessibility > High contrast: the veil at 90% (`Ui.VEIL_HC`); secondary text is
+- **High contrast on snow**: Settings > Accessibility > High contrast: the opaque veil (`Ui.VEIL_HC`); secondary text is
   drawn near white (`#F0EEF6`) in this mode.
 
 Secondary text is now opaque (`Ui.dim()`: the structure tint mixed toward grey, about `#E2DEEB` for Lilac Nights,
@@ -21,41 +21,46 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
 
 | Theme | Role | Background | Deep | Pennant on snow | Menu veil on snow | Veil + label backing on snow | High contrast on snow |
 |---|---|---|---|---|---|---|---|
-| Lilac Nights | Text (white) (needs 4.5:1) | 19.4 | 15.2 | 10.7 | 6.7 | 11.4 | 14.3 |
-| Lilac Nights | Secondary text (needs 4.5:1) | 14.6 | 11.4 | 8.0 | 5.0 | 8.6 | 12.4 |
-| Lilac Nights | Structure (thread, links) (needs 3.0:1) | 8.5 | 6.7 | 4.7 | 2.9 **fail** | 5.0 | 6.3 |
-| Lilac Nights | Selection (needs 3.0:1) | 16.5 | 12.9 | 9.1 | 5.7 | 9.7 | 12.2 |
-| Lilac Nights | Highlight (needs 3.0:1) | 6.7 | 5.3 | 3.7 | 2.3 **fail** | 4.0 | 5.0 |
-| Lilac Nights | Danger (graphic) (needs 3.0:1) | 7.1 | 5.5 | 3.9 | 2.4 **fail** | 4.2 | 5.2 |
-| Lilac Nights | Danger text (needs 4.5:1) | 9.6 | 7.6 | 5.3 | 3.3 **fail** | 5.7 | 7.1 |
-| Ember | Text (white) (needs 4.5:1) | 19.5 | 15.4 | 10.8 | 6.7 | 11.5 | 14.5 |
-| Ember | Secondary text (needs 4.5:1) | 15.0 | 11.8 | 8.3 | 5.2 | 8.9 | 12.6 |
-| Ember | Structure (thread, links) (needs 3.0:1) | 10.5 | 8.3 | 5.8 | 3.6 | 6.2 | 7.8 |
-| Ember | Selection (needs 3.0:1) | 17.4 | 13.8 | 9.7 | 6.0 | 10.3 | 13.0 |
-| Ember | Highlight (needs 3.0:1) | 9.3 | 7.3 | 5.2 | 3.2 | 5.5 | 6.9 |
-| Ember | Danger (graphic) (needs 3.0:1) | 7.1 | 5.6 | 3.9 | 2.5 **fail** | 4.2 | 5.3 |
-| Ember | Danger text (needs 4.5:1) | 9.7 | 7.6 | 5.4 | 3.3 **fail** | 5.7 | 7.2 |
-| Tide | Text (white) (needs 4.5:1) | 19.3 | 13.3 | 10.1 | 6.5 | 11.2 | 13.7 |
-| Tide | Secondary text (needs 4.5:1) | 15.1 | 10.4 | 7.9 | 5.1 | 8.8 | 12.0 |
-| Tide | Structure (thread, links) (needs 3.0:1) | 11.6 | 8.0 | 6.1 | 3.9 | 6.8 | 8.3 |
-| Tide | Selection (needs 3.0:1) | 18.4 | 12.7 | 9.7 | 6.2 | 10.7 | 13.1 |
-| Tide | Highlight (needs 3.0:1) | 9.7 | 6.7 | 5.1 | 3.3 | 5.7 | 6.9 |
-| Tide | Danger (graphic) (needs 3.0:1) | 7.0 | 4.8 | 3.7 | 2.4 **fail** | 4.1 | 5.0 |
-| Tide | Danger text (needs 4.5:1) | 9.6 | 6.6 | 5.0 | 3.2 **fail** | 5.6 | 6.8 |
-| Orchard | Text (white) (needs 4.5:1) | 19.2 | 14.6 | 10.4 | 6.5 | 11.2 | 14.0 |
-| Orchard | Secondary text (needs 4.5:1) | 15.1 | 11.5 | 8.2 | 5.1 | 8.9 | 12.1 |
-| Orchard | Structure (thread, links) (needs 3.0:1) | 11.7 | 8.9 | 6.3 | 4.0 | 6.8 | 8.5 |
-| Orchard | Selection (needs 3.0:1) | 18.6 | 14.2 | 10.1 | 6.3 | 10.9 | 13.6 |
-| Orchard | Highlight (needs 3.0:1) | 10.9 | 8.3 | 5.9 | 3.7 | 6.4 | 7.9 |
-| Orchard | Danger (graphic) (needs 3.0:1) | 7.0 | 5.3 | 3.8 | 2.4 **fail** | 4.1 | 5.1 |
-| Orchard | Danger text (needs 4.5:1) | 9.5 | 7.3 | 5.2 | 3.2 **fail** | 5.6 | 6.9 |
-| Paper | Text (white) (needs 4.5:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 13.8 |
-| Paper | Secondary text (needs 4.5:1) | 15.0 | 12.0 | 8.2 | 5.2 | 8.7 | 12.0 |
-| Paper | Structure (thread, links) (needs 3.0:1) | 12.7 | 10.1 | 6.9 | 4.4 | 7.3 | 9.2 |
-| Paper | Selection (needs 3.0:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 13.8 |
-| Paper | Highlight (needs 3.0:1) | 11.7 | 9.3 | 6.4 | 4.0 | 6.8 | 8.5 |
-| Paper | Danger (graphic) (needs 3.0:1) | 6.9 | 5.5 | 3.8 | 2.4 **fail** | 4.0 | 5.0 |
-| Paper | Danger text (needs 4.5:1) | 9.4 | 7.5 | 5.1 | 3.2 **fail** | 5.4 | 6.9 |
+| Lilac Nights | Text (white) (needs 4.5:1) | 19.4 | 15.2 | 10.7 | 6.7 | 11.4 | 18.5 |
+| Lilac Nights | Secondary text (needs 4.5:1) | 14.6 | 11.4 | 8.0 | 5.0 | 8.6 | 16.1 |
+| Lilac Nights | Structure (thread) (needs 3.0:1) | 8.5 | 6.7 | 4.7 | 2.9 **fail** | 5.0 | 8.2 |
+| Lilac Nights | Selection (needs 3.0:1) | 16.5 | 12.9 | 9.1 | 5.7 | 9.7 | 15.7 |
+| Lilac Nights | Highlight (needs 3.0:1) | 6.7 | 5.3 | 3.7 | 2.3 **fail** | 4.0 | 6.4 |
+| Lilac Nights | Danger (graphic) (needs 3.0:1) | 7.1 | 5.5 | 3.9 | 2.4 **fail** | 4.2 | 6.7 |
+| Lilac Nights | Danger text (needs 4.5:1) | 9.6 | 7.6 | 5.3 | 3.3 **fail** | 5.7 | 9.2 |
+| Ember | Text (white) (needs 4.5:1) | 19.5 | 15.4 | 10.8 | 6.7 | 11.5 | 18.6 |
+| Ember | Secondary text (needs 4.5:1) | 15.0 | 11.8 | 8.3 | 5.2 | 8.9 | 16.2 |
+| Ember | Structure (thread) (needs 3.0:1) | 10.5 | 8.3 | 5.8 | 3.6 | 6.2 | 10.1 |
+| Ember | Selection (needs 3.0:1) | 17.4 | 13.8 | 9.7 | 6.0 | 10.3 | 16.7 |
+| Ember | Highlight (needs 3.0:1) | 9.3 | 7.3 | 5.2 | 3.2 | 5.5 | 8.9 |
+| Ember | Danger (graphic) (needs 3.0:1) | 7.1 | 5.6 | 3.9 | 2.5 **fail** | 4.2 | 6.8 |
+| Ember | Danger text (needs 4.5:1) | 9.7 | 7.6 | 5.4 | 3.3 **fail** | 5.7 | 9.3 |
+| Tide | Text (white) (needs 4.5:1) | 19.3 | 13.3 | 10.1 | 6.5 | 11.2 | 18.1 |
+| Tide | Secondary text (needs 4.5:1) | 15.1 | 10.4 | 7.9 | 5.1 | 8.8 | 15.7 |
+| Tide | Structure (thread) (needs 3.0:1) | 11.6 | 8.0 | 6.1 | 3.9 | 6.8 | 10.9 |
+| Tide | Selection (needs 3.0:1) | 18.4 | 12.7 | 9.7 | 6.2 | 10.7 | 17.2 |
+| Tide | Highlight (needs 3.0:1) | 9.7 | 6.7 | 5.1 | 3.3 | 5.7 | 9.1 |
+| Tide | Danger (graphic) (needs 3.0:1) | 7.0 | 4.8 | 3.7 | 2.4 **fail** | 4.1 | 6.6 |
+| Tide | Danger text (needs 4.5:1) | 9.6 | 6.6 | 5.0 | 3.2 **fail** | 5.6 | 9.0 |
+| Orchard | Text (white) (needs 4.5:1) | 19.2 | 14.6 | 10.4 | 6.5 | 11.2 | 18.3 |
+| Orchard | Secondary text (needs 4.5:1) | 15.1 | 11.5 | 8.2 | 5.1 | 8.9 | 15.9 |
+| Orchard | Structure (thread) (needs 3.0:1) | 11.7 | 8.9 | 6.3 | 4.0 | 6.8 | 11.1 |
+| Orchard | Selection (needs 3.0:1) | 18.6 | 14.2 | 10.1 | 6.3 | 10.9 | 17.7 |
+| Orchard | Highlight (needs 3.0:1) | 10.9 | 8.3 | 5.9 | 3.7 | 6.4 | 10.4 |
+| Orchard | Danger (graphic) (needs 3.0:1) | 7.0 | 5.3 | 3.8 | 2.4 **fail** | 4.1 | 6.7 |
+| Orchard | Danger text (needs 4.5:1) | 9.5 | 7.3 | 5.2 | 3.2 **fail** | 5.6 | 9.1 |
+| Paper | Text (white) (needs 4.5:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 18.1 |
+| Paper | Secondary text (needs 4.5:1) | 15.0 | 12.0 | 8.2 | 5.2 | 8.7 | 15.7 |
+| Paper | Structure (thread) (needs 3.0:1) | 12.7 | 10.1 | 6.9 | 4.4 | 7.3 | 12.1 |
+| Paper | Selection (needs 3.0:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 18.1 |
+| Paper | Highlight (needs 3.0:1) | 11.7 | 9.3 | 6.4 | 4.0 | 6.8 | 11.2 |
+| Paper | Danger (graphic) (needs 3.0:1) | 6.9 | 5.5 | 3.8 | 2.4 **fail** | 4.0 | 6.6 |
+| Paper | Danger text (needs 4.5:1) | 9.4 | 7.5 | 5.1 | 3.2 **fail** | 5.4 | 9.0 |
+
+Menu hints use the same opaque secondary colour as descriptions. The minimum menu text scale is 0.86.
+Across the five presets, links (55% white mixed into the thread) reach at least 4.74:1 on the veil over white.
+Secondary text reaches 5.58:1 on a regular card and 6.82:1 on a selected card over white.
+These calculations cover the preset colours at rest.
 
 ## Reading the results
 
@@ -64,7 +69,7 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
   regular menu text passes over a pure white world (before this change: secondary 3.4 to 3.6:1, fail). What still fails
   there is danger text (3.2 to 3.3:1) and some accent graphics (highlight, danger, Lilac's thread at 2.9:1).
 - **Veil + label backing**: everything passes, danger text included (5.4:1 or better). Nocten draws that backing under
-  danger-coloured labels that sit on the world (Prism's compatibility warnings) and under the Theme role names.
+  danger-coloured labels that sit on the world (Prism's compatibility warnings) and uses glass cards for Theme role names.
 - **High contrast**: everything passes in every theme (danger text 6.8:1 or better, secondary text 11.9:1 or better).
 - `ContrastReportTest` asserts the white and secondary text on a protected label, and secondary text with High contrast,
   for every theme; a palette change that breaks them fails the build.

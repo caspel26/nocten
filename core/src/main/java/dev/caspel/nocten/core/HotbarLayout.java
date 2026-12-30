@@ -99,9 +99,9 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public double levelY() { return rowY(0); }
     public double levelBaselineY() { return levelY() + 3.6; }
     public enum EquipmentLayout {
-        THREAD("Thread"), SPLIT("Split"), SQUARE("Square"), RAIL("Rail"), HALO("Halo");
+        BRANCH("Branch"), THREAD("Thread"), SPLIT("Split"), SQUARE("Square"), RAIL("Rail"), HALO("Halo");
 
-        public static final EquipmentLayout DEFAULT = THREAD;
+        public static final EquipmentLayout DEFAULT = BRANCH;
         public final String label;
         EquipmentLayout(String label) { this.label = label; }
         public EquipmentLayout next() { return values()[(ordinal() + 1) % values().length]; }
@@ -113,6 +113,10 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public record Gear(EquipmentLayout layout, double scale, java.util.List<Socket> sockets) {
         public static final int RADIUS = 10, HAND = 4, SCORE = 5;
         static final int STEP = 26, WIDTH = 2 * RADIUS + 5 * STEP;
+        public boolean branching() {
+            return layout == EquipmentLayout.BRANCH || (layout == EquipmentLayout.RAIL && at(SCORE).x() != at(HAND).x());
+        }
+        public Socket root() { return new Socket(at(SCORE).x(), at(HAND).y() + 20); }
         public Socket at(int id) { return sockets.get(id); }
     }
 
@@ -122,15 +126,34 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public Gear gear(double widthGu, EquipmentLayout layout, int mask) {
         double room = Math.max(1, widthGu / 2 - 6);
         double edge = slotX(9) + SLOT_CLEARANCE;
+        if (layout == EquipmentLayout.BRANCH && room >= edge + 48) {
+            double trunk = slotX(1) - 38;
+            double root = base(trunk);
+            var nodes = new Socket[6];
+            nodes[Gear.HAND] = new Socket(trunk - 19, root - 20);
+            int rank = 0;
+            for (int i = 3; i >= 0; i--) {
+                nodes[i] = new Socket(trunk + (rank % 2 == 0 ? -19 : 19), root - 60 - 26 * rank);
+                if ((mask & (1 << i)) != 0) rank++;
+            }
+            nodes[Gear.SCORE] = new Socket(trunk, root - 74 - 26 * rank);
+            return new Gear(layout, 1, java.util.List.of(nodes));
+        }
         int columns = switch (layout) {
             case THREAD -> 6;
             case SPLIT, SQUARE -> 3;
             case HALO -> 4;
-            case RAIL -> 1;
+            case BRANCH, RAIL -> 1;
         };
         double fit = Math.min(1, (room - edge) / (20 + Gear.STEP * (columns - 1)));
         // A left-edge rail ends above the status rows, even in portrait.
-        if (fit < 0.7 || layout == EquipmentLayout.RAIL) {
+        if (fit < 0.7 || layout == EquipmentLayout.RAIL || layout == EquipmentLayout.BRANCH) {
+            if (room >= 40) {
+                double leaf = -room + 30;
+                return new Gear(EquipmentLayout.RAIL, 1, java.util.List.of(
+                        new Socket(leaf, 124), new Socket(leaf, 164), new Socket(leaf, 204),
+                        new Socket(leaf, 244), new Socket(leaf, 284), new Socket(leaf - 19, 84)));
+            }
             double k = Math.min(1, room / 14);
             double x = -room + 14 * k;
             return new Gear(EquipmentLayout.RAIL, k, java.util.List.of(
@@ -164,7 +187,7 @@ public record HotbarLayout(int height, double curvature, double pitch) {
                     new Socket(x - 2 * step, y - 80 * fit), new Socket(x - 3 * step, y - 40 * fit),
                     new Socket(x - step, y - 40 * fit), new Socket(x - 2 * step, y),
                     hand, new Socket(x - 2 * step, y - 40 * fit)));
-            case RAIL -> throw new AssertionError();
+            case BRANCH, RAIL -> throw new AssertionError();
         };
     }
 

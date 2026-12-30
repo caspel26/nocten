@@ -45,7 +45,7 @@ import net.minecraft.server.packs.repository.PackRepository;
  */
 public final class PrismScreen extends Canvas {
 	/** Text size of ui/07 and ui/09, measured on the references (about 7.8 gu cap-to-descender). */
-	private static final float T = 0.82f;
+	private static final float T = Ui.SMALL;
 	private static final Kind[] KINDS = Kind.values();
 	/** Mini previews per row (ui/07): real textures from the pack that supplies the row. */
 	private static final String[][] THUMBS = {{"textures/block/grass_block_top.png"}, {"textures/item/diamond_sword.png", "textures/item/potion.png"},
@@ -458,7 +458,7 @@ public final class PrismScreen extends Canvas {
 		}
 		if (!backdropDrawn) backdrop(g);
 		backdropDrawn = false;
-		float left = 35, right = W - 35;
+		float left = 40, right = W - 40;
 		trackEnd = W - 120;
 		int n = cols.size();
 		float avail = trackEnd - 39 - col0;
@@ -472,7 +472,9 @@ public final class PrismScreen extends Canvas {
 		}
 		scrollX = Math.clamp(scrollX, 0, maxScroll);
 		hover();
-		float hp = enter(g, reveal(0, 0, 0, 240), 0, -6);
+		float hp = enterFrame(g);
+		Ui.page(g, "Prism", left, right, 252);
+		Ui.card(g, left - 4, 60, right - left + 8, 134, false);
 		header(g, c, left, right);
 		leave(g, hp);
 		float gp = enter(g, reveal(1, 90, 0, 300), 0, 0);
@@ -495,11 +497,12 @@ public final class PrismScreen extends Canvas {
 				Ui.diamondRing(g, x - 18, 74, 5, Ui.link());
 				Ui.diamondRing(g, x - 18, 77, 5, Ui.link());
 			}
+			if (on) Ui.card(g, x - limit / 2 - 2, 60, limit + 4, 22, true);
 			String t = clip(col.title(), limit, T);
 			Ui.textCenter(g, t, x, 62.4f, T, titleCol, Ui.STRONG);
-			String sub = clip(col.sub(), limit, 0.78f);
-			if (col.warn()) { float sw = Ui.width(sub, Ui.STRONG, 0.78f); Ui.protect(g, x - sw / 2, 72f, sw, 7); } // danger text needs a backing (docs/accessibility.md)
-			Ui.textCenter(g, sub, x, 72f, 0.78f, col.warn() ? Ui.solid(c.dangerText()) : Ui.dim(), Ui.STRONG);
+			String sub = clip(col.sub(), limit, Ui.SMALL);
+			if (col.warn()) { float sw = Ui.width(sub, Ui.STRONG, Ui.SMALL); Ui.protect(g, x - sw / 2, 72f, sw, 7); } // danger text needs a backing (docs/accessibility.md)
+			Ui.textCenter(g, sub, x, 72f, Ui.SMALL, col.warn() ? Ui.solid(c.dangerText()) : Ui.dim(), Ui.STRONG);
 			colBoxes.add(new Ui.Rect(x - Math.max(18, pitch / 2), 58, Math.max(36, pitch), 24));
 		}
 		// The focused pack's line, down to the lowest row it supplies.
@@ -545,8 +548,7 @@ public final class PrismScreen extends Canvas {
 			Ui.rect(g, kx, 86.6f, kw, 1.4f, Ui.alpha(0x90, c.structure()));
 		}
 		if (n > 0 && !cols.getLast().server()) {
-			Ui.glassShape(g, trackEnd + 5, 65, 75, 13, Ui.alpha(175, c.deep()), 0);
-			Ui.textCenter(g, "Server pack · none", trackEnd + 42.5f, 68, Ui.SMALL, Ui.dim(), Ui.STRONG);
+			Ui.chip(g, "Server pack · none", trackEnd + 5, 72, 76, false);
 		}
 		// Pinned: asset names on the left, what you see on the right.
 		for (int k = 0; k < KINDS.length; k++) {
@@ -583,12 +585,13 @@ public final class PrismScreen extends Canvas {
 	}
 
 	private void header(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
-		float tw = Ui.header(g, draft.name(), left, 43);
+		String preset = Ui.fitLabel(draft.name(), Ui.TITLE, Ui.H2, Math.min(120, W * 0.17f));
+		float tw = Ui.section(g, preset, left, 43);
 		Ui.caret(g, left + tw + 7, 47.6f, 6, Ui.solid(c.structure()));
 		presetBox = new Ui.Rect(left - 2, 40, tw + 14, 16);
 		ring(g, "preset", presetBox, zone == HEADER && item == 0);
 		float x = left + tw + 18;
-		float sw = Ui.text(g, "Save as new", x, 45.4f, T, Ui.WHITE, Ui.STRONG);
+		float sw = Ui.actionLink(g, "Save as new", x, 45.4f, T, saveBox != null && saveBox.hit(mx, my));
 		saveBox = new Ui.Rect(x - 3, 42, sw + 6, 14);
 		ring(g, "save", saveBox, zone == HEADER && item == 1);
 		x += sw + 12;
@@ -638,9 +641,7 @@ public final class PrismScreen extends Canvas {
 	private void bar(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
 		float uy = 223.6f;
 		String nb = "Not in use (" + unused.size() + ")";
-		float nw = Ui.text(g, nb, left, uy, T, Ui.WHITE, Ui.STRONG);
-		Ui.caret(g, left + nw + 5, uy + 3.8f, 5, Ui.solid(c.structure()));
-		drawerBox = new Ui.Rect(left - 3, uy - 3, nw + 14, 14);
+		drawerBox = Ui.dropdown(g, left, uy, nb, T);
 		ring(g, "drawer", drawerBox, zone == BAR && item == 0);
 		applyBox = undoBox = discardBox = null;
 		int changes = changes();
@@ -801,7 +802,7 @@ public final class PrismScreen extends Canvas {
 			else Ui.diamondRing(g, x + 14, ly + 8, 7, Ui.alpha(0x80, 0xFFFFFF));
 			Ui.text(g, clip(u.title(), w - 120, T), x + 25, ly + 1.4f, T, u.note() == null ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			String meta = String.join(" · ", java.util.stream.Stream.of(resolution.get(u.id()), u.note(), u.source()).filter(java.util.Objects::nonNull).toList());
-			Ui.text(g, clip(meta, w - 40, Ui.SMALL * 0.92f), x + 25, ly + 9.4f, Ui.SMALL * 0.92f, u.note() != null ? Ui.solid(c.dangerText()) : Ui.faint(), Ui.STRONG);
+			Ui.text(g, clip(meta, w - 40, Ui.SMALL), x + 25, ly + 9.4f, Ui.SMALL, u.note() != null ? Ui.solid(c.dangerText()) : Ui.faint(), Ui.STRONG);
 			drawerBoxes.add(r);
 			if (on && keyboard) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
 			ly += rowH;
@@ -898,17 +899,21 @@ public final class PrismScreen extends Canvas {
 	}
 
 	private void scopeMenu(GuiGraphicsExtractor g) {
-		float w = 148, x = Math.min(serverBox.x(), W - w - 12);
-		Ui.panel(g, x, 58, w, 38);
+		float w = 224, x = Math.min(serverBox.x(), W - w - 12);
+		Ui.panel(g, x, 58, w, 86);
 		String srv = PrismRuntime.server();
 		boolean fixed = draft.name().equals(PrismRuntime.store().server(srv));
 		for (int i = 0; i < 2; i++) {
-			float cy = 69 + i * 16;
-			scopeOptions[i] = new Ui.Rect(x, cy - 8, w, 16);
-			Ui.marker(g, x + 9, cy, fixed == (i == 1));
-			Ui.text(g, Ui.fitLabel(i == 0 ? "Everywhere" : srv, Ui.STRONG, T, w - 23), x + 17, cy - 4, T,
+			float cy = 70 + i * 20;
+			scopeOptions[i] = new Ui.Rect(x + 4, cy - 9, w - 8, i == 0 ? 18 : 59);
+			Ui.card(g, x + 4, cy - 9, w - 8, scopeOptions[i].h(), scopeFocus == i || scopeOptions[i].hit(mx, my));
+			Ui.marker(g, x + 12, cy, fixed == (i == 1));
+			Ui.text(g, Ui.fitLabel(i == 0 ? "Everywhere" : "Only on this server", Ui.STRONG, T, w - 23), x + 20, cy - 4, T,
 					scopeFocus == i || scopeOptions[i].hit(mx, my) ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 		}
+		serverCards().identity(g, srv, x + 12, 99, w - 24);
+		Ui.chip(g, serverCards().last(srv), x + 12, 130, 116, false);
+		Ui.chip(g, serverCards().profile(srv), x + 132, 130, 80, true);
 	}
 
 	private void pickScope(int choice) {

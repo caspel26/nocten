@@ -6,7 +6,11 @@ import java.util.Objects;
 
 /** In-memory, local session history. Session times are caller-supplied epoch milliseconds. */
 public final class EchoSessions {
-    public record Session(String label, long startedAt, long endedAt) {
+    public record Session(String label, long startedAt, long endedAt, String address, String profile) {
+        public Session(String label, long startedAt, long endedAt) {
+            this(label, startedAt, endedAt, null, null);
+        }
+
         public Session {
             Objects.requireNonNull(label);
             if (startedAt < 0 || endedAt < startedAt) throw new IllegalArgumentException("Invalid session time");

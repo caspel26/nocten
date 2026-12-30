@@ -136,7 +136,7 @@ public final class HubScreen extends Canvas {
 		items.add(new Item("Back", () -> "Esc", Kind.MAIN, this::onClose, true));
 		if ("Other mods".equals(group)) {
 			Screen mods = ModList.screen(this);
-			int n = net.fabricmc.loader.api.FabricLoader.getInstance().getAllMods().size();
+			int n = NoctenClient.loader().getAllMods().size();
 			items.add(new Item("Mod list", () -> mods == null ? n + " loaded · Needs Mod Menu" : n + " loaded", Kind.MAIN, () -> { if (mods != null) open(mods); }, mods != null));
 		}
 		for (AbstractButton b : groupButtons) {
@@ -256,8 +256,10 @@ public final class HubScreen extends Canvas {
 			Fx.restore(prev);
 		}
 		if (group != null) {
-			Ui.diamond(g, RAIL_X, 19, 5, Ui.link());
-			Ui.header(g, group, TEXT_X, 13);
+			float prev = Fx.fade(part(1));
+			Ui.railTitle(g, group, TEXT_X, 13, RAIL_X);
+			Ui.hairline(g, TEXT_X, 28, BAND_W - 16);
+			Fx.restore(prev);
 		}
 		if (inWorld() && group == null) status(g, part(1));
 		if (!exiting) hover();
@@ -298,7 +300,10 @@ public final class HubScreen extends Canvas {
 				float k = it.kind() == Kind.END ? Ui.H1 : MAIN_K;
 				float w = Ui.text(g, it.label(), x, cy - 6.2f * k / Ui.H1, k, col, Ui.TITLE);
 				String hint = it.hint().get();
-				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
+				if (group != null && hint != null) {
+					if ("Esc".equals(hint)) Ui.keycap(g, x + w + 6, cy - 3.4f, hint, null);
+					else Ui.chip(g, hint, x + w + 6, cy, Math.max(32, W - x - w - 16), false);
+				} else if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
 				// the focused entry's underline grows from the left in the structure colour
 				float ul = anim("ul" + i, on ? 1 : 0, 160, true);
 				if (ul > 0.01f) Ui.rect(g, x, cy + 7.6f, w * (float) Ease.outCubic(ul), 1, Ui.alpha(0.9f * ul, c.structure()));
@@ -338,7 +343,7 @@ public final class HubScreen extends Canvas {
 	}
 
 	/** Main entries in the rail: a little larger than body titles, so the menu reads at a glance. */
-	private static final float MAIN_K = 1.34f;
+	private static final float MAIN_K = Ui.ENTRY;
 
 	/**
 	 * A quiet line of world status above the entries: the day and time, the weather and how long this session has run.

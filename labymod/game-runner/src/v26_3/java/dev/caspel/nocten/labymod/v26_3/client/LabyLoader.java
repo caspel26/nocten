@@ -8,8 +8,7 @@ import net.labymod.api.Laby;
 import net.minecraft.client.Minecraft;
 
 /**
- * Stands in for the few Fabric Loader calls of the shared client code (the build rewrites {@code FabricLoader}
- * to this class): the config folder, the loaded add-ons, and Nocten's version.
+ * Stands in for the few Fabric Loader calls of the shared client code (via {@code NoctenClient.loader()}): the config folder, the loaded add-ons, and Nocten's version.
  */
 final class LabyLoader {
 	private static final LabyLoader INSTANCE = new LabyLoader();

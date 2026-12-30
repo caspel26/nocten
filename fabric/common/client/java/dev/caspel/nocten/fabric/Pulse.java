@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * Pulse: what changed in Nocten, from the changelog bundled in the mod jar (assets/nocten/pulse/changelog.txt).
@@ -21,7 +20,7 @@ final class Pulse {
 	private Pulse() {}
 
 	static String version() {
-		return FabricLoader.getInstance().getModContainer("nocten").map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("dev");
+		return NoctenClient.loader().getModContainer("nocten").map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("dev");
 	}
 
 	/** Version without a pre-release suffix ("0.1.0-dev" reads the "0.1.0" section). */

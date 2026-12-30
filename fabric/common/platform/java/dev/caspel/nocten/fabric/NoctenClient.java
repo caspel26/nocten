@@ -11,6 +11,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.TitleScreen;
 
 public final class NoctenClient implements ClientModInitializer {
+	static net.fabricmc.loader.api.FabricLoader loader() { return net.fabricmc.loader.api.FabricLoader.getInstance(); }
+
 	public static KeyMapping openSettings, openNexus, expandLore, shiftProfile, recordHud, addWaypoint, mapZoom;
 
 	@Override
@@ -49,7 +51,8 @@ public final class NoctenClient implements ClientModInitializer {
 		// First world: a one-time welcome.
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
 			NexusController.close(); // never carry Nexus (or its slot to restore) into another world
-			NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer");
+			NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer",
+					mc.getCurrentServer() == null ? null : mc.getCurrentServer().ip);
 			ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 			if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
 		});

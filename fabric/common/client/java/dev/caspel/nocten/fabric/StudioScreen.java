@@ -96,7 +96,7 @@ public final class StudioScreen extends Canvas {
 			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
 			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
 			case "minimap" -> new int[] {w - (int) ((8 + Minimap.D) * u), (int) (Minimap.defaultTop() * u), (int) (Minimap.D * u), (int) (Minimap.D * u)};
-			default -> new int[] {cx - (int) (70 * u), (int) (44 * u), (int) (140 * u), (int) (24 * u)};
+			default -> new int[] {cx - (int) (92 * u), (int) (40 * u), (int) (184 * u), (int) (44 * u)};
 		};
 	}
 
@@ -187,12 +187,17 @@ public final class StudioScreen extends Canvas {
 		}
 		// Tool panel, top left inside the safe area.
 		float px = Math.max(m + 8, (float) (36 * gearScale)), py = m + 30, pw = 168, ph = IDS.get(selected).equals("equipment") ? 98 : 84;
-		float tp = enter(g, reveal(IDS.size() + 1, 120, 45, 260), -10, 0);
+		// Keep the tip and its name tag accessible at larger fixed HUD scales.
+		for (int[] b : placed("equipment", w, h)) {
+			if (b[1] - 6 < py + ph && b[1] + b[3] > py && b[0] < px + pw && b[0] + b[2] > px
+					&& b[0] + b[2] + 8 + pw <= w - m)
+				px = b[0] + b[2] + 8;
+		}
+		float tp = enterFrame(g);
 		Ui.panel(g, px, py, pw, ph);
-		Ui.icon(g, "studio", px + 9, py + 8, 13, Ui.solid(c.structure()));
-		Ui.section(g, "HUD Studio", px + 27, py + 9);
+		Ui.frame(g, "HUD Studio", px + 22, py + 7, py + 21);
 		Ui.hairline(g, px + Ui.PAD, py + 22, pw - 2 * Ui.PAD);
-		float nw = Ui.text(g, NAMES[selected], px + 9, py + 27, 1f, Ui.link(), Ui.STRONG);
+		float nw = Ui.chip(g, NAMES[selected], px + 9, py + 31, 78, true);
 		var o = NoctenState.offsets().get(IDS.get(selected));
 		long ox = Math.round(o.dx()), oy = Math.round(o.dy());
 		Ui.text(g, ox == 0 && oy == 0 ? "In its place" : "Moved " + ox + ", " + oy, px + 9 + nw + 8, py + 27, 1f, Ui.dim(), Ui.STRONG);

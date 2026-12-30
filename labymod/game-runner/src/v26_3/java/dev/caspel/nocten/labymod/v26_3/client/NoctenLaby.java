@@ -51,7 +51,8 @@ public final class NoctenLaby {
 		if (now != inWorld) {
 			inWorld = now;
 			if (now) {
-				NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer");
+				NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer",
+					mc.getCurrentServer() == null ? null : mc.getCurrentServer().ip);
 				ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 				if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
 			} else {

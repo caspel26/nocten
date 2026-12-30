@@ -20,6 +20,17 @@ class EchoStoreTest {
 		assertEquals(sessions, EchoStore.load(f));
 	}
 
+	@Test void sameNameServersKeepTheirAddressesAndProfilesAlongsideLegacyRows() {
+		var sessions = List.of(
+			new EchoSessions.Session("SMP", 30, 40, "a.example:25565", "combat"),
+			new EchoSessions.Session("SMP", 10, 20, "b.example", "exploration"),
+			new EchoSessions.Session("SMP", 0, 5));
+		var saved = EchoStore.format(sessions);
+		assertNull(saved.getProperty("s.2.address"));
+		assertNull(saved.getProperty("s.2.profile"));
+		assertEquals(sessions, EchoStore.parse(saved));
+	}
+
 	@Test void oldFormatStillLoadsAndTakesTimesFromTheRight(@TempDir Path dir) throws Exception {
 		Path f = dir.resolve("echo.properties");
 		Files.writeString(f, "s.0=Example SMP|1000|2000\ns.1=Bed | Wars|3000|9000\n");

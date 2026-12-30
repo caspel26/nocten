@@ -69,7 +69,7 @@ final class Ui {
 	static ThemeStyle.Material material() { return NoctenState.style().material(); }
 	static boolean sharp() { return NoctenState.style().shape().corners() == ThemeStyle.Corners.SHARP; }
 	/** Type scale in gu: title 11, heading 10, body 8.6, small 7.6. Fonts are authored at 9 to 10 gu. */
-	static final float H1 = 1.22f, H2 = 1.1f, BODY = 0.92f, SMALL = 0.82f;
+	static final float ENTRY = 1.34f, H1 = 1.22f, H2 = 1.1f, BODY = 0.92f, SMALL = 0.86f;
 
 	static final float GAP = 4, PAD = 2 * GAP, GUTTER = 3 * GAP, MARGIN = 4 * GAP;
 
@@ -103,22 +103,18 @@ final class Ui {
 		if (highContrast()) return solid(0xF0EEF6);
 		return solid(mix(mix(0xFFFFFF, colors().structure(), 0.22f), 0xC0C0C0, 0.3f));
 	}
-	/** Muted text: inactive but readable (audit token #B2ABCA). */
-	static int faint() {
-		if (highContrast()) return solid(0xD8D4E2);
-		return alpha(0xC0, mix(mix(0xFFFFFF, colors().structure(), 0.3f), 0xA0A0A0, 0.3f));
-	}
-	/** Links and accents on text: a lighter structure tone. */
-	static int link() { return solid(mix(colors().structure(), 0xFFFFFF, highContrast() ? 0.45f : 0.12f)); }
+	/** Menu hints stay opaque even over the brightest sky. */
+	static int faint() { return dim(); }
+	static int link() { return solid(mix(colors().structure(), 0xFFFFFF, highContrast() ? 0.78f : 0.55f)); }
 	static int glassFill() { return mix(colors().background(), colors().deep(), 0.28f); }
 
 	// ---- accessibility (audit #03): one place decides how much the UI protects its text from the world ----
 	/** Settings > Accessibility > High contrast: opaque panels, stronger separators, white focus outlines. */
 	static boolean highContrast() { return ClientPrefs.highContrast(); }
-	/** Menu veil opacity: 69% (was 31% in Prism, 63% in Settings), 90% with High contrast. */
-	static final int VEIL = 0xB0, VEIL_HC = 0xE6;
+	/** Menu veil opacity: 69% (was 31% in Prism, 63% in Settings), opaque with High contrast. */
+	static final int VEIL = 0xB0, VEIL_HC = 0xFF;
 	/** Local backing behind important labels, on top of the veil. */
-	static final int BACKING = 0x70, BACKING_HC = 0xD8;
+	static final int BACKING = 0x70;
 	static int veilAlpha() { return highContrast() ? VEIL_HC : VEIL; }
 	/** Focus outline colour: the theme's selection, white with High contrast. */
 	static int focusColor() { return highContrast() ? WHITE : solid(colors().selection()); }
@@ -130,7 +126,8 @@ final class Ui {
 	 * the text box. It never goes below a minimum opacity, even when the Material tint is 0 (audit #03).
 	 */
 	static void protect(GuiGraphicsExtractor g, float x, float y, float w, float h) {
-		int a = highContrast() ? BACKING_HC : Math.max(0x40, tinted(BACKING));
+		if (highContrast()) { rect(g, x - 2, y - 2, w + 4, h + 4, solid(colors().background())); return; }
+		int a = Math.max(BACKING, tinted(BACKING));
 		spriteN(g, "soft", x - 12, y - 11, w + 24, h + 22, alpha(a, colors().background()));
 	}
 
@@ -303,7 +300,7 @@ final class Ui {
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h) { glass(g, x, y, w, h, 0xD8); }
 
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h, int a) {
-		glassShape(g, x, y, w, h, alpha(tinted(a), glassFill()), alpha(edge(0x1E), 0xFFFFFF));
+		glassShape(g, x, y, w, h, alpha(highContrast() ? 255 : tinted(a), glassFill()), alpha(edge(0x1E), 0xFFFFFF));
 	}
 
 	/** Glass alpha scaled by the Material tint (100% = as designed). */
@@ -331,7 +328,7 @@ final class Ui {
 
 	/** Soft darkening of the whole screen so text on the blurred world stays legible. Never lighter than High contrast asks. */
 	static void veil(GuiGraphicsExtractor g, float w, float h, int a) {
-		if (highContrast()) a = Math.max(a, VEIL_HC);
+		if (highContrast()) a = VEIL_HC;
 		rect(g, 0, 0, w, h, alpha(a, mix(colors().background(), colors().deep(), 0.25f)));
 	}
 
@@ -343,7 +340,7 @@ final class Ui {
 	static void panel(GuiGraphicsExtractor g, float x, float y, float w, float h) {
 		var c = colors();
 		boolean hc = highContrast();
-		spriteN(g, "soft", x - 12, y - 10 + 2, w + 24, h + 24, alpha(shade(0.5f), c.shadow()));
+		if (!hc) spriteN(g, "soft", x - 12, y - 10 + 2, w + 24, h + 24, alpha(shade(0.5f), c.shadow()));
 		int fill = mix(c.deep(), c.background(), 0.55f);
 		int a = hc ? 0xFF : Math.max(0xC0, tinted(0xE6));
 		glassShape(g, x, y, w, h, alpha(a, fill), alpha(hc ? 0x90 : edge(0x1A), 0xFFFFFF));
@@ -388,9 +385,45 @@ final class Ui {
 		for (String l : lines) { text(g, l, x + 5, ty, SMALL, alpha(opacity, 0xFFFFFF), STRONG); ty += 8.6f; }
 	}
 
+	/** The rail passes through the title and continues to the end of the content group. */
+	static void railTitle(GuiGraphicsExtractor g, String title, float x, float y, float rail) {
+		diamond(g, rail, y + 6, 12, solid(glassFill()));
+		diamondRing(g, rail, y + 6, 12, focusColor());
+		diamond(g, rail, y + 6, 5, link());
+		header(g, title, x, y);
+	}
+
+	static void frame(GuiGraphicsExtractor g, String title, float x, float y, float bottom) {
+		float rail = x - GUTTER;
+		rect(g, rail - 0.4f, y - PAD, 0.8f, bottom - y + PAD, solid(colors().structure()));
+		diamond(g, rail, bottom, 3, link());
+		railTitle(g, title, x, y, rail);
+	}
+
+	/** Full page with an inset thread, title and divider. Contents start at y = 40. */
+	static void page(GuiGraphicsExtractor g, String title, float left, float right, float bottom) {
+		panel(g, left - 20, PAD, right - left + 32, bottom - PAD);
+		frame(g, title, left, MARGIN, bottom - GUTTER);
+		hairline(g, left, 34, right - left);
+	}
+
+	static void card(GuiGraphicsExtractor g, float x, float y, float w, float h, boolean active) {
+		int fill = active ? mix(glassFill(), colors().structure(), 0.16f) : glassFill();
+		glassShape(g, x, y, w, h, alpha(highContrast() ? 255 : active ? 226 : 184, fill),
+				active ? solid(colors().structure()) : separator());
+	}
+
+	static float chip(GuiGraphicsExtractor g, String label, float x, float cy, float maxWidth, boolean active) {
+		String value = fitLabel(label, STRONG, SMALL, maxWidth - 10);
+		float w = width(value, STRONG, SMALL) + 10;
+		card(g, x, cy - 6, w, 12, active);
+		text(g, value, x + 5, cy - 3.6f, SMALL, active ? WHITE : dim(), STRONG);
+		return w;
+	}
+
 	// Page titles and subordinate headings share a face, with metadata one step quieter.
 	static float header(GuiGraphicsExtractor g, String title, float x, float y) {
-		return text(g, title, x, y, H1, WHITE, TITLE);
+		return text(g, title, x, y, ENTRY, WHITE, TITLE);
 	}
 
 	static float section(GuiGraphicsExtractor g, String title, float x, float y) {
@@ -434,7 +467,7 @@ final class Ui {
 	static Rect backLink(GuiGraphicsExtractor g, float x, float y, double mx, double my) {
 		Rect box = new Rect(x - 2, y - 3, 40, 14);
 		float w = actionLink(g, "Back", x, y, BODY, box.hit(mx, my));
-		text(g, "Esc", x + w + 5, y, BODY, dim(), STRONG);
+		keycap(g, x + w + 5, y, "Esc", null);
 		return box;
 	}
 
@@ -456,7 +489,8 @@ final class Ui {
 
 	/** Focus band behind a row: the highlight colour fading out to the right, like the pause rail. */
 	static void band(GuiGraphicsExtractor g, float x, float y, float w, float h) {
-		fadeRight(g, x, y, w, h, alpha(0x7A, colors().highlight()));
+		if (highContrast()) card(g, x, y, w, h, true);
+		else fadeRight(g, x, y, w, h, alpha(0x36, colors().highlight()));
 	}
 
 	/** Diamond knob: white with a dark edge (on), or dark with a light ring (off). */
@@ -492,11 +526,11 @@ final class Ui {
 	private static Rect toggleAt(GuiGraphicsExtractor g, float right, float cy, float t, float kt) {
 		var c = colors();
 		float w = 24, h = 10, x = right - w, y = cy - h / 2;
-		int off = alpha(0, 0xFFFFFF);
-		int on = alpha(0xA6, c.structure());
-		int fill = t <= 0 ? off : t >= 1 ? on : (Math.round(((off >>> 24) * (1 - t)) + ((on >>> 24) * t)) << 24) | mix(0xFFFFFF, c.structure(), t);
+		int off = highContrast() ? solid(glassFill()) : alpha(0, 0xFFFFFF);
+		int on = alpha(highContrast() ? 255 : 0xA6, c.structure());
+		int fill = t <= 0 ? off : t >= 1 ? on : (Math.round(((off >>> 24) * (1 - t)) + ((on >>> 24) * t)) << 24) | mix(off, c.structure(), t);
 		spriteN(g, "track", x, y, w, h, fill);
-		spriteN(g, "track_ring", x, y, w, h, alpha(t >= 0.5f ? 0x50 : highContrast() ? 0xFF : 0xB3, 0xFFFFFF));
+		spriteN(g, "track_ring", x, y, w, h, alpha(highContrast() ? 0xFF : t >= 0.5f ? 0x50 : 0xB3, 0xFFFFFF));
 		float kx = x + 5 + 14 * kt;
 		knob(g, kx, cy, 8, t >= 0.5f);
 		return new Rect(x - 4, cy - 8, w + 8, 16);
@@ -505,7 +539,7 @@ final class Ui {
 	/** Slider track from x to x+w with t in 0..1. Returns its hit box. */
 	static Rect slider(GuiGraphicsExtractor g, float x, float cy, float w, double t, boolean focus) {
 		float k = (float) Math.clamp(t, 0, 1) * w;
-		rect(g, x, cy - 0.5f, w, 1, alpha(0x55, 0xFFFFFF));
+		rect(g, x, cy - 0.5f, w, 1, alpha(highContrast() ? 255 : 0x88, 0xFFFFFF));
 		// the filled part glows, and the knob has a halo while focused
 		if (Fx.lights() && k > 0.5f) Fx.glowLine(g, x, cy, x + k, cy, 7, alpha(0.30f, colors().structure()));
 		rect(g, x, cy - 0.8f, k, 1.6f, solid(colors().structure()));
@@ -526,7 +560,7 @@ final class Ui {
 		knob(g, k, cy, 7, true);
 	}
 
-	/** Choices right-aligned at {@code right}; the chosen one is white and underlined. Returns hit boxes, left to right. */
+	/** Choices right-aligned at {@code right}; the chosen one is framed in the thread colour. Returns hit boxes, left to right. */
 	static Rect[] choices(GuiGraphicsExtractor g, float right, float y, String[] opts, int chosen, float k) {
 		float gap = 7, total = -gap;
 		for (String o : opts) total += width(o, STRONG, k) + gap;
@@ -535,8 +569,8 @@ final class Ui {
 		for (int i = 0; i < opts.length; i++) {
 			float w = width(opts[i], STRONG, k);
 			boolean on = i == chosen;
+			card(g, x - 3, y - 3, w + 6, 14, on);
 			text(g, opts[i], x, y, k, on ? WHITE : dim(), STRONG);
-			if (on) rect(g, x, y + 9.4f * k + 1.2f, w, 1, solid(colors().structure()));
 			out[i] = new Rect(x - 2, y - 3, w + 4, 14);
 			x += w + gap;
 		}
@@ -565,12 +599,16 @@ final class Ui {
 		for (int i = 0; i < pairs.length; i += 2) x = keycap(g, x, y, pairs[i], pairs[i + 1]);
 	}
 
-	/** Text with a dropdown caret, underlined in the structure colour. Returns the hit box. */
+	/** Text with a dropdown caret, on a glass backing. Returns the hit box. */
 	static Rect dropdown(GuiGraphicsExtractor g, float x, float y, String label, float k) {
-		float w = text(g, label, x, y, k, WHITE, STRONG);
-		caret(g, x + w + 5, y + 4.2f * k, 6, solid(colors().structure()));
-		rect(g, x, y + 9.4f * k + 1.4f, w + 9, 1, solid(colors().structure()));
-		return new Rect(x - 2, y - 3, w + 12, 14);
+		return dropdown(g, x - 3, y - 3, width(label, STRONG, k) + 15, label, k, false);
+	}
+
+	static Rect dropdown(GuiGraphicsExtractor g, float x, float y, float w, String label, float k, boolean open) {
+		card(g, x, y, w, 15, open);
+		text(g, fitLabel(label, STRONG, k, w - 14), x + 3, y + 7.5f - 4.5f * k, k, WHITE, STRONG);
+		caret(g, x + w - 6, y + 7.5f, 5, link());
+		return new Rect(x, y, w, 15);
 	}
 
 	/**

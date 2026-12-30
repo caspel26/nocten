@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Properties;
 
 /**
- * Echo's file (config/nocten-echo.properties): the local session history, newest first. Each session is three keys,
+ * Echo's file (config/nocten-echo.properties): the local session history, newest first. Sessions have optional server address and profile alongside
  * {@code s.N.label}, {@code s.N.start} and {@code s.N.end} (epoch ms), so a server name may hold any character,
  * '|' included. Files of the first format, {@code s.N=label|start|end}, still load: the two times are taken from
  * the right, so a '|' inside the name is kept. Entries that do not parse, or whose times are impossible, are dropped;
@@ -58,7 +58,8 @@ public final class EchoStore {
         }
         if (start == null || end == null) return null;
         try {
-            return new EchoSessions.Session(label, Long.parseLong(start.strip()), Long.parseLong(end.strip()));
+            return new EchoSessions.Session(label, Long.parseLong(start.strip()), Long.parseLong(end.strip()),
+                    p.getProperty("s." + i + ".address"), p.getProperty("s." + i + ".profile"));
         } catch (IllegalArgumentException bad) { // NumberFormatException, or end before start / negative
             return null;
         }
@@ -70,6 +71,8 @@ public final class EchoStore {
         for (int i = 0; i < Math.min(CAPACITY, sessions.size()); i++) {
             EchoSessions.Session s = sessions.get(i);
             p.setProperty("s." + i + ".label", s.label());
+            if (s.address() != null) p.setProperty("s." + i + ".address", s.address());
+            if (s.profile() != null) p.setProperty("s." + i + ".profile", s.profile());
             p.setProperty("s." + i + ".start", Long.toString(s.startedAt()));
             p.setProperty("s." + i + ".end", Long.toString(s.endedAt()));
         }

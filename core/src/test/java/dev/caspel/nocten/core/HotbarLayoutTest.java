@@ -95,7 +95,7 @@ class HotbarLayoutTest {
             // the rows stay within the slots under them
             assertTrue(hud.heartX(0) >= hud.slotX(1) - 8 && hud.foodX(9) + 9 <= hud.slotX(9) + 8 + 6);
             // offhand, equipment and the short-lived pills stay outside the thread's slots
-            var gear = hud.gear(640);
+            var gear = hud.gear(640, EquipmentLayout.THREAD, 15);
             assertEquals(hud.slotX(1) - 20, gear.at(Gear.HAND).x() + 10);
             for (var socket : gear.sockets()) assertEquals(hud.base(socket.x()) - 14.5, socket.y());
             assertEquals(6, gear.at(Gear.HAND).x() - 10 - (gear.at(3).x() + 10));
@@ -104,11 +104,36 @@ class HotbarLayoutTest {
             assertEquals(hud.slotY(1), hud.slotY(9), 1e-9);
         }
         var compact = new HotbarLayout(720, 1);
-        assertEquals(-126, compact.gear(640).at(Gear.HAND).x());
-        assertEquals(-152, compact.gear(640).at(3).x());
-        assertEquals(-230, compact.gear(640).at(0).x());
+        assertEquals(-126, compact.gear(640, EquipmentLayout.THREAD, 15).at(Gear.HAND).x());
+        assertEquals(-152, compact.gear(640, EquipmentLayout.THREAD, 15).at(3).x());
+        assertEquals(-230, compact.gear(640, EquipmentLayout.THREAD, 15).at(0).x());
         assertEquals(-100, compact.heartsLeft());
         assertEquals(104, compact.foodRight());
+    }
+
+    @Test void branchGrowsFromThreadAndPacksVisiblePieces() {
+        for (var spacing : HotbarLayout.Spacing.values()) {
+            for (double curve : new double[] {0, 1, 1.6}) {
+                double width = 854 * 360.0 / 480;
+                var hud = HotbarLayout.fitted(480, curve, spacing, width);
+                var full = hud.gear(width);
+                assertEquals(EquipmentLayout.BRANCH, full.layout());
+                assertTrue(full.branching());
+                assertEquals(hud.base(full.root().x()), full.root().y());
+                assertTrue(full.root().x() > -hud.threadExtent());
+                for (int mask = 1; mask <= 15; mask++) {
+                    var gear = hud.gear(width, EquipmentLayout.BRANCH, mask);
+                    assertEquals(full.at(Gear.HAND), gear.at(Gear.HAND));
+                    int rank = 0;
+                    for (int i = 3; i >= 0; i--) if ((mask & (1 << i)) != 0) {
+                        assertEquals(full.at(3 - rank++), gear.at(i));
+                        assertTrue(gear.at(i).x() + Gear.RADIUS < hud.slotX(1));
+                    }
+                    assertTrue(gear.at(Gear.SCORE).y() + 38 <= full.at(4 - rank).y());
+                }
+                assertTrue(hud.gear(width, EquipmentLayout.RAIL, 15).branching());
+            }
+        }
     }
 
     @Test void equipmentFitsAtEverySpacingAndScale() {
@@ -166,7 +191,7 @@ class HotbarLayoutTest {
         double fourThree = widthGu(1024, 768, 2), fiveFour = widthGu(1280, 1024, 2), portrait = widthGu(600, 900, 2);
         var narrow = HotbarLayout.fitted(384, 1, HotbarLayout.Spacing.AIRY, fourThree);
         assertEquals(24, narrow.pitch());
-        assertTrue(narrow.gear(fourThree).scale() < 1);
+        assertTrue(narrow.gear(fourThree, EquipmentLayout.THREAD, 15).scale() < 1);
         assertEquals(24, HotbarLayout.fitted(512, 1, HotbarLayout.Spacing.AIRY, fiveFour).pitch());
         assertEquals(24, HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.COMFORTABLE, portrait).pitch());
         assertEquals(24, HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.COMPACT, 2000).pitch());

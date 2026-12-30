@@ -17,6 +17,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
     public static final String EXPLORATION = "exploration";
     public static final String COMBAT = "combat";
 
+    public enum WorldEntry { OFF, SIMPLE, FULL }
+
     /**
      * Optional HUD elements. Every flag is a plain on/off preference; {@code size} is the HUD size in physical pixels
      * per design unit (0 = automatic, screen height / 360, otherwise 2, 3 or 4). {@code followWorld}: the accent leans
@@ -27,14 +29,24 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                            boolean offhand, boolean biomeTitle, boolean fullEquipmentSet,
                            boolean performance, boolean strongSelection, int size,
                            boolean followWorld, boolean damageDirection, MapOptions map, HotbarLayout.Spacing spacing,
-                           HotbarLayout.EquipmentLayout equipmentLayout) {
+                           HotbarLayout.EquipmentLayout equipmentLayout, WorldEntry worldEntry) {
         public static final Features DEFAULT = new Features(true, true, true, true, true, true, false, false, false, 0, true, true, MapOptions.DEFAULT, HotbarLayout.Spacing.DEFAULT, HotbarLayout.EquipmentLayout.DEFAULT);
 
         public Features {
+            if (worldEntry == null) worldEntry = WorldEntry.FULL;
             size = size == 2 || size == 3 || size == 4 ? size : 0;
             if (map == null) map = MapOptions.DEFAULT;
             if (equipmentLayout == null) equipmentLayout = HotbarLayout.EquipmentLayout.DEFAULT;
             if (spacing == null) spacing = HotbarLayout.Spacing.DEFAULT;
+        }
+
+        public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
+                           boolean offhand, boolean biomeTitle, boolean fullEquipmentSet,
+                           boolean performance, boolean strongSelection, int size,
+                           boolean followWorld, boolean damageDirection, MapOptions map, HotbarLayout.Spacing spacing,
+                           HotbarLayout.EquipmentLayout equipmentLayout) {
+            this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance,
+                    strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, WorldEntry.FULL);
         }
 
         public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
@@ -68,23 +80,24 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, false, false, 0);
         }
 
-        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v, followWorld, damageDirection, map, spacing, equipmentLayout); }
-        public Features withFollowWorld(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, v, damageDirection, map, spacing, equipmentLayout); }
-        public Features withDamageDirection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, v, map, spacing, equipmentLayout); }
+        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withFollowWorld(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, v, damageDirection, map, spacing, equipmentLayout, worldEntry); }
+        public Features withDamageDirection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, v, map, spacing, equipmentLayout, worldEntry); }
         /** Minimap and waypoints (Settings > HUD). */
-        public Features withMap(MapOptions v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, v, spacing, equipmentLayout); }
+        public Features withMap(MapOptions v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, v, spacing, equipmentLayout, worldEntry); }
         /** Hotbar spacing (Settings > HUD). */
-        public Features withSpacing(HotbarLayout.Spacing v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, v, equipmentLayout); }
-        public Features withEquipmentLayout(HotbarLayout.EquipmentLayout v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, v); }
+        public Features withSpacing(HotbarLayout.Spacing v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, v, equipmentLayout, worldEntry); }
+        public Features withEquipmentLayout(HotbarLayout.EquipmentLayout v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, v, worldEntry); }
+        public Features withWorldEntry(WorldEntry v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, v); }
     }
 
     /**
@@ -254,7 +267,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                         bool(data, p + "damageDirection", defaults.features().damageDirection()),
                         readMap(data, p + "map.", defaults.features().map()),
                         enumValue(data, p + "hotbarSpacing", defaults.features().spacing()),
-                        enumValue(data, p + "equipmentLayout", defaults.features().equipmentLayout())),
+                        enumValue(data, p + "equipmentLayout", defaults.features().equipmentLayout()),
+                        enumValue(data, p + "worldEntry", defaults.features().worldEntry())),
                 ThemeStyle.read(data, p + "style.", theme));
     }
 
@@ -292,6 +306,7 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty(p + "size", Integer.toString(f.size()));
         data.setProperty(p + "followWorld", Boolean.toString(f.followWorld()));
         data.setProperty(p + "damageDirection", Boolean.toString(f.damageDirection()));
+        data.setProperty(p + "worldEntry", f.worldEntry().name());
         data.setProperty(p + "equipmentLayout", f.equipmentLayout().name());
         data.setProperty(p + "hotbarSpacing", f.spacing().name());
         MapOptions m = f.map();

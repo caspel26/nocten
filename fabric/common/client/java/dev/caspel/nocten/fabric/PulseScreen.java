@@ -32,13 +32,13 @@ public final class PulseScreen extends Canvas {
 		var c = Ui.colors();
 		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * reveal(0, 0, 0, Ui.PANEL_MS)));
 		Map<String, List<String>> log = Pulse.changelog();
-		float left = 39, right = W - left;
-		float hp = enter(g, reveal(0, 0, 0, 240), 0, 6);
-		float tw = Ui.header(g, "What's new", left, 43);
+		float left = Math.max(40, (W - 560) / 2), right = W - left;
+		float hp = enterFrame(g);
+		Ui.page(g, "Pulse", left, right, 328);
+		float tw = Ui.section(g, "What's new", left, 43);
 		float x = left + tw + 10;
 		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
 		Ui.textRight(g, "Read from the mod, never online", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		leave(g, hp);
 
 		// The thread: one peak per release, oldest on the left; the running release is the tall lit one.
 		float base = 123, top = 64;
@@ -67,7 +67,7 @@ public final class PulseScreen extends Canvas {
 				Ui.timelineNode(g, px[i], py[i], i == focus);
 				Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			}
-		} else base = 46;
+		} else base = 56;
 		if (n == 0) Ui.textCenter(g, "No changelog in this build", (left + right) / 2, base + 9, 1f, Ui.dim(), Ui.STRONG);
 
 		// The focused release.
@@ -82,12 +82,12 @@ public final class PulseScreen extends Canvas {
 		List<String> lines = n == 0 ? List.of() : log.get(versions.get(focus));
 		if (n > 0) {
 			float fx = n == 1 ? left + 8 : left + 40;
-			if (n == 1) Ui.glassShape(g, left, fy - 5, 177, 19, Ui.alpha(190, Ui.glassFill()), Ui.separator());
+			if (n == 1) Ui.card(g, left, fy - 5, right - left, 19, false);
 			fx += Ui.section(g, "Nocten " + versions.get(focus), fx, fy - 1) + Ui.PAD;
 			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
 			if (versions.get(focus).equals(Pulse.release())) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
-		Ui.hairline(g, left, fy + 17, n < 3 ? 177 : right - left);
+		Ui.hairline(g, left, fy + 17, right - left);
 		leave(g, fp);
 
 		float ly = fy + 27;
@@ -95,12 +95,13 @@ public final class PulseScreen extends Canvas {
 		for (String l : lines) {
 			if (ly > H - 70) break;
 			float lp = enter(g, reveal(li++, 320, 50, 260), 10, 0);
-			Ui.diamondRing(g, left + 3, ly + 4, 6, Ui.alpha(0x90, 0xFFFFFF));
+			Ui.marker(g, left + 3, ly + 4, false);
 			ly = Ui.paragraph(g, l, left + 13, ly, 1f, right - left - 13, 10.5f, Ui.WHITE, Ui.STRONG) + 4.5f;
 			leave(g, lp);
 		}
 		float by = Math.max(ly + 8, fy + 27 + 4 * 18 + 6);
 		backBox = Ui.backLink(g, left, by, mx, my);
+		leave(g, hp);
 	}
 
 	@Override

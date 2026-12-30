@@ -19,6 +19,10 @@ public final class HudBridge {
 		mc.setScreenAndShow(screen);
 	}
 
+	static void favicon(net.minecraft.client.gui.GuiGraphicsExtractor g, Identifier texture, int size, int tint) {
+		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, texture, 0, 0, 0f, 0f, size, size, 64, 64, 64, 64, tint);
+	}
+
 	static void blit(net.minecraft.client.gui.GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h) {
 		g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, sprite, x, y, w, h);
 	}

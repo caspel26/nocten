@@ -49,12 +49,13 @@ public final class WaypointsScreen extends Canvas {
 		Minecraft mc = Minecraft.getInstance();
 		List<Integer> idx = list();
 		selected = Math.clamp(selected, 0, Math.max(0, idx.size() - 1));
-		float left = Math.max(Ui.MARGIN, W / 2 - COL / 2 - 40), right = left + COL;
-		float tw = Ui.header(g, "Waypoints", left, 30);
+		float left = Math.max(24, (W - COL) / 2), right = left + COL;
+		int visible = Math.min(9, (int) ((H - TOP - 150) / ROW_H));
+		float bottom = TOP + Math.min(Math.max(1, idx.size()), visible) * ROW_H + 72;
+		Ui.page(g, "Waypoints", left, right, bottom);
 		String sub = idx.isEmpty() ? "None in this world yet" : idx.size() + (idx.size() == 1 ? " waypoint in this world" : " waypoints in this world");
-		Ui.text(g, sub, left + tw + 10, 32.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.textRight(g, "Kept on this computer only", right, 32.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.hairline(g, left, 46, COL);
+		Ui.text(g, sub, left, 39, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.textRight(g, "Kept on this computer only", right, 39, Ui.BODY, Ui.dim(), Ui.STRONG);
 		rows.clear();
 		if (idx.isEmpty()) {
 			String key = NoctenClient.addWaypoint == null || NoctenClient.addWaypoint.isUnbound() ? "the Add a waypoint key"
@@ -62,7 +63,6 @@ public final class WaypointsScreen extends Canvas {
 			Ui.paragraph(g, "Press " + key + " in the world to mark where you stand. Your last death is kept here too.",
 				left + 8, TOP, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
-		int visible = Math.min(9, (int) ((H - TOP - 150) / ROW_H)); // the list, its details and keys stay above the hotbar
 		if (selected < scroll) scroll = selected;
 		if (selected >= scroll + visible) scroll = selected - visible + 1;
 		scroll = Math.clamp(scroll, 0, Math.max(0, idx.size() - visible));
@@ -97,10 +97,10 @@ public final class WaypointsScreen extends Canvas {
 				String tag = Waypoints.dimensionName(w.dimension()) + (w.visible() ? "" : " · hidden");
 				float room = right - nx - 2 * Ui.PAD - Ui.width(dist, Ui.STRONG) - Ui.width(tag, Ui.STRONG, Ui.SMALL) - 7;
 				String name = Ui.fitLabel(w.name(), Ui.STRONG, 1f, room);
-				float nw = Ui.text(g, name, nx, cy - 4.6f, 1f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
+				float nw = Ui.text(g, name, nx, cy - 4.6f, 1f, w.visible() ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 				Ui.text(g, tag, nx + nw + 7, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG);
 			}
-			Ui.textRight(g, dist, right - 8, cy - 4.4f, 1f, on ? Ui.link() : Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
+			Ui.textRight(g, dist, right - 8, cy - 4.4f, 1f, on ? Ui.link() : w.visible() ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			Ui.Rect r = new Ui.Rect(left, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
 			rows.add(r);
 			ring(g, "row" + i, r, on && keyboard);

@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
-import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * Small client-only preferences that are not part of a HUD profile: the Shift override, the per-server profile
@@ -14,7 +13,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * written atomically, never sent anywhere.
  */
 final class ClientPrefs {
-	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-client.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path FILE() { return NoctenClient.loader().getConfigDir().resolve("nocten-client.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	/** Server address (lower case) to profile id, or "auto". Insertion ordered. */
 	private static final Map<String, String> servers = new LinkedHashMap<>();
 	private static String shiftOverride, pulseSeen;

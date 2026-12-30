@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.repository.Pack;
@@ -29,7 +28,7 @@ import net.minecraft.server.packs.repository.PackSource;
  * exactly as they were; removing Nocten, or choosing an empty mix, gives back the game's own result on the next reload.
  */
 public final class PrismRuntime {
-	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-prism.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path FILE() { return NoctenClient.loader().getConfigDir().resolve("nocten-prism.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static PrismStore store;
 	/** Applied / pending / wanted mixes and overlapping requests (core {@link PrismReloads}, audit #04 and #05). */
 	private static final PrismReloads RELOADS = new PrismReloads();

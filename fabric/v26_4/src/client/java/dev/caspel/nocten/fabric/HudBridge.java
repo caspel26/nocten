@@ -49,6 +49,10 @@ public final class HudBridge {
 		mc.setScreenAndShow(screen);
 	}
 
+	static void favicon(net.minecraft.client.gui.GuiGraphicsExtractor g, Identifier texture, int size, int tint) {
+		g.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, texture, 0, 0, 0f, 0f, size, size, 64, 64, 64, 64, tint);
+	}
+
 	/** Sprite blit: the pipeline type differs between 26.3 (RenderPipeline) and 26.4 (GuiPipeline). */
 	static void blit(net.minecraft.client.gui.GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h) {
 		g.blitSprite(net.minecraft.client.gui.GuiPipeline.TEXTURED, sprite, x, y, w, h);

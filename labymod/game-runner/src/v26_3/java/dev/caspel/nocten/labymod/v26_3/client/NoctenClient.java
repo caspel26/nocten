@@ -12,6 +12,8 @@ import net.minecraft.client.KeyMapping;
  * GLFW numbers, and "unbound" is InputConstants.UNKNOWN (0): -1 would crash KeyMapping.setAll.
  */
 public final class NoctenClient {
+	static LabyLoader loader() { return LabyLoader.getInstance(); }
+
 	public static final KeyMapping openSettings =
 		new KeyMapping("key.nocten.settings", InputConstants.Type.KEYBOARD, InputConstants.KEY_N, KeyMapping.Category.MISC);
 	public static final KeyMapping openNexus =

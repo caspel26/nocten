@@ -951,6 +951,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 					.withEquipment(true).withOffhand(true).withFullEquipmentSet(true).withEquipmentLayout(layout)));
 			lore(context);
 			context.takeScreenshot("equipment-layout-" + layout.name().toLowerCase(java.util.Locale.ROOT));
+			if (layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.BRANCH) {
+				size(context, 854, 480, 2);
+				for (var spacing : dev.caspel.nocten.core.HotbarLayout.Spacing.values()) {
+					prof(context, p -> p.withFeatures(p.features().withSpacing(spacing)));
+					lore(context);
+					context.takeScreenshot("equipment-layout-branch-854x480-" + spacing.name().toLowerCase(java.util.Locale.ROOT));
+				}
+				size(context, 1920, 1080, 3);
+			}
 		}
 		cmd(sp, "item replace entity @p armor.head with minecraft:air");
 		cmd(sp, "item replace entity @p armor.legs with minecraft:air");
@@ -1000,6 +1009,33 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	private static void entryCapture(ClientGameTestContext context, String kind) {
+		until(context, c -> c.gui.screen() == null && c.level != null && c.player != null
+			&& c.level.hasChunk(c.player.getBlockX() >> 4, c.player.getBlockZ() >> 4), 200, kind + " entry");
+		context.waitTicks(4);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(1450));
+		context.waitTicks(2);
+		context.takeScreenshot("world-entry-" + kind);
+	}
+
+	private static void entryBiomes(ClientGameTestContext context, TestSingleplayerContext sp) {
+		// The flat test world has one biome. Cover the neighbouring biome cells used by client sampling.
+		String original = context.computeOnClient(c -> c.level.getBiome(c.player.blockPosition()).getRegisteredName());
+		String fill = "execute at @p run fillbiome ~-8 ~-4 ~-8 ~8 ~8 ~8 ";
+		freeze(context);
+		try {
+			for (String kind : new String[] {"forest", "desert"}) {
+				cmd(sp, fill + "minecraft:" + kind);
+				until(context, c -> c.level.getBiome(c.player.blockPosition()).getRegisteredName().equals("minecraft:" + kind),
+					100, kind + " biome update");
+				entryCapture(context, kind);
+			}
+		} finally {
+			release(context);
+			cmd(sp, fill + original);
+		}
+	}
+
 	private static void signals(ClientGameTestContext context, TestSingleplayerContext sp) {
 		context.setScreen(() -> null);
 		size(context, 1920, 1080, 3);
@@ -1037,19 +1073,32 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(tint(context).contains("@0.000"), "High contrast: no tint, got " + tint(context));
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
 		cmd(sp, "time set 6000");
+		entryBiomes(context, sp);
 		// the Nether roof and the End island, safely (no fall or fire damage while there)
 		var home = context.computeOnClient(c -> c.player.position());
 		cmd(sp, "effect give @p minecraft:resistance 60 4 true");
 		cmd(sp, "effect give @p minecraft:fire_resistance 60 0 true");
-		cmd(sp, "execute in minecraft:the_nether run tp @p 0.5 128 0.5 0 0");
-		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.NETHER, 200, "the Nether");
-		context.waitTicks(60);
+		freeze(context);
+		try {
+			cmd(sp, "execute in minecraft:the_nether run tp @p 0.5 128 0.5 0 0");
+			until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.NETHER, 200, "the Nether");
+			context.waitTicks(60);
+			entryCapture(context, "nether");
+		} finally {
+			release(context);
+		}
 		lore(context);
 		System.out.println("[nocten-test] world tint nether: " + tint(context));
 		context.takeScreenshot("signal-world-nether");
-		cmd(sp, "execute in minecraft:the_end run tp @p 0.5 75 0.5 0 0");
-		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.END, 200, "the End");
-		context.waitTicks(80);
+		freeze(context);
+		try {
+			cmd(sp, "execute in minecraft:the_end run tp @p 0.5 75 0.5 0 0");
+			until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.END, 200, "the End");
+			context.waitTicks(80);
+			entryCapture(context, "end");
+		} finally {
+			release(context);
+		}
 		lore(context);
 		System.out.println("[nocten-test] world tint end: " + tint(context));
 		context.takeScreenshot("signal-world-end");

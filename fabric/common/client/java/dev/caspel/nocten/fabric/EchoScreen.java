@@ -27,6 +27,7 @@ public final class EchoScreen extends Canvas {
 
 	public EchoScreen(Screen parent) { super("Nocten Echo", parent); }
 
+	private static boolean local(EchoSessions.Session e) { return e.address() == null && "Singleplayer".equals(e.label()); }
 	private static long start(EchoSessions.Session e) { return e.startedAt(); }
 	private static final float AXIS = 79;
 
@@ -53,20 +54,19 @@ public final class EchoScreen extends Canvas {
 		List<EchoSessions.Session> list = NoctenState.echo();
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
-		float left = 39, right = W - left;
-		Ui.panel(g, left - 14, 29, right - left + 28, 298);
-		float hp = enter(g, reveal(0, 0, 0, 240), 0, 6);
-		float tw = Ui.header(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43);
+		float left = Math.max(40, (W - 560) / 2), right = W - left;
+		float hp = enterFrame(g);
+		Ui.page(g, "Echo", left, right, 344);
+		float tw = Ui.section(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43);
 		float x = left + tw + 10;
 		if (!list.isEmpty()) {
 			x += Ui.text(g, list.size() + (list.size() == 1 ? " session" : " sessions"), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
 			float cw = Ui.width("Clear", Ui.STRONG, Ui.BODY);
 			clearBox = new Ui.Rect(x - 3, 41, cw + 11 + Ui.width("C", Ui.STRONG, Ui.BODY), 14);
 			Ui.actionLink(g, "Clear", x, 45.6f, Ui.BODY, clearBox.hit(mx, my));
-			Ui.text(g, "C", x + cw + 5, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+			Ui.keycap(g, x + cw + 5, 45.6f, "C", null);
 		} else clearBox = null;
 		if (W > 470) Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		leave(g, hp);
 
 		long now = System.currentTimeMillis();
 		long age = n == 0 ? 0 : Math.max(0, now - start(list.get(n - 1)));
@@ -87,30 +87,48 @@ public final class EchoScreen extends Canvas {
 		Ui.textRight(g, "Now", right, 89, Ui.BODY, Ui.dim(), Ui.STRONG);
 		if (n == 0) Ui.paragraph(g, "Sessions appear here after you leave a world or server.", left, 118, 1, width, 12, Ui.WHITE, Ui.STRONG);
 		boolean wide = width >= 360;
+		if (n > 0) {
+			var entry = list.get(focus);
+			Ui.card(g, left - 4, 102, width + 8, 30, false);
+			if (local(entry)) {
+				Ui.section(g, "Local world", left + 6, 112);
+				Ui.chip(g, "Singleplayer", right - 76, 117, 72, false);
+			} else {
+				ServerCards cards = serverCards();
+				String address = cards.address(entry);
+				cards.identity(g, address, left + 4, 107, width - (wide ? 212 : 96));
+				if (wide) Ui.chip(g, cards.last(address), right - 202, 117, 116, false);
+				String profile = entry.profile() == null ? cards.profile(address) : SettingsScreen.cap(entry.profile());
+				Ui.chip(g, profile, right - 82, 117, 78, true);
+			}
+		}
 		float bar = wide ? Math.min(86, width * 0.16f) : 0;
 		float durationEnd = right - (wide ? bar + 12 : 0);
 		float dateEnd = durationEnd - 72;
 		for (int i = 0; i < n; i++) {
 			var e = list.get(i);
-			float cy = 115 + i * 16;
+			float cy = 144 + i * 15;
 			boolean on = i == focus;
-			rows[i] = new Ui.Rect(left - 5, cy - 8, width + 10, 16);
-			if (on || rows[i].hit(mx, my)) Ui.glassShape(g, left - 5, cy - 7, width + 10, 14,
-					Ui.alpha(on ? 44 : 22, c.structure()), 0);
-			boolean local = "Singleplayer".equals(e.label());
+			rows[i] = new Ui.Rect(left - 5, cy - 7.5f, width + 10, 15);
+			if (on || rows[i].hit(mx, my)) Ui.card(g, left - 4, cy - 7, width + 8, 14, on);
+			boolean local = local(e);
 			float nameEnd = dateEnd - (wide ? 137 : 73);
-			Ui.text(g, Ui.fitLabel(local && wide ? "Local world" : e.label(), Ui.STRONG, Ui.BODY, nameEnd - left),
-					left, cy - 4, Ui.BODY, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			String name = local ? "Local world" : serverCards().names.getOrDefault(serverCards().address(e), e.label());
+			if (local) Ui.marker(g, left + 6, cy, on);
+			else serverCards().icon(g, serverCards().address(e), left + 1, cy - 5, 10);
+			Ui.text(g, Ui.fitLabel(name, Ui.STRONG, Ui.BODY, nameEnd - left - 16),
+					left + 16, cy - 4, Ui.BODY, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			if (wide) {
-				Ui.glassShape(g, nameEnd + 5, cy - 5.5f, 53, 11, Ui.alpha(140, c.deep()), 0);
-				Ui.textCenter(g, local ? "Singleplayer" : "Server", nameEnd + 31.5f, cy - 3.3f, Ui.SMALL, Ui.link(), Ui.STRONG);
+				String badge = local ? "Singleplayer" : e.profile() == null ? "Server" : SettingsScreen.cap(e.profile());
+				Ui.chip(g, badge, nameEnd + 5, cy, 60, false);
 				Ui.rect(g, right - bar, cy - 1, bar, 2, Ui.alpha(42, c.structure()));
 				Ui.rect(g, right - bar, cy - 1, Math.max(1, bar * e.durationMs() / longest), 2, on ? Ui.WHITE : Ui.link());
 			}
 			Ui.textRight(g, WHEN.format(Instant.ofEpochMilli(start(e))), dateEnd, cy - 4, Ui.BODY, Ui.dim(), Ui.STRONG);
 			Ui.textRight(g, duration(e), durationEnd, cy - 4, Ui.BODY, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
 		}
-		backBox = Ui.backLink(g, left, 308, mx, my);
+		backBox = Ui.backLink(g, left, 324, mx, my);
+		leave(g, hp);
 	}
 
 	@Override

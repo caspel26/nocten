@@ -6,7 +6,6 @@ import dev.caspel.nocten.core.WaypointStore;
 import dev.caspel.nocten.core.WorldKey;
 import java.io.IOException;
 import java.nio.file.Path;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -21,7 +20,7 @@ import net.minecraft.world.level.storage.LevelResource;
 public final class Waypoints {
 	private Waypoints() {}
 
-	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-waypoints.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path FILE() { return NoctenClient.loader().getConfigDir().resolve("nocten-waypoints.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static WaypointStore store;
 	private static String world = "", error;
 	private static Object level;

@@ -95,10 +95,10 @@ abstract class Canvas extends NoctenScreen {
 		Ui.sync();
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		// The entrance (impact pass): unless the screen choreographs its own, everything fades in and rises 8 gu.
+		// The entrance (impact pass): unless the screen choreographs its own, everything fades in and slides in from the left.
 		float e = ownEntrance() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, ENTER_MS));
 		float prev = Fx.fade(e);
-		if (e < 1 && Fx.travel()) g.pose().translate(0, (1 - e) * 8);
+		if (e < 1 && Fx.travel()) g.pose().translate((e - 1) * 10, 0);
 		try {
 			paint(g);
 			paintToast(g);
@@ -133,10 +133,21 @@ abstract class Canvas extends NoctenScreen {
 		openedAt = -1;
 	}
 
+	private ServerCards cards;
+
+	protected ServerCards serverCards() {
+		if (cards == null) cards = new ServerCards();
+		return cards;
+	}
+
+	protected float enterFrame(GuiGraphicsExtractor g) {
+		return enter(g, reveal(0, 0, 0, ENTER_MS), -10, 0);
+	}
+
 	/** Milliseconds since this screen was shown. */
 	protected double sinceOpen() { return openedAt < 0 ? 0 : Fx.millis() - openedAt; }
 
-	/** True when the screen staggers its own parts ({@link #reveal}); otherwise the whole screen fades and rises. */
+	/** True when the screen staggers its own parts ({@link #reveal}); otherwise the whole screen fades and slides. */
 	protected boolean ownEntrance() { return false; }
 
 	/** Whether opening this screen plays the soft whoosh (the rail and the hub do; screens opened from them do not). */
@@ -196,6 +207,7 @@ abstract class Canvas extends NoctenScreen {
 	/** Remembers this screen for the exit when it is replaced; the HUD then plays {@link #paintExit} if the game shows. */
 	@Override
 	public void removed() {
+		if (cards != null) cards.close();
 		super.removed();
 		Exit.closing(this);
 	}

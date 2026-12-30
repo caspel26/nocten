@@ -16,7 +16,7 @@ val syncNoctenClientV26_3 = tasks.register<Sync>("syncNoctenClientV26_3") {
     description = "Syncs the version-independent Fabric client code of Nocten into the 26.3 source set."
     from(fabricDir.dir("common/client/java")) {
         include("dev/caspel/nocten/fabric/*.java", "dev/caspel/nocten/fabric/mixin/*.java")
-        exclude("dev/caspel/nocten/fabric/NoctenClient.java", "dev/caspel/nocten/fabric/mixin/GuiMixin.java")
+        exclude("dev/caspel/nocten/fabric/mixin/GuiMixin.java")
     }
     from(fabricDir.dir("v26_3/src/client/java")) {
         include("dev/caspel/nocten/fabric/mixin/*.java")
@@ -41,8 +41,6 @@ val syncNoctenClientV26_3 = tasks.register<Sync>("syncNoctenClientV26_3") {
         else line
             .replace("dev.caspel.nocten.fabric.mixin", mixinPackage)
             .replace("dev.caspel.nocten.fabric", noctenPackage)
-            .replace("net.fabricmc.loader.api.FabricLoader", "LabyLoader")
-            .replace("FabricLoader", "LabyLoader")
     }
     into(layout.buildDirectory.dir("generated/sources/noctenClient/v26_3"))
 }

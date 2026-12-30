@@ -101,11 +101,32 @@ class SettingsTest {
 		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.COMFORTABLE, Settings.load(f).profiles().get(Settings.EXPLORATION).features().spacing());
 	}
 
+	@Test void worldEntryDefaultsAndValidation(@TempDir Path dir) throws IOException {
+		var defaults = Settings.defaults();
+		var f = defaults.active().features();
+		assertEquals(Settings.WorldEntry.FULL, f.worldEntry());
+		assertEquals(Settings.WorldEntry.FULL, f.withWorldEntry(null).worldEntry());
+		var file = dir.resolve("entry.properties");
+		var profiles = new java.util.HashMap<>(defaults.profiles());
+		for (var mode : Settings.WorldEntry.values()) {
+			var features = f.withWorldEntry(mode).withSize(3).withCompass(false);
+			profiles.put(Settings.EXPLORATION, defaults.active().withFeatures(features));
+			new Settings(Settings.EXPLORATION, profiles).save(file);
+			var loaded = Settings.load(file);
+			assertEquals(mode, loaded.active().features().worldEntry());
+			assertEquals(Settings.WorldEntry.FULL, loaded.profiles().get(Settings.COMBAT).features().worldEntry());
+		}
+		for (String value : new String[] {"worldEntry=UNKNOWN", "oldKey=SIMPLE"}) {
+			Files.writeString(file, "profile.exploration." + value);
+			assertEquals(Settings.WorldEntry.FULL, Settings.load(file).active().features().worldEntry());
+		}
+	}
+
 	@Test void equipmentLayoutIsPerProfileAndMigrationSafe(@TempDir Path dir) throws IOException {
 		var defaults = Settings.defaults();
-		var thread = HotbarLayout.EquipmentLayout.THREAD;
-		assertEquals(thread, defaults.active().features().equipmentLayout());
-		assertEquals(thread, defaults.active().features().withEquipmentLayout(null).equipmentLayout());
+		var branch = HotbarLayout.EquipmentLayout.BRANCH;
+		assertEquals(branch, defaults.active().features().equipmentLayout());
+		assertEquals(branch, defaults.active().features().withEquipmentLayout(null).equipmentLayout());
 		var profiles = new java.util.HashMap<>(defaults.profiles());
 		var file = dir.resolve("equipment.properties");
 		for (var layout : HotbarLayout.EquipmentLayout.values()) {
@@ -115,13 +136,13 @@ class SettingsTest {
 			new Settings(Settings.EXPLORATION, profiles).save(file);
 			var loaded = Settings.load(file);
 			assertEquals(features, loaded.active().features());
-			assertEquals(thread, loaded.profiles().get(Settings.COMBAT).features().equipmentLayout());
+			assertEquals(branch, loaded.profiles().get(Settings.COMBAT).features().equipmentLayout());
 		}
 		String saved = Files.readString(file);
 		for (String key : new String[] {"equipmentLayout=UNKNOWN", "oldKey=HALO"}) {
 			Files.writeString(file, saved.replace("equipmentLayout=HALO", key));
 			var features = Settings.load(file).active().features();
-			assertEquals(thread, features.equipmentLayout());
+			assertEquals(branch, features.equipmentLayout());
 			assertEquals(HotbarLayout.Spacing.AIRY, features.spacing());
 		}
 	}

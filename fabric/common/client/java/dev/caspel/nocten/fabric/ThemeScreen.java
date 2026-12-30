@@ -37,7 +37,8 @@ import net.minecraft.resources.Identifier;
  */
 public final class ThemeScreen extends Canvas {
 	/** Text size of ui/07 and ui/09, measured on the references (about 7.8 gu cap-to-descender). */
-	private static final float T = 0.82f;
+	private static final float T = Ui.SMALL;
+	private static final float SLIDER_X = 72, SLIDER_W = 40, ROW_Y = 60, ROW_STEP = 18;
 	private static final String[] TABS = {"Material", "Shape", "Type", "Motion"};
 	private static final String[] SCENES = {"Day", "Snow", "Night", "Combat"};
 	/** Average colour of each scene thumbnail (printed by tools/gen_sprites.py); used until the scene is sampled. */
@@ -115,7 +116,7 @@ public final class ThemeScreen extends Canvas {
 	public ThemeScreen scope(String id) { setScope(id); return this; }
 
 	/** Gu position of a panel slider at value t (for the game test's real mouse drag). */
-	public static float[] sliderPoint(int row, double t) { return new float[] {69 + 43 * (float) t, 41.4f + row * 18}; }
+	public static float[] sliderPoint(int row, double t) { return new float[] {SLIDER_X + SLIDER_W * (float) t, ROW_Y + row * ROW_STEP}; }
 
 	/** Gu point on an inspector channel at value t, and on "Match others to this hue", after the first frame. */
 	public float[] channelPoint(int ch, double t) {
@@ -299,7 +300,7 @@ public final class ThemeScreen extends Canvas {
 		frosted.clear();
 		// ui/09: the upper part of the world darkens a little behind the palette, fading out by y = 80 (audit #25).
 		Ui.fadeDown(g, 0, 0, W, 80, Ui.alpha(Ui.highContrast() ? 0xD0 : 0x78, c.background()));
-		float pp = enter(g, reveal(0, 0, 0, 260), -10, 0);
+		float pp = enterFrame(g);
 		panel(g, c);
 		leave(g, pp);
 		float l = 153, r = Math.min(524, W - 115);
@@ -321,9 +322,10 @@ public final class ThemeScreen extends Canvas {
 	}
 
 	private void panel(GuiGraphicsExtractor g, Themes.Colors c) {
-		float x = 9, y = 9.6f, w = 136, h = 144;
-		Ui.panel(g, x, y, w, h);
-		frosted.add(new float[] {x, y, w, h});
+		float x = 12, y = 28, w = 136, h = 144;
+		Ui.panel(g, 4, 8, w + 8, h + 20);
+		Ui.frame(g, "Theme", 24, 14, y + h - 8);
+		frosted.add(new float[] {4, 8, w + 8, h + 20});
 		// tabs spread across the panel, the chosen one underlined
 		float total = 0;
 		for (String t : TABS) total += Ui.width(t, Ui.STRONG, T);
@@ -344,15 +346,16 @@ public final class ThemeScreen extends Canvas {
 		float right = x + w - 7.6f;
 		for (int i = 0; i < rows.size(); i++) {
 			Row row = rows.get(i);
-			float cy = 41.4f + i * 18;
+			float cy = ROW_Y + i * ROW_STEP;
 			boolean on = focus == i;
 			Ui.Rect rb = new Ui.Rect(x + 3, cy - 8, w - 6, 16);
 			rowBoxes.add(rb);
+			if (on) Ui.band(g, rb.x(), rb.y(), rb.w(), rb.h());
 			Ui.marker(g, x + 11, cy, on);
 			Ui.text(g, row.label(), x + 19, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 			Ui.textRight(g, row.value().get(), right, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 			if (row.slider()) {
-				sliderBoxes.add(sliderTrack(g, c, 69, cy, 43, row.t().getAsDouble(), on));
+				sliderBoxes.add(Ui.slider(g, SLIDER_X, cy, SLIDER_W, row.t().getAsDouble(), on));
 			} else {
 				sliderBoxes.add(null);
 				// a choice: the arrows say it cycles (click, or Left / Right)
@@ -362,38 +365,21 @@ public final class ThemeScreen extends Canvas {
 			ring(g, "row" + i, rb, zone == PANEL && on);
 		}
 		Ui.hairline(g, x + 7, y + 97.8f, w - 14);
-		presetsBox = box(g, c, x + 7.5f, y + 100.8f, 49.5f, "Presets", open == 1);
-		scopeBox = box(g, c, x + 63, y + 100.8f, 54, scope == null ? "All profiles" : SettingsScreen.cap(scope), open == 2);
+		presetsBox = Ui.dropdown(g, x + 8, y + 100, 52, "Presets", T, open == 1);
+		scopeBox = Ui.dropdown(g, x + 64, y + 100, 64, scope == null ? "All profiles" : SettingsScreen.cap(scope), T, open == 2);
 		ring(g, "presets", presetsBox, zone == BUTTONS && button == 0);
 		ring(g, "scope", scopeBox, zone == BUTTONS && button == 1);
 		// What the HUD shows now: the profile being edited (audit #26), or that the profiles differ.
 		String pv = scope != null ? "Previewing " + SettingsScreen.cap(scope) : mixed() ? "Profiles differ; saving sets them all" : null;
 		if (pv != null) Ui.text(g, pv, x + 7.5f, y + 118.6f, Ui.SMALL, scope != null ? Ui.link() : Ui.dim(), Ui.STRONG);
 		float by = y + h - 13.4f;
-		Ui.text(g, "Reset theme", x + 7.2f, by, T, Ui.link(), Ui.STRONG);
 		resetBox = new Ui.Rect(x + 4, by - 3, 60, 14);
+		Ui.actionLink(g, "Reset theme", x + 7.2f, by, T, resetBox.hit(mx, my));
 		Ui.textRight(g, "Back to menu", right, by, T, Ui.link(), Ui.STRONG);
 		backBox = new Ui.Rect(right - 62, by - 3, 64, 14);
 		ring(g, "reset", new Ui.Rect(x + 5.5f, by - 1.5f, 52, 11), zone == BUTTONS && button == 2);
 		ring(g, "back", new Ui.Rect(right - 56, by - 1.5f, 57, 11), zone == BUTTONS && button == 3);
 		if (changed()) Ui.diamond(g, x + w - 6, y + 6, 3.4f, Ui.solid(c.selection())); // unsaved changes
-	}
-
-	/** ui/09's slider: a thin track in the thread colour up to a white diamond knob, faint after it. */
-	private static Ui.Rect sliderTrack(GuiGraphicsExtractor g, Themes.Colors c, float x, float cy, float w, double t, boolean focus) {
-		float k = (float) Math.clamp(t, 0, 1) * w;
-		Ui.rect(g, x, cy - 0.45f, w, 0.9f, Ui.alpha(0x50, 0xFFFFFF));
-		Ui.rect(g, x, cy - 0.45f, k, 0.9f, Ui.solid(c.structure()));
-		Ui.knob(g, x + k, cy, focus ? 7.6f : 6.6f, true);
-		return new Ui.Rect(x - 5, cy - 8, w + 10, 16);
-	}
-
-	/** The dropdown boxes of ui/09: a dark rounded box, the label and a chevron. */
-	private static Ui.Rect box(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w, String label, boolean open) {
-		Ui.glassShape(g, x, y, w, 15, Ui.alpha(0xF0, Ui.mix(c.background(), c.deep(), 0.45f)), Ui.alpha(open ? 0x90 : 0x30, 0xFFFFFF));
-		Ui.text(g, label, x + 4.6f, y + 4f, T, Ui.WHITE, Ui.STRONG);
-		Ui.caret(g, x + w - 5.4f, y + 7.6f, 4.6f, Ui.WHITE);
-		return new Ui.Rect(x, y, w, 15);
 	}
 
 	private static int roleColor(Themes.Colors c, Role r) {
@@ -416,13 +402,13 @@ public final class ThemeScreen extends Canvas {
 			boolean on = k == role;
 			float s = on ? 20 : 17;
 			// soft ambient shadow and a white outline on every swatch (audit #25)
-			Ui.spriteN(g, "soft", x - s / 2 - 10, y - s / 2 - 8, s + 20, s + 20, Ui.alpha(Ui.shade(0.45f), c.shadow()));
+			if (!Ui.highContrast()) Ui.spriteN(g, "soft", x - s / 2 - 10, y - s / 2 - 8, s + 20, s + 20, Ui.alpha(Ui.shade(0.45f), c.shadow()));
 			Ui.diamond(g, x, y, s + 2.6f, Ui.alpha(Ui.shade(0.75f), c.shadow()));
 			Ui.diamond(g, x, y, s, Ui.solid(roleColor(c, roles[k])));
 			Ui.diamondRing(g, x, y, s, on ? Ui.WHITE : Ui.alpha(0xC8, 0xFFFFFF));
 			String label = roles[k].label();
 			float lw = Ui.width(label, Ui.STRONG, T);
-			Ui.protect(g, x - lw / 2, y + s / 2 + 3.2f, lw, 8); // role names stay readable on a bright sky (audit #03)
+			Ui.card(g, x - lw / 2 - 4, y + s / 2 + 1, lw + 8, 12, on); // role names stay readable on a bright sky (audit #03)
 			Ui.textCenter(g, label, x, y + s / 2 + 3.2f, T, Ui.WHITE, Ui.STRONG);
 			roleBoxes[k] = new Ui.Rect(x - 20, y - s / 2 - 2, 40, s + 18);
 			ring(g, "role" + k, new Ui.Rect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2), zone == ROLES && on);
@@ -559,25 +545,26 @@ public final class ThemeScreen extends Canvas {
 
 	private void thumbnails(GuiGraphicsExtractor g, Themes.Colors c) {
 		ThemeStyle st = NoctenState.style();
-		float x = W - 107, w = 99, h = 38.4f;
+		float x = W - 108, w = 100, h = 38, pitch = 56;
 		ThemeStyle.Check worst = null;
 		int worstScene = 0;
 		for (int i = 0; i < SCENES.length; i++) {
-			float y = 7.2f + i * 41.4f;
+			float y = 8 + i * pitch;
 			int ix = Math.round(x), iy = Math.round(y);
-			Ui.spriteN(g, "soft", x - 10, y - 8, w + 20, h + 20, Ui.alpha(Ui.shade(0.4f), c.shadow()));
+			if (!Ui.highContrast()) Ui.spriteN(g, "soft", x - 10, y - 8, w + 20, h + 20, Ui.alpha(Ui.shade(0.4f), c.shadow()));
 			Ui.sprite(g, "scene_" + SCENES[i].toLowerCase(Locale.ROOT), ix, iy, Math.round(w), Math.round(h), Ui.WHITE);
 			if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
 			Ui.sprite(g, "glass_ring", ix - 1, iy - 1, Math.round(w) + 2, Math.round(h) + 2, i == scene && zone == SCENEZ ? Ui.WHITE : Ui.alpha(i == 0 ? 0xC0 : 0x40, 0xFFFFFF));
-			Ui.text(g, SCENES[i], x + 4, y + h - 10.4f, T, Ui.WHITE, Ui.STRONG, true);
+			Ui.card(g, x, y + h, w, 13, i == scene && zone == SCENEZ);
+			Ui.text(g, SCENES[i], x + 4, y + h + 3, T, Ui.WHITE, Ui.STRONG, true);
 			ThemeStyle.Check k = st.weakestOver(sceneSamples(i));
 			if (worst == null || k.ratio() < worst.ratio()) { worst = k; worstScene = i; }
 			String r = String.format(Locale.ROOT, "≈%.1f:1", k.ratio());
-			Ui.text(g, r, x + w - 4 - Ui.width(r, Ui.STRONG, T), y + h - 10.4f, T, k.passes() ? Ui.WHITE : Ui.solid(c.dangerText()), Ui.STRONG, true);
-			sceneBoxes[i] = new Ui.Rect(x, y, w, h);
+			Ui.text(g, r, x + w - 4 - Ui.width(r, Ui.STRONG, T), y + h + 3, T, k.passes() ? Ui.WHITE : Ui.solid(c.dangerText()), Ui.STRONG, true);
+			sceneBoxes[i] = new Ui.Rect(x, y, w, h + 13);
 			ring(g, "scene" + i, sceneBoxes[i], zone == SCENEZ && i == scene);
 		}
-		float ny = 7.2f + 4 * 41.4f + 1;
+		float ny = 8 + SCENES.length * pitch;
 		if (worst != null && !worst.passes()) {
 			Ui.panel(g, x, ny, w, 30);
 			Ui.diamond(g, x + 6, ny + 7.4f, 4.4f, Ui.solid(c.danger()));
@@ -587,9 +574,9 @@ public final class ThemeScreen extends Canvas {
 			ny += 33;
 		}
 		// the caption never runs past the thumbnails' column (it used to be clipped by the screen edge)
-		String note = "≈ contrast behind the pennant";
-		Ui.protect(g, x, ny + 1, w, 7);
-		Ui.text(g, note, x + w - Ui.width(note, Ui.STRONG, Ui.SMALL * 0.9f), ny + 1.5f, Ui.SMALL * 0.9f, Ui.dim(), Ui.STRONG);
+		String note = "≈ pennant contrast";
+		Ui.card(g, x, ny, w, 12, false);
+		Ui.text(g, note, x + 4, ny + 2.5f, Ui.SMALL, Ui.dim(), Ui.STRONG);
 	}
 
 	/**
@@ -635,7 +622,7 @@ public final class ThemeScreen extends Canvas {
 		float a = anim("expand", 1, Ui.PANEL_MS, false);
 		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.88f * a, c.background()));
 		float w = Math.min(W - 40, 420), h = w * 38.4f / 99, x = W / 2 - w / 2, y = H / 2 - h / 2 - 20;
-		Ui.spriteN(g, "soft", x - 12, y - 10, w + 24, h + 24, Ui.alpha(Ui.shade(0.6f), c.shadow()));
+		if (!Ui.highContrast()) Ui.spriteN(g, "soft", x - 12, y - 10, w + 24, h + 24, Ui.alpha(Ui.shade(0.6f), c.shadow()));
 		Ui.sprite(g, "scene_" + SCENES[expanded].toLowerCase(Locale.ROOT), Math.round(x), Math.round(y), Math.round(w), Math.round(h), Ui.WHITE);
 		if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
 		Ui.sprite(g, "glass_ring", Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2, Math.round(h) + 2, Ui.WHITE);

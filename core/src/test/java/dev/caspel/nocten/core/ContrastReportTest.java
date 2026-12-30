@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Measures WCAG contrast of every theme's roles against the grounds Nocten actually draws on and writes
  * build/reports/contrast.md (copied into docs/accessibility.md). Grounds: the theme background, the theme deep tone,
- * the pennant glass on snow (worst case: glass at 83% over white) and the menu veil on snow (63% over white).
+ * the pennant glass on snow (worst case: glass at 83% over white) and the menu veil on snow (69% over white).
  */
 class ContrastReportTest {
 	private static final int SNOW = 0xFFFFFF;
@@ -22,8 +22,8 @@ class ContrastReportTest {
 		return (r << 16) | (g << 8) | bl;
 	}
 
-	/** Mirrors fabric Ui: the menu veil (69%), the label backing (44%), the High contrast veil (90%). */
-	static final int VEIL = 0xB0, BACKING = 0x70, VEIL_HC = 0xE6;
+	/** Mirrors fabric Ui: the menu veil (69%), the label backing (44%), the High contrast veil (opaque). */
+	static final int VEIL = 0xB0, BACKING = 0x70, VEIL_HC = 0xFF;
 
 	/** Fabric Ui.dim(): opaque secondary text (High contrast: near white). */
 	static int secondary(Themes.Colors c, boolean hc) {
@@ -46,7 +46,7 @@ class ContrastReportTest {
 			int[] grounds = {c.background(), c.deep(), pennant, veil, backed, hc};
 			Object[][] roles = {
 				{"Text (white)", 0xFFFFFF, 4.5}, {"Secondary text", secondary(c, false), 4.5},
-				{"Structure (thread, links)", c.structure(), 3.0}, {"Selection", c.selection(), 3.0}, {"Highlight", c.highlight(), 3.0},
+				{"Structure (thread)", c.structure(), 3.0}, {"Selection", c.selection(), 3.0}, {"Highlight", c.highlight(), 3.0},
 				{"Danger (graphic)", c.danger(), 3.0}, {"Danger text", c.dangerText(), 4.5}};
 			for (Object[] r : roles) {
 				int rgb = (int) r[1];
@@ -75,6 +75,12 @@ class ContrastReportTest {
 			// Over a white world, protected labels (veil + backing) and High contrast keep white and secondary text readable.
 			int veil = Contrast.over(mix(c.background(), c.deep(), 0.25), VEIL / 255.0, SNOW);
 			int backed = Contrast.over(c.background(), BACKING / 255.0, veil);
+			int glass = mix(c.background(), c.deep(), 0.28);
+			int card = Contrast.over(glass, 184 / 255.0, SNOW);
+			int active = Contrast.over(mix(glass, c.structure(), 0.16), 226 / 255.0, SNOW);
+			assertTrue(Contrast.ratio(mix(c.structure(), SNOW, 0.55), veil) >= 4.5, t + " menu link");
+			assertTrue(Contrast.ratio(secondary(c, false), card) >= 4.5, t + " card metadata");
+			assertTrue(Contrast.ratio(secondary(c, false), active) >= 4.5, t + " selected card metadata");
 			assertTrue(Contrast.ratio(0xFFFFFF, backed) >= 4.5, t + " white on a protected label");
 			assertTrue(Contrast.ratio(secondary(c, false), backed) >= 4.5, t + " secondary on a protected label");
 			int hc = Contrast.over(mix(c.background(), c.deep(), 0.25), VEIL_HC / 255.0, SNOW);
