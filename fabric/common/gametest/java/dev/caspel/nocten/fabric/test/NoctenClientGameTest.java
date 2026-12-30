@@ -1071,7 +1071,12 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		// The game ignores damage (or counts only the excess) while the player is inside the 20-tick immunity of the previous hit, and
 		// the server state is not the client's (health reaches it by packet): wait it out, then the check is exact.
 		until(context, c -> c.player.hurtTime == 0, 80, "the end of the hurt animation");
-		context.waitTicks(24); // the damage immunity is 20 ticks (the field is private)
+		context.waitTicks(4);
+		// The server decides: damage that does not exceed the last hit is ignored while the player's invulnerableTime is above 10.
+		// Wait on the server's own counter (read by reflection: it is not exposed) instead of a fixed number of ticks, which was
+		// the cause of the rare "the server never took the damage" failure (server health stayed 20.0).
+		for (int i = 0; i < 200 && serverImmunity(sp) > 0; i++) context.waitTicks(1);
+		check(serverImmunity(sp) <= 0, "the damage immunity of the previous hit ended on the server (" + serverImmunity(sp) + ")");
 		freeze(context);
 		float healthBefore = context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount());
 		cmd(sp, "damage @p 6 minecraft:magic");
@@ -2043,6 +2048,22 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 		context.runOnClient(c -> c.getResourcePackRepository().setSelected(before));
 		reloadPacks(context);
+	}
+
+
+	/** The server player's remaining damage immunity in ticks, or -1 when the field cannot be read. */
+	private static int serverImmunity(TestSingleplayerContext sp) {
+		return sp.getServer().computeOnServer(srv -> {
+			var pl = srv.getPlayerList().getPlayers().get(0);
+			for (Class<?> k = pl.getClass(); k != null; k = k.getSuperclass()) {
+				try {
+					var f = k.getDeclaredField("invulnerableTime");
+					f.setAccessible(true);
+					return f.getInt(pl);
+				} catch (NoSuchFieldException e) { /* next class up */ } catch (ReflectiveOperationException e) { return -1; }
+			}
+			return -1;
+		});
 	}
 
 	@Override

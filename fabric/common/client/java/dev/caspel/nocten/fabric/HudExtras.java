@@ -92,7 +92,21 @@ final class HudExtras {
 		ItemStack st = p.getOffhandItem();
 		if (st.isEmpty()) return;
 		double ox = lay.offhandX();
-		item(g, Minecraft.getInstance(), st, cx + (int) Math.round((ox - 8) * u), (int) Math.round((lay.base(ox) - 14.5 - 8) * u), u);
+		int x = cx + (int) Math.round((ox - 8) * u), y = (int) Math.round((lay.base(ox) - 14.5 - 8) * u);
+		plate(g, x / u - 3, y / u - 3, 22, 22, u, NoctenState.colors(), false);
+		item(g, Minecraft.getInstance(), st, x, y, u);
+	}
+
+	/** The glass plate under an offhand or armour piece: the same pill as the effects, so the left side reads as one family. */
+	private static void plate(GuiGraphicsExtractor g, double x, double y, double w, double h, double u, Themes.Colors c, boolean warn) {
+		boolean hc = Ui.highContrast();
+		int fill = Ui.alpha(hc ? 0xF0 : Ui.tinted(0xB0), Ui.mix(c.background(), c.deep(), 0.4f));
+		int edge = warn ? Ui.alpha(0.7f, c.dangerText()) : Ui.alpha(hc ? 0x90 : Ui.edge(0x1C), 0xFFFFFF);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		Ui.spriteN(g, "pill", (float) x, (float) y, (float) w, (float) h, fill);
+		Ui.spriteN(g, "pill_ring", (float) x, (float) y, (float) w, (float) h, edge);
+		g.pose().popMatrix();
 	}
 
 	private static void equipment(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Features f, HotbarLayout lay, Themes.Colors c,
@@ -105,7 +119,8 @@ final class HudExtras {
 		}
 		if (changed) equipUntil = now + 4000;
 		boolean timed = now < equipUntil;
-		int slot = 0;
+		double cursor = lay.equipmentX(f.fullEquipmentSet()) - 11 + 0; // the pill's left edge of the first piece; the others follow to the left
+		boolean first = true;
 		for (int i = 0; i < 4; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
 			if (st.isEmpty()) continue;
@@ -114,12 +129,16 @@ final class HudExtras {
 			int level = st.isDamageableItem() ? Durability.level(left) : Durability.OK;
 			boolean crit = level != Durability.OK;
 			if (!(crit || timed || f.fullEquipmentSet())) continue;
-			double gx = lay.equipmentX(f.fullEquipmentSet()) - slot * 34;
-			slot++;
+			String t = crit || f.fullEquipmentSet() ? Math.round(left * 100) + "%" : null;
+			double tw = t == null ? 0 : Ui.width(t, Ui.STRONG, 0.95f), w = 22 + (t == null ? 0 : tw + 5);
+			double pillLeft = first ? cursor : cursor - w;
+			first = false;
+			cursor = pillLeft - 5;
+			double gx = pillLeft + 11; // the item's centre
 			int x = cx + (int) Math.round((gx - 8) * u), y = (int) Math.round((lay.base(gx) - 14.5 - 8) * u);
+			plate(g, x / u - 3, y / u - 3, w, 22, u, c, crit);
 			item(g, mc, st, x, y, u);
-			if (crit || f.fullEquipmentSet()) {
-				String t = Math.round(left * 100) + "%";
+			if (t != null) {
 				int rgb = level == Durability.CRIT ? c.dangerText() : crit ? c.durabilityLow() : c.structure();
 				float a = crit ? (float) (0.72 + 0.28 * Durability.pulse(level, now / 1000.0, NoctenState.settings().active().reducedMotion())) : 1f;
 				NoctenHud.text(g, t, x / u + 18, y / u + 4.4, 0.95f, Ui.alpha(a, rgb), u);

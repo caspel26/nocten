@@ -471,3 +471,9 @@ An independent code review (Claude Opus, read-only) listed 23 findings; the ones
 - **Look**: Orchard (greens) and Paper (warm greys and gold) have their own colours; the thread's light is stronger; every Nocten panel carries a short lit thread with a diamond on its top edge (off with High contrast). Settings wording ("Applies to", "to undo").
 - Not fixed from the review: onboarding only knows keyboard bindings (mouse-bound keys cannot tick step 3); seen items are saved only if the active profile tracks them; deferred inventory close does not check the screen; one bad pack in a Prism scan marks its batch; LabyMod resolves config paths from static initialisers.
 - Independent critique of the screenshots by Gemini (agy) was used for the footer, theme separation and wording; its other ideas (glass refraction, hero scene, grouping pause entries) are not done.
+
+### Armour and offhand plates (2026-12-30)
+Armour pieces and the offhand item now sit on the same glass pill as the effect pills (a warning ring when worn down), with the durability percentage inside it. Pieces are laid out right to left from their real widths with a 5 gu gap, so a wider label can no longer touch its neighbour (the old fixed step was 34 gu). Checked in captures at 854x480 (Comfortable and Airy) and 1920x1080 (Comfortable); the full set (Studio switch) was not captured again.
+
+### Signals test (2026-12-30, later)
+The hit check now waits on the server player's own `invulnerableTime` (read by reflection) instead of a fixed 24 ticks. The earlier failure showed the server taking no damage at all, which is what the game does inside the previous hit's immunity; this is the likely cause, not proven. After the change: 5 of 5 isolated runs and the full run on 26.4.1 passed.
