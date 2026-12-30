@@ -63,7 +63,7 @@ final class Minimap {
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
 		// depth: a soft shadow, a faint light in the theme colour, then the glass
-		Ui.spriteN(g, "soft", x - 9, y - 7, D + 18, D + 18, Ui.alpha(Ui.shade(0.55f), c.shadow()));
+		Ui.spriteF(g, sq ? "map_square_shadow" : "map_shadow", x - 9, y - 8, D + 18, D + 18, Ui.alpha(Ui.shade(0.62f), c.shadow())); // round when the map is round
 		if (Fx.lights()) Fx.glow(g, cx, cy, D * 1.45f, D * 1.45f, Ui.alpha(0.09f, c.structure()));
 		int fill = Ui.alpha(hc ? 0xF2 : Math.max(0x90, Ui.tinted(0xCC)), Ui.mix(c.background(), c.deep(), 0.5f));
 		Ui.spriteF(g, sq ? "map_square" : "map_disc", x, y, D, D, fill);

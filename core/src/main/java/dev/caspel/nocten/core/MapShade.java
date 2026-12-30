@@ -73,6 +73,18 @@ public final class MapShade {
 		return scale(rgb, 0.97 + ((h & 255) / 255.0) * 0.06);
 	}
 
+	/**
+	 * Height tint for the cave view: ground above the player's feet is lifted and warmed, ground below is darkened and
+	 * cooled, so a ramp, a step or a pit reads without a legend. {@code dy}: the column's height minus the feet's,
+	 * limited to six blocks either way. Level ground keeps its colour.
+	 */
+	public static int levelTint(int rgb, int dy) {
+		int d = Math.clamp(dy, -6, 6);
+		if (d == 0) return rgb;
+		if (d > 0) return mix(scale(rgb, 1 + 0.045 * d), 0xFFE2B0, 0.03 * d);
+		return mix(scale(rgb, 1 + 0.1 * d), 0x1A2A5A, -0.05 * d);
+	}
+
 	/** Multiplies a colour's channels by {@code k}, clamped. */
 	public static int scale(int rgb, double k) {
 		int r = (int) Math.round(Math.clamp(((rgb >> 16) & 255) * k, 0, 255));

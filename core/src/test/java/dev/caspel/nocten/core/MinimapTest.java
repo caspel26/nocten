@@ -248,16 +248,37 @@ class MinimapTest {
 		assertEquals(0f, y2[1], "hidden labels do not push others");
 	}
 
-	@Test void caveModeHasHysteresis() {
+	private static boolean feed(CaveMode m, int solid, int sky) {
+		boolean r = m.on();
+		for (int i = 0; i < CaveMode.HOLD; i++) r = m.update(solid, sky);
+		return r;
+	}
+
+	@Test void caveModeHasHysteresisAndHold() {
 		CaveMode m = new CaveMode();
-		assertFalse(m.update(3, 0), "under a porch");
-		assertFalse(m.update(20, 12), "a deep roof but sky light: not a cave");
-		assertTrue(m.update(12, 0));
-		assertTrue(m.update(6, 5), "stays on between the thresholds");
-		assertFalse(m.update(4, 0), "roof thin: off");
-		assertFalse(m.update(6, 0), "needs the full roof to come back");
-		assertTrue(m.update(9, 2));
-		assertFalse(m.update(30, 10), "light at a cave mouth: off");
+		assertFalse(feed(m, 2, 0), "under a porch or a house roof");
+		assertFalse(feed(m, 0, 13), "under trees: open canopy, plenty of sky light");
+		assertFalse(feed(m, 20, 12), "thick ground above but sky light: not a cave");
+		assertFalse(m.update(3, 0), "one qualifying update is not enough");
+		assertFalse(m.update(0, 15), "and a break resets the count");
+		for (int i = 0; i < CaveMode.HOLD - 1; i++) assertFalse(m.update(3, 0));
+		assertTrue(m.update(3, 0), "a shallow tunnel (3 blocks of roof) turns it on after the hold");
+		assertTrue(feed(m, 2, 5), "stays on between the thresholds");
+		assertFalse(feed(m, 1, 0), "roof thin: off");
+		assertFalse(feed(m, 2, 0), "needs the full roof to come back");
+		assertTrue(feed(m, 9, 2));
+		assertFalse(feed(m, 30, 10), "light at a cave mouth: off");
+		m.reset();
+		assertFalse(m.on());
+	}
+
+	@Test void levelTintLiftsHighGroundAndDarkensLow() {
+		int c = 0x808080;
+		assertEquals(c, MapShade.levelTint(c, 0));
+		assertTrue(MapShade.luma(MapShade.levelTint(c, 3)) > MapShade.luma(c));
+		assertTrue(MapShade.luma(MapShade.levelTint(c, -3)) < MapShade.luma(c));
+		assertEquals(MapShade.levelTint(c, 6), MapShade.levelTint(c, 40), "limited to six blocks");
+		assertEquals(MapShade.levelTint(c, -6), MapShade.levelTint(c, -40));
 	}
 
 	@Test void waterDarkensWithDepthAndToneCalms() {

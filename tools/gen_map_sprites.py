@@ -7,12 +7,14 @@ map_disc         filled circle (the round map's glass, radar dots)
 map_ring         thin circle outline (the round map's ring)
 map_square       rounded square with 20% corners (the square map's glass; same corners as core MapRaster.mask)
 map_square_ring  its outline
+map_shadow       soft round shadow: a blurred disc, 68 gu of map inside 86 gu of sprite (margin 9 gu)
+map_square_shadow the same for the rounded square
 map_arrow        the player's arrowhead, pointing up
 
 Run: uv run tools/gen_map_sprites.py
 """
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 OUT = Path(__file__).resolve().parent.parent / "fabric/common/resources/assets/nocten/textures/gui/sprites"
 N, SS = 256, 4  # sprite size, supersampling
@@ -57,7 +59,30 @@ def arrow(d, s):
     d.polygon([(32 * k, 5 * k), (55 * k, 57 * k), (32 * k, 45 * k), (9 * k, 57 * k)], fill=255)
 
 
+def shadow(rounded):
+    """Blurred silhouette; the map (68 gu) sits in the middle of an 86-gu sprite, the blur fades out by the edge."""
+    k = 68 / 86
+    big = Image.new("L", (N * SS, N * SS), 0)
+    d = ImageDraw.Draw(big)
+    m = N * SS * (1 - k) / 2
+    box = [m, m, N * SS - m, N * SS - m]
+    if rounded:
+        d.rounded_rectangle(box, radius=(N * SS - 2 * m) * 0.2, fill=255)
+    else:
+        d.ellipse(box, fill=255)
+    img = big.resize((N, N), Image.LANCZOS).filter(ImageFilter.GaussianBlur(N * 3.2 / 86))
+    # taper to zero at the sprite's border so no edge shows
+    a = img.load()
+    for yy in range(N):
+        for xx in range(N):
+            e = min(xx, yy, N - 1 - xx, N - 1 - yy) / (N * 0.12)
+            a[xx, yy] = int(a[xx, yy] * min(1.0, e))
+    return white(img)
+
+
 if __name__ == "__main__":
+    shadow(False).save(OUT / "map_shadow.png")
+    shadow(True).save(OUT / "map_square_shadow.png")
     shape(disc).save(OUT / "map_disc.png")
     shape(ring).save(OUT / "map_ring.png")
     shape(square).save(OUT / "map_square.png")

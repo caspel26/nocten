@@ -18,6 +18,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
@@ -48,6 +49,7 @@ final class MapTerrain {
 	static final long BUDGET_NS = 300_000;
 	/** A scanned chunk is looked at again after this long (shorter under a ceiling, where the player's height matters). */
 	static final long STALE_MS = 6000, STALE_CEILING_MS = 2500;
+	static final int CAVE_DEPTH = 6; // the cave view shows the floor from the feet down this far
 	static final int RADIUS = 7; // 15 chunks across: fits the 16-chunk cache window, so no chunk evicts another
 
 	static final MapCache cache = new MapCache();
@@ -58,7 +60,7 @@ final class MapTerrain {
 	private static LevelChunk chunk;
 	private static long staleBefore;
 	private static final CaveMode caveMode = new CaveMode();
-	private static boolean cave;
+	private static boolean cave, theEnd;
 
 	/** True while the player is deep underground in a dimension without a ceiling: the map shows the cave, not the surface. */
 	static boolean cave() { return cave; }
@@ -91,14 +93,18 @@ final class MapTerrain {
 		long t0 = System.nanoTime(), deadline = t0 + BUDGET_NS;
 		int feet = (int) Math.floor(p.getY());
 		boolean natural = lv.dimensionType().hasCeiling();
-		if (!natural) {
-			// Overworld-like: deep under the roof (and little sky light) the map shows the cave around you
+		theEnd = lv.dimension() == Level.END;
+		if (!natural && !theEnd && lv.dimensionType().hasSkyLight()) {
+			// Overworld-like: under rock (what is directly above the head, not the surface height) and without sky light
+			// the map shows the cave around you. The End has no sky light and no roof: never a cave there.
 			int bx = (int) Math.floor(p.getX()), bz = (int) Math.floor(p.getZ());
-			boolean now = caveMode.update(lv.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - feet, lv.getBrightness(LightLayer.SKY, pos.set(bx, feet + 1, bz)));
+			int top = Math.min(lv.getMaxY(), feet + 2 + CaveMode.SCAN), solid = 0;
+			for (int y = feet + 2; y <= top; y++) if (lv.getBlockState(pos.set(bx, y, bz)).getLightDampening() >= 15) solid++;
+			boolean now = caveMode.update(solid, lv.getBrightness(LightLayer.SKY, pos.set(bx, feet + 1, bz)));
 			if (now != cave) { cave = now; cache.clear(); spiral.reset(); column = -1; chunk = null; ceilingY = feet; staleBefore = nowMs; }
 		}
 		boolean ceiling = natural || cave;
-		if (ceiling && Math.abs(feet - ceilingY) > 5) { ceilingY = feet; staleBefore = nowMs; spiral.reset(); column = -1; }
+		if (ceiling && Math.abs(feet - ceilingY) > (cave ? 3 : 5)) { ceilingY = feet; staleBefore = nowMs; spiral.reset(); column = -1; }
 		int pcx = (int) Math.floor(p.getX()) >> 4, pcz = (int) Math.floor(p.getZ()) >> 4;
 		if (pcx != centreX || pcz != centreZ) { centreX = pcx; centreZ = pcz; spiral.reset(); }
 		long stale = ceiling ? STALE_CEILING_MS : STALE_MS;
@@ -149,7 +155,10 @@ final class MapTerrain {
 			}
 			y = head;
 			int steps = 0;
-			while (y > minY && ch.getBlockState(pos.set(x, y, z)).isAir() && steps++ < 40) y--;
+			// the cave view is a slice around the feet: a drop deeper than six blocks is a dark pit, not the floor far below
+			int limit = cave ? Math.max(minY, fromY - 2 - CAVE_DEPTH) : minY;
+			while (y > limit && ch.getBlockState(pos.set(x, y, z)).isAir() && steps++ < 40) y--;
+			if (cave && y <= limit && ch.getBlockState(pos.set(x, y, z)).isAir()) { cache.put(x, z, 0xFF07080E, limit); return; }
 		}
 		BlockState st = null;
 		MapColor mc = MapColor.NONE;
@@ -158,13 +167,19 @@ final class MapTerrain {
 			mc = st.getMapColor(lv, pos);
 			if (mc != MapColor.NONE) break;
 		}
-		if (mc == MapColor.NONE || st == null) { cache.put(x, z, 0, minY); return; }
+		if (mc == MapColor.NONE || st == null) {
+			// nothing below: the End's void is drawn as deep violet so the islands have an edge; elsewhere it stays empty
+			cache.put(x, z, theEnd ? 0xFF0A0614 : 0, minY);
+			return;
+		}
 		int rgb;
 		if (mc == MapColor.WATER || st.is(Blocks.WATER)) {
 			int depth = 1;
 			for (int yy = y - 1; yy > minY && depth < 14; yy--, depth++) if (ch.getBlockState(pos.set(x, yy, z)).getFluidState().isEmpty()) break;
 			biome(lv, x, y, z);
-			rgb = MapShade.tone(MapShade.water(water, depth));
+			rgb = MapShade.water(water, depth);
+			if (cave) rgb = MapShade.mix(rgb, 0x2F8CFF, 0.35); // water in the dark reads clearly blue
+			rgb = MapShade.tone(rgb);
 			cache.put(x, z, 0xFF000000 | rgb, y);
 			return;
 		}
@@ -172,9 +187,24 @@ final class MapTerrain {
 		else if (mc == MapColor.GRASS) { biome(lv, x, y, z); rgb = grass; }
 		else if (mc == MapColor.PLANT) { biome(lv, x, y, z); rgb = MapShade.scale(foliage, 0.72); } // leaves read darker than grass, so trees stand out
 		else rgb = mc.col;
-		rgb = MapShade.tone(MapShade.grain(MapShade.relief4(rgb, y, cache.height(x, z - 1, y), cache.height(x, z + 1, y),
-			cache.height(x - 1, z, y), cache.height(x + 1, z, y)), x, z));
+		if (cave && st.is(Blocks.LAVA)) { cache.put(x, z, 0xFF000000 | 0xFF7A1C, y); return; } // glows: bright, no relief or height tint
+		rgb = MapShade.grain(MapShade.relief4(rgb, y, cache.height(x, z - 1, y), cache.height(x, z + 1, y),
+			cache.height(x - 1, z, y), cache.height(x + 1, z, y)), x, z);
+		if (theEnd) rgb = endEdge(x, z, y, rgb);
+		if (cave) rgb = MapShade.levelTint(rgb, y - ceilingY);
+		rgb = MapShade.tone(rgb);
 		cache.put(x, z, 0xFF000000 | rgb, y);
+	}
+
+	/** The End: a rim of lighter stone on island columns that touch the void, so the edge reads. */
+	private static int endEdge(int x, int z, int y, int rgb) {
+		int minY = level.getMinY();
+		int v = 0;
+		if (cache.colour(x, z - 1) != 0 && cache.height(x, z - 1, y) <= minY) v++;
+		if (cache.colour(x, z + 1) != 0 && cache.height(x, z + 1, y) <= minY) v++;
+		if (cache.colour(x - 1, z) != 0 && cache.height(x - 1, z, y) <= minY) v++;
+		if (cache.colour(x + 1, z) != 0 && cache.height(x + 1, z, y) <= minY) v++;
+		return v == 0 ? rgb : MapShade.mix(rgb, 0xD9CDF5, 0.18 + 0.05 * v);
 	}
 
 	/** The biome's grass, foliage and water colours, read once per 4 x 4 cell (the game's biome resolution). */

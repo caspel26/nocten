@@ -767,6 +767,20 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme()) == themeBefore, "Skip keeps the theme");
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().performance()) == false, "and the layout");
 		check(context.computeOnClient(c -> c.gui.screen() == null), "and returns to the game");
+		// Finish: the "You're set" moment plays, then the game is back
+		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+		context.waitTicks(40);
+		var ob2 = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob2.step()) == 2, "two Enters reach the last step");
+		context.getInput().pressKey(InputConstants.KEY_RETURN); // Finish
+		context.waitTicks(14);
+		context.takeScreenshot("onboarding-ready");
+		check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.OnboardingScreen), "the card leaves, the screen stays for the moment");
+		context.waitTicks(40);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "and then the game is back");
 	}
 
 
@@ -1524,6 +1538,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check("empty".equals(carried(context)), "and Enter puts it back: carried " + carried(context) + ", slot " + invItem(context, 10) + ", focus "
 			+ context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).focusedTarget()));
 		inventoryExtras(context);
+		inventoryEffectsAndCreativeExtras(context, sp);
 		// themes and access
 		guiPoint(context, invSlot(context, 9 + 25));
 		var theme = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
@@ -1686,6 +1701,71 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check(context.computeOnClient(c -> c.gui.screen() == null), "with Reduced motion it closes at once, got " + screenName(context));
 		prof(context, p -> p.withReducedMotion(false));
+		openInventory(context);
+	}
+
+	/** Status effects as Nocten pills (survival and creative), then another mod's slots and widget on the creative player tab. */
+	private static void inventoryEffectsAndCreativeExtras(ClientGameTestContext context, TestSingleplayerContext sp) {
+		cmd(sp, "effect give @p minecraft:speed 120 1");
+		cmd(sp, "effect give @p minecraft:strength 90 0");
+		cmd(sp, "effect give @p minecraft:poison 8 0");
+		openInventory(context);
+		context.waitTicks(4);
+		check(screen(context, dev.caspel.nocten.fabric.NoctenInventoryScreen.class) != null, "the inventory opens with effects, got " + screenName(context));
+		guiPoint(context, new float[] {2, 2});
+		context.takeScreenshot("inventory-effects");
+		context.setScreen(() -> null);
+		java.util.List<net.minecraft.world.inventory.Slot> added = new java.util.ArrayList<>();
+		int[] pressed = {0};
+		context.runOnClient(c -> {
+			var menu = c.player.inventoryMenu;
+			var box = new net.minecraft.world.SimpleContainer(3);
+			box.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENDER_PEARL, 3));
+			box.setItem(1, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COMPASS));
+			try {
+				var add = net.minecraft.world.inventory.AbstractContainerMenu.class.getDeclaredMethod("addSlot", net.minecraft.world.inventory.Slot.class);
+				add.setAccessible(true);
+				var ctor = net.minecraft.world.inventory.Slot.class.getConstructors()[0];
+				for (int i = 0; i < 3; i++) {
+					Object[] a = ctor.getParameterCount() == 5 ? new Object[] {box, i, 0, 0, java.util.Arrays.stream(ctor.getParameterTypes()[4].getEnumConstants()).filter(e -> e.toString().equals("CONTAINER")).findFirst().orElseThrow()} : new Object[] {box, i, 0, 0};
+					added.add((net.minecraft.world.inventory.Slot) add.invoke(menu, ctor.newInstance(a)));
+				}
+			} catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+		});
+		cmd(sp, "gamemode creative @p");
+		context.waitTicks(5);
+		openInventory(context);
+		check(screen(context, dev.caspel.nocten.fabric.NoctenCreativeScreen.class) != null, "E in creative opens the Nocten creative inventory, got " + screenName(context));
+		guiPoint(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("inventory")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+		context.runOnClient(c -> {
+			try {
+				var addW = net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("addRenderableWidget", net.minecraft.client.gui.components.events.GuiEventListener.class);
+				addW.setAccessible(true);
+				addW.invoke(c.gui.screen(), net.minecraft.client.gui.components.Button.builder(net.minecraft.network.chat.Component.literal("Mod button"), b -> pressed[0]++)
+					.bounds(40, 28, 90, 20).build());
+			} catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+		});
+		context.waitTicks(3);
+		int first = context.computeOnClient(c -> {
+			var slots = ((net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) c.gui.screen()).getMenu().slots;
+			for (int i = 0; i < slots.size(); i++) if (slots.get(i).getContainerSlot() == 46) return i; // the wrapper keeps the player menu's index
+			return -1;
+		});
+		check(first >= 0 && invSlot(context, first) != null, "a slot added by another mod is placed on the creative player tab, index " + first);
+		guiPoint(context, invSlot(context, first));
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).hoveredIndex()) == first, "and hovering it finds it in creative");
+		context.takeScreenshot("inventory-creative-extras");
+		guiPoint(context, new float[] {85, 38});
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check(pressed[0] == 1, "a widget of another mod is clickable on the creative inventory, pressed " + pressed[0]);
+		context.setScreen(() -> null);
+		context.runOnClient(c -> c.player.inventoryMenu.slots.removeAll(added));
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "effect clear @p");
+		context.waitTicks(5);
 		openInventory(context);
 	}
 
@@ -1986,6 +2066,44 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(80);
 		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "back on the surface the minimap is not in cave mode");
 		mapWait(context, x, z, "back on the surface after the cave");
+		// under a canopy of leaves the map stays on the surface (no flicker), a shallow tunnel under 3 blocks of roof is a cave
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 90 25", x + 8, top + 1, z + 2));
+		context.waitTicks(100);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "under trees: still the surface view");
+		shot(context, "trees");
+		cmd(sp, String.format("fill %d %d %d %d %d %d air", x - 36, top - 5, z + 28, x - 24, top - 3, z + 30));
+		for (int i = 0; i < 3; i++) cmd(sp, String.format("fill %d %d %d %d %d %d air", x - 36, top - 5 + i, z + 31 + i, x - 30, top - 3 + i, z + 31 + i)); // a branch that climbs
+		cmd(sp, String.format("setblock %d %d %d lava", x - 34, top - 6, z + 29));
+		cmd(sp, String.format("fill %d %d %d %d %d %d water", x - 27, top - 6, z + 28, x - 26, top - 6, z + 29));
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 90 25", x - 30, top - 5, z + 29));
+		context.waitTicks(100);
+		sp.getConnection().waitForChunksRender();
+		context.waitTicks(80);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "a tunnel under 3 blocks of roof is a cave");
+		shot(context, "tunnel");
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
+		context.waitTicks(80);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "out of the tunnel: surface again");
+		mapWait(context, x, z, "back on the surface after the tunnel");
+		// the End: islands over the void, never the cave view
+		cmd(sp, "effect give @p minecraft:slow_falling 60 0 true");
+		cmd(sp, "execute in minecraft:the_end run tp @p 0.5 70 0.5 30 30");
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.END, 200, "the End");
+		context.waitTicks(60);
+		sp.getConnection().waitForChunksRender();
+		context.waitTicks(120);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "no cave view in the End");
+		System.out.println("[nocten-test] minimap end " + context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats()));
+		shot(context, "end");
+		cmd(sp, "execute in minecraft:the_end run tp @p 62.5 70 30.5 90 30");
+		context.waitTicks(100);
+		shot(context, "end-edge");
+		cmd(sp, String.format("execute in minecraft:overworld run tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
+		until(context, c -> c.level != null && c.level.dimension() == net.minecraft.world.level.Level.OVERWORLD, 200, "the Overworld after the End");
+		context.waitTicks(40);
+		sp.getConnection().waitForChunksRender();
+		mapWait(context, x, z, "back from the End");
+		cmd(sp, "effect clear @p minecraft:slow_falling");
 		// a turning sequence and the three zooms, for the contact sheet
 		for (int yaw = 0; yaw <= 150; yaw += 30) {
 			mapLook(sp, context, yaw, 30);

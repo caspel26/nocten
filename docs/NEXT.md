@@ -4,7 +4,7 @@ Open work, most valuable first. Nothing here is claimed as done; see docs/status
 
 1. **Staggered entrance** on Theme, Prism and HUD Studio (Pulse, Echo and the introduction already have it).
 2. **Hotbar thread anti-aliasing**: the thread and node edges are still drawn from quads.
-3. **Minimap**: waypoints of other dimensions are not shown on the map (could be converted for Overworld/Nether); cave mode needs 8 blocks of roof.
+3. **Minimap**: waypoints of other dimensions are not shown on the map (could be converted for Overworld/Nether); End: outer islands and chorus plants unchecked; very steep mines still read as wall.
 4. **Inventory**: re-lay-out widgets of other mods (they keep their vanilla position), fade the item icons on close, extras in the creative inventory tab.
 5. **Signals test**: the hit check is exact again; the rare timeout (2 in about 16 runs, two different server states) is instrumented but its cause is still unknown (docs/status.md, 2026-12-30).
 6. **LabyMod**: only the 26.3 dev client was looked at (docs/labymod.md); the packaged addon in a normal launcher profile is unverified.
