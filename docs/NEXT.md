@@ -11,3 +11,4 @@ Open work, most valuable first. Nothing here is claimed as done; see docs/status
 7. **Sounds were never listened to; GPU time was never measured** (CPU profile only, see docs/status.md).
 8. From the review: mouse-bound keys in the introduction, seen items when Shift changes profile, `finishClose` screen check, per-pack Prism scan errors, lazy config paths on LabyMod.
 9. From the art critique: glass depth on panels, a richer README hero scene, grouping of the pause rail entries, thread presence in Inventory and Settings.
+10. **Sound levels**: measured in `docs/sounds.md`, OPEN, BACK and the APPLY chime are 22 to 29 dB below CLICK by RMS. Listen, then raise the event volumes in `Fx.sound` if they are too quiet.
