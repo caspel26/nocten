@@ -950,17 +950,19 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			prof(context, p -> p.withFeatures(before.withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE)
 					.withEquipment(true).withOffhand(true).withFullEquipmentSet(true).withEquipmentLayout(layout)));
 			lore(context);
-			context.takeScreenshot("equipment-layout-" + layout.name().toLowerCase(java.util.Locale.ROOT));
-			if (layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.BRANCH) {
+			String name = layout.name().toLowerCase(java.util.Locale.ROOT);
+			context.takeScreenshot("equipment-layout-" + name);
+			if (layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.WARD || layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.BRANCH) {
 				size(context, 854, 480, 2);
 				for (var spacing : dev.caspel.nocten.core.HotbarLayout.Spacing.values()) {
 					prof(context, p -> p.withFeatures(p.features().withSpacing(spacing)));
 					lore(context);
-					context.takeScreenshot("equipment-layout-branch-854x480-" + spacing.name().toLowerCase(java.util.Locale.ROOT));
+					context.takeScreenshot("equipment-layout-" + name + "-854x480-" + spacing.name().toLowerCase(java.util.Locale.ROOT));
 				}
 				size(context, 1920, 1080, 3);
 			}
 		}
+		wardStates(context, sp, before);
 		cmd(sp, "item replace entity @p armor.head with minecraft:air");
 		cmd(sp, "item replace entity @p armor.legs with minecraft:air");
 		prof(context, p -> p.withFeatures(before));
@@ -980,6 +982,39 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		cmd(sp, "effect clear @p minecraft:haste");
 		cmd(sp, "effect give @p minecraft:instant_health 1 5");
 		context.waitTicks(25); // full health and no absorption left for the next scenarios
+	}
+
+	/**
+	 * The Ward (the default equipment layout) in its states, at 1920x1080 and 854x480: a full diamond set with a shield
+	 * in the offhand, one weak piece (the chestplate at 40%: the brightest gauge), a critical piece (boots at 2%: red,
+	 * with its tag), and nothing worn or held (both fade away, the thread's tails stay clean).
+	 */
+	private static void wardStates(ClientGameTestContext context, TestSingleplayerContext sp, dev.caspel.nocten.core.Settings.Features before) {
+		prof(context, p -> p.withFeatures(before.withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE)
+				.withEquipment(true).withOffhand(true).withFullEquipmentSet(false)
+				.withEquipmentLayout(dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.WARD)));
+		String[][] states = {
+			{"full-set", "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots", "shield"},
+			{"one-weak", "diamond_helmet", "diamond_chestplate[damage=317]", "diamond_leggings", "diamond_boots", "shield"},
+			{"critical", "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots[damage=420]", "shield"},
+			{"nothing-worn", "air", "air", "air", "air", "air"}};
+		String[] slots = {"armor.head", "armor.chest", "armor.legs", "armor.feet", "weapon.offhand"};
+		// what the offhand held before, put back afterwards (by item and count)
+		String held = context.computeOnClient(c -> c.player.getOffhandItem().isEmpty() ? null
+				: net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(c.player.getOffhandItem().getItem()) + " " + c.player.getOffhandItem().getCount());
+		for (String[] state : states) {
+			for (int i = 0; i < slots.length; i++) cmd(sp, "item replace entity @p " + slots[i] + " with minecraft:" + state[i + 1]);
+			context.waitTicks(90); // past the 2 s "just changed" tags and the 4 s brighter context, into the calm state
+			for (int[] r : new int[][] {{1920, 1080, 3}, {854, 480, 2}}) {
+				size(context, r[0], r[1], r[2]);
+				lore(context);
+				context.takeScreenshot("equipment-layout-ward-" + state[0] + "-" + r[0] + "x" + r[1]);
+			}
+			size(context, 1920, 1080, 3);
+		}
+		for (String slot : slots) cmd(sp, "item replace entity @p " + slot + " with minecraft:air");
+		if (held != null) cmd(sp, "item replace entity @p weapon.offhand with " + held);
+		context.waitTicks(4);
 	}
 
 	private static void cmd(TestSingleplayerContext sp, String c) { sp.getServer().runCommand(c); }

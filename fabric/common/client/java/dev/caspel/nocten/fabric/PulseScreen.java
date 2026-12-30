@@ -59,8 +59,8 @@ public final class PulseScreen extends Canvas {
 					float d = (sx - px[i]) / 9f;
 					y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
 				}
-				Ui.rect(g, sx, y - 0.6f, 0.5f, 2.2f, Ui.alpha(0x40, c.shadow()));
-				Ui.rect(g, sx, y, 0.5f, 1, Ui.solid(c.structure()));
+				Ui.rect(g, sx, y - 0.6f, Ui.hair(g, 0.5f), 2.2f, Ui.alpha(0x40, c.shadow()));
+				Ui.rect(g, sx, y, Ui.hair(g, 0.5f), 1, Ui.solid(c.structure()));
 			}
 			for (int i = 0; i < n; i++) {
 				if (px[i] < edge - 5) continue;

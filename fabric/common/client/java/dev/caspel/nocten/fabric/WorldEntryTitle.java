@@ -101,9 +101,9 @@ final class WorldEntryTitle {
 		int ink = Ui.alpha(a, tint);
 		if (full && kind == Kind.VOID) Ui.spriteF(g, "map_ring", -6, -6, 12, 12, ink);
 		Ui.diamond(g, 0, 0, 4, Ui.alpha(a, Ui.WHITE));
+		// Each half is drawn with explicit coordinates: a mirrored pose (scale -1) flips the quads' winding and the
+		// left half was culled.
 		for (int side = -1; side <= 1; side += 2) {
-			g.pose().pushMatrix();
-			g.pose().scale(side, 1);
 			boolean ripple = full && (kind == Kind.WAVE || kind == Kind.EMBERS);
 			int segments = ripple ? 8 : 1;
 			float x = 2, y = 0;
@@ -112,14 +112,13 @@ final class WorldEntryTitle {
 				float nx = 2 + length * f;
 				float ny = -2 * f * f;
 				if (ripple) ny += (kind == Kind.WAVE ? 1.5f : 0.55f) * sin(f * 3.14f) * sin(f * 9 - t * (kind == Kind.WAVE ? 3 : 7));
-				Ui.line(g, x, y, nx, ny, 1.25f, Ui.alpha(a * 0.48f, 0x171323));
-				Ui.line(g, x, y, nx, ny, 0.65f, ink);
+				Ui.line(g, side * x, y, side * nx, ny, 1.25f, Ui.alpha(a * 0.48f, 0x171323));
+				Ui.line(g, side * x, y, side * nx, ny, 0.65f, ink);
 				x = nx;
 				y = ny;
 			}
-			Ui.diamond(g, x, y, 2.6f, ink);
+			Ui.diamond(g, side * x, y, 2.6f, ink);
 			if (full) ornaments(g, x, side, t, a, tint);
-			g.pose().popMatrix();
 		}
 	}
 
@@ -135,28 +134,28 @@ final class WorldEntryTitle {
 			switch (kind) {
 				case LEAVES -> {
 					g.pose().pushMatrix();
-					g.pose().translate(x + drift, -26 + phase * 23);
-					g.pose().rotate(0.6f + drift * 0.45f);
+					g.pose().translate(side * (x + drift), -26 + phase * 23);
+					g.pose().rotate(side * (0.6f + drift * 0.45f));
 					Ui.spriteF(g, "diamond", -1.2f, -2.6f, 2.4f, 5.2f, ink);
 					g.pose().popMatrix();
 				}
 				case FIREFLIES, VOID -> {
-					float px = x + drift, py = y - phase * 6;
+					float px = side * (x + drift), py = y - phase * 6;
 					Ui.diamond(g, px, py, 5, Ui.alpha((ink >>> 24) / 5, tint));
 					Ui.diamond(g, px, py, 2.4f, ink);
 				}
-				case SAND -> Ui.line(g, x + drift - 3, y, x + drift + 5, y - 1, 0.8f, ink);
+				case SAND -> Ui.line(g, side * (x + drift - 3), y, side * (x + drift + 5), y - 1, 0.8f, ink);
 				case SNOW -> {
 					float py = -27 + phase * 24;
-					Ui.diamondRing(g, x + drift, py, 4, ink);
-					Ui.line(g, x + drift, py - 3, x + drift, py + 3, 0.6f, ink);
+					Ui.diamondRing(g, side * (x + drift), py, 4, ink);
+					Ui.line(g, side * (x + drift), py - 3, side * (x + drift), py + 3, 0.6f, ink);
 				}
-				case RAYS -> Ui.line(g, x, -6 - i * 3, x + 5, -16 - i * 4, 0.85f, ink);
-				case EMBERS -> Ui.diamond(g, x + drift, -3 - phase * 24, 1.6f + phase, ink);
+				case RAYS -> Ui.line(g, side * x, -6 - i * 3, side * (x + 5), -16 - i * 4, 0.85f, ink);
+				case EMBERS -> Ui.diamond(g, side * (x + drift), -3 - phase * 24, 1.6f + phase, ink);
 				case CAVE -> {
 					float py = -27 + phase * phase * 25;
-					if (i == 1) Ui.line(g, x, py - 4, x, py, 0.6f, ink);
-					Ui.diamond(g, x, py, i == 1 ? 2.6f : 1.3f, ink);
+					if (i == 1) Ui.line(g, side * x, py - 4, side * x, py, 0.6f, ink);
+					Ui.diamond(g, side * x, py, i == 1 ? 2.6f : 1.3f, ink);
 				}
 				case WAVE -> { return; }
 			}

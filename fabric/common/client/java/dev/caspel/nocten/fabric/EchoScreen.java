@@ -73,7 +73,7 @@ public final class EchoScreen extends Canvas {
 		long span = Math.max(3600_000L, age + age / 10);
 		long from = now - span, longest = 1;
 		float width = right - left;
-		Ui.rect(g, left, AXIS - 0.25f, width, 0.5f, HudExtras.threadInk(Ui.link()));
+		Ui.rect(g, left, AXIS - Ui.hair(g, 0.5f) / 2, width, Ui.hair(g, 0.5f), HudExtras.threadInk(Ui.link()));
 		// Reserve a node diameter for near-simultaneous joins, keeping the newest at its true time.
 		float step = Math.min(13, width / SHOWN);
 		for (int i = 0; i < n; i++) {

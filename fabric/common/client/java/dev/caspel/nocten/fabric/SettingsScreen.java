@@ -118,7 +118,8 @@ public final class SettingsScreen extends Canvas {
 			() -> f().effects(), v -> feat(x -> x.withEffects(v)));
 		toggle("HUD", "Performance", "Frames per second and, on a server, your ping, in the top left.", "Off",
 			() -> f().performance(), v -> feat(x -> x.withPerformance(v)));
-		toggle("HUD", "Equipment", "Armour appears only when it is nearly broken or when it changes. "
+		toggle("HUD", "Equipment", "Your armour beside the hotbar. The Ward stays quiet while you wear it and brightens when a piece changes, "
+				+ "wears thin or you fight; the other layouts show armour only when it is nearly broken or when it changes. "
 				+ "HUD Studio can show the full set and hide the offhand or the biome title.", "On",
 			() -> f().equipment(), v -> feat(x -> x.withEquipment(v)));
 		choice("HUD", "Size", "Auto fits the HUD to the window height. 2×, 3× and 4× keep it at that many pixels per unit.", "Auto",
@@ -140,8 +141,10 @@ public final class SettingsScreen extends Canvas {
 				+ "Every click, shortcut and recipe works as in the game. Off shows the vanilla screens. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::inventory, null, null, () -> ClientPrefs.inventory() ? "On" : "Off", null, null,
 			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
-		choice("HUD", "Equipment layout", "Branch grows up from the left end of the hotbar. Thread follows the curve. Split places a pair on each side. Square groups armour in two rows. "
-				+ "Rail runs down the left edge. Halo surrounds the armour score. The offhand moves with each layout.", EquipmentLayout.DEFAULT.label,
+		choice("HUD", "Equipment layout", "Ward, the default, is one diamond beside the hotbar: its four edges show your helmet, chestplate, leggings and boots, "
+				+ "the armour score sits inside, and the offhand has its own round medallion on the other side (both swap sides with Main Hand: Left). "
+				+ "Branch grows up from the left end of the hotbar. Thread follows the curve. Split places a pair on each side. Square groups armour in two rows. "
+				+ "Rail runs down the left edge. Halo surrounds the armour score.", EquipmentLayout.DEFAULT.label,
 			java.util.Arrays.stream(EquipmentLayout.values()).map(v -> v.label).toArray(String[]::new),
 			() -> f().equipmentLayout().ordinal(), i -> feat(x -> x.withEquipmentLayout(EquipmentLayout.values()[i])));
 		choice("HUD", "World entry title", "Show the biome name when joining a world, changing dimension or entering a biome. "
@@ -186,7 +189,7 @@ public final class SettingsScreen extends Canvas {
 			null, Type.LINK, null, null, null, () -> NoctenState.seenCount() == 0 ? "Forget" : "Forget " + NoctenState.seenCount(),
 			null, null, d -> NoctenState.clearSeen(), null));
 		// Keys.
-		keyRow("Nocten menu", "Opens the Nocten hub from the game: Settings, Theme, HUD Studio, Shift, Pulse, Prism, Echo.", () -> NoctenClient.openSettings);
+		keyRow("Nocten menu", "Opens the Nocten menu from the game: Settings, Theme, HUD Studio, Shift, Pulse, Prism, Echo.", () -> NoctenClient.openSettings);
 		keyRow("Nexus", "Turns the hotbar into nine commands. Scroll, arrows or the hotbar keys pick one, Enter runs it.", () -> NoctenClient.openNexus);
 		keyRow("Read the full lore", "Hold it to show every lore line of the item in your hand.", () -> NoctenClient.expandLore);
 		keyRow("Switch profile", "Steps Shift through Automatic, Exploration and Combat, like the Shift entry of the pause menu.", () -> NoctenClient.shiftProfile);
@@ -706,8 +709,8 @@ public final class SettingsScreen extends Canvas {
 			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 12, Ui.dim(), Ui.STRONG);
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
-				String defaults = r.def() == null ? "" : r.def().equals(v) ? " · default" : " · default " + r.def();
-				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : "Now: " + v + scopeNote() + defaults, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
+				String now = "Set to " + v + scopeNote() + (r.def() == null ? "." : r.def().equals(v) ? ", the default." : ". The default is " + r.def() + ".");
+				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : now, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
 			} else if (r.def() != null) Ui.paragraph(g, "Default: " + r.def(), helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			if (r.cat().equals("Nexus") && helpW >= 144) {
 				float step = helpW / 9;
@@ -740,7 +743,11 @@ public final class SettingsScreen extends Canvas {
 		scopeBoxes.clear();
 		List<String> items = scopeItems();
 		float a = anim("scopeMenu", 1, Ui.DROPDOWN_MS, false);
-		float w = 104, x = Math.min(profileBox.x(), W - MARGIN - w - 3), y = profileBox.y() + 17 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), h = items.size() * 14 + 6;
+		float w = 104;
+		for (String item : items) w = Math.max(w, Ui.width(item, Ui.STRONG, Ui.BODY) + 24);
+		// right-aligned with the button it drops from, and opaque: the rows under it never show through
+		float x = Math.max(MARGIN, profileBox.x() + profileBox.w() - w), y = profileBox.y() + 17 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), h = items.size() * 14 + 6;
+		Ui.glassShape(g, x, y, w, h, Ui.solid(Ui.mix(c.deep(), c.background(), 0.55f)), 0);
 		Ui.panel(g, x, y, w, h);
 		for (int i = 0; i < items.size(); i++) {
 			float cy = y + 10 + i * 14;

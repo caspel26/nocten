@@ -124,7 +124,7 @@ class SettingsTest {
 
 	@Test void equipmentLayoutIsPerProfileAndMigrationSafe(@TempDir Path dir) throws IOException {
 		var defaults = Settings.defaults();
-		var branch = HotbarLayout.EquipmentLayout.BRANCH;
+		var branch = HotbarLayout.EquipmentLayout.WARD;
 		assertEquals(branch, defaults.active().features().equipmentLayout());
 		assertEquals(branch, defaults.active().features().withEquipmentLayout(null).equipmentLayout());
 		var profiles = new java.util.HashMap<>(defaults.profiles());
@@ -145,5 +145,11 @@ class SettingsTest {
 			assertEquals(branch, features.equipmentLayout());
 			assertEquals(HotbarLayout.Spacing.AIRY, features.spacing());
 		}
+		// A file from before the Ward holds Branch only because it was the default: it moves to the Ward. Saved since,
+		// Branch is a choice and stays.
+		Files.writeString(file, saved.replace("equipmentLayout=HALO", "equipmentLayout=BRANCH").replaceAll("(?m)^" + Settings.LAYOUT_REVISION + "=.*$", ""));
+		assertEquals(HotbarLayout.EquipmentLayout.WARD, Settings.load(file).active().features().equipmentLayout());
+		Files.writeString(file, saved.replace("equipmentLayout=HALO", "equipmentLayout=BRANCH"));
+		assertEquals(HotbarLayout.EquipmentLayout.BRANCH, Settings.load(file).active().features().equipmentLayout());
 	}
 }

@@ -42,6 +42,17 @@ final class Minimap {
 		Fx.sound(Fx.Sound.TICK);
 	}
 
+	/** Bottom of the vanilla toasts in gu plus a 4-gu gap, or 0 when none is showing. */
+	static float toastBottom(Minecraft mc, double u) {
+		try {
+			if (mc.gui.toastManager() instanceof dev.caspel.nocten.fabric.mixin.ToastManagerAccessor t) {
+				int slots = t.nocten$occupiedSlots().length();
+				if (slots > 0) return (float) (slots * 32 / u) + 4;
+			}
+		} catch (RuntimeException ignored) { /* no toast manager yet */ }
+		return 0;
+	}
+
 	/** Default top edge in gu: under the stack of effect pills. */
 	static float defaultTop() { return topPills == 0 ? 8 : (float) EffectPills.stackY(topPills, 8) + 2; }
 
@@ -50,7 +61,8 @@ final class Minimap {
 		long frame = NoctenHud.frame;
 		boolean hc = Ui.highContrast(), sq = m.square();
 		float W = (float) (g.guiWidth() / u);
-		float target = defaultTop();
+		// vanilla toasts (advancements, recipes, tutorials) slide in at the top right: the map glides down under them
+		float target = Math.max(defaultTop(), toastBottom(mc, u));
 		top = top < 0 || Ui.reducedMotion() ? target : top + (target - top) * (float) Math.min(1, dt * 14); // glides when pills come and go
 		float x = W - 8 - D, y = top, cx = x + D / 2, cy = y + D / 2, R = D / 2;
 		lastX = x;

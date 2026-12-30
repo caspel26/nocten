@@ -78,23 +78,36 @@ final class HudExtras {
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		handBounds = armorBounds = rightBounds = null;
-		int mask = f.equipment() ? equipment(p, f, now) : 0;
-		var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
-		if (mask == 0 || !gear.branching()) growingLayout = null;
-		else if (growingLayout != gear.layout()) {
-			growingLayout = gear.layout();
-			branchStart = now;
+		// The armour and offhand never show through a Nocten menu (Settings, Prism, Theme, onboarding, the pause rail):
+		// they fade out while one is open. HUD Studio, where they are moved, keeps them.
+		boolean menu = mc.gui.screen() instanceof Canvas && !(mc.gui.screen() instanceof StudioScreen);
+		gearVeil = Ui.approach(gearVeil, menu ? 0 : 1, NoctenHud.frameDt, 160, false);
+		float veil = Fx.fade(gearVeil);
+		if (f.equipmentLayout() == EquipmentLayout.WARD) {
+			growingLayout = null;
+			Ward.update(p, f, combat, now);
+			if (gearVeil > 0.001f) ward(g, mc, p, lay, c, cx, u, prof.reducedMotion(), now);
+		} else if (gearVeil > 0.001f) {
+			int mask = f.equipment() ? equipment(p, f, now) : 0;
+			var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
+			if (mask == 0 || !gear.branching()) growingLayout = null;
+			else if (growingLayout != gear.layout()) {
+				growingLayout = gear.layout();
+				branchStart = now;
+			}
+			if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
+				gearRow(g, mc, p, gear, c, cx, u, 0, now);
+			if (mask != 0) gearRow(g, mc, p, gear, c, cx, u, mask, now);
 		}
-		if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
-			gearRow(g, mc, p, gear, c, cx, u, 0, now);
-		if (mask != 0) gearRow(g, mc, p, gear, c, cx, u, mask, now);
+		Fx.restore(veil);
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.readout(g, p, lay, cx, u);
-		if (f.effects()) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, true));
+		// the short-lived pills belong to the food row: the Studio offset (the top-right stack's) never moves them over the hotbar
+		if (f.effects()) effects(g, mc, p, lay, c, cx, u, true, false);
 		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
 		g.pose().popMatrix();
 		Minimap.topPills = 0;
-		if (f.effects() && chrome) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, false));
 		MapOptions map = f.map();
+		if (f.effects() && chrome) effects(g, mc, p, lay, c, cx, u, false, map.shown() && !combat);
 		if (mc.level != null) Waypoints.gather(p, mc.level, NoctenHud.frame);
 		if (map.shown() && !combat && chrome) {
 			MapTerrain.scan(mc, p, now);
@@ -111,6 +124,44 @@ final class HudExtras {
 		if (f.damageDirection()) damageArc(g, p, prof, c, u, now);
 	}
 
+	private static float gearVeil = 1;
+
+	/** The game's Main Hand option: Left mirrors the Ward and the medallion. */
+	static boolean leftHanded(Minecraft mc) {
+		return mc.options != null && mc.options.mainHand().get() == net.minecraft.world.entity.HumanoidArm.LEFT;
+	}
+
+	/** The Ward and the offhand medallion, each at its own Studio offset; they rest on the thread while in place. */
+	private static void ward(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u,
+			boolean reduced, long now) {
+		if (p.isSpectator()) return;
+		double width = g.guiWidth() / u, height = g.guiHeight() / u;
+		Ward.lastWidth = width;
+		var row = lay.gear(width, EquipmentLayout.WARD, 15, leftHanded(mc));
+		boolean thread = lay.wardOnThread(row);
+		float cxg = (float) (cx / u);
+		if (Ward.armourShown(now)) {
+			var box = Ward.box(row, false, true, width);
+			var off = gearShift(box, "equipment", width, height);
+			armorBounds = box.moved(cx / u, off.dx(), off.dy());
+			g.pose().pushMatrix();
+			g.pose().translate((float) (off.dx() * u), (float) (off.dy() * u));
+			g.pose().scale((float) u, (float) u);
+			Ward.drawWard(g, mc, lay, row, c, cxg, thread && off.dx() == 0 && off.dy() == 0, width, reduced, now);
+			g.pose().popMatrix();
+		}
+		if (Ward.handShown(now)) {
+			var box = Ward.box(row, true, false, width);
+			var off = gearShift(box, "offhand", width, height);
+			handBounds = box.moved(cx / u, off.dx(), off.dy());
+			g.pose().pushMatrix();
+			g.pose().translate((float) (off.dx() * u), (float) (off.dy() * u));
+			g.pose().scale((float) u, (float) u);
+			Ward.drawMedallion(g, mc, p, lay, row, c, cxg, thread && off.dx() == 0 && off.dy() == 0, reduced, now);
+			g.pose().popMatrix();
+		}
+	}
+
 	/** FPS and ping, top left, off by default (DESIGN_SPEC "Laterali"). Ping only on a server. */
 	private static void performance(GuiGraphicsExtractor g, Minecraft mc, Player p, double u) {
 		String t = mc.getFps() + " fps";
@@ -123,6 +174,11 @@ final class HudExtras {
 	}
 
 	static int equipment(Player p, Settings.Features f, long now) {
+		if (f.equipmentLayout() == EquipmentLayout.WARD) { // the Ward shows every piece worn
+			int worn = 0;
+			for (int i = 0; i < ARMOR.length; i++) if (!p.getItemBySlot(ARMOR[i]).isEmpty()) worn |= 1 << i;
+			return worn;
+		}
 		for (int i = 0; i < ARMOR.length; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
 			if (crests[i].item != (st.isEmpty() ? null : st.getItem())) equipUntil = now + 4000;
@@ -136,7 +192,7 @@ final class HudExtras {
 		return mask;
 	}
 
-	private static double remaining(ItemStack st) {
+	static double remaining(ItemStack st) {
 		return st.isDamageableItem() ? Durability.left(st.getDamageValue(), st.getMaxDamage()) : 1;
 	}
 
@@ -158,6 +214,7 @@ final class HudExtras {
 
 	static int sockets(Gear row, int mask) {
 		if (mask == 0) return 1 << HAND;
+		if (row.layout() == EquipmentLayout.WARD) return 15 | (1 << Gear.SCORE);
 		return (row.layout() == EquipmentLayout.THREAD || row.layout() == EquipmentLayout.BRANCH ? mask : 15) | (1 << Gear.SCORE);
 	}
 
@@ -167,13 +224,14 @@ final class HudExtras {
 
 	static GearBox gearBox(Gear row, Player p, int bits) {
 		boolean hand = bits == (1 << HAND);
+		if (row.layout() == EquipmentLayout.WARD) return Ward.box(row, hand, p != null, Ward.lastWidth);
 		double l = Double.POSITIVE_INFINITY, t = l, r = -l, b = -l;
 		for (; bits != 0; bits &= bits - 1) {
 			int i = Integer.numberOfTrailingZeros(bits);
 			var point = row.at(i);
 			boolean tab = p != null && i != Gear.SCORE && showTab(row, i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]));
-			l = Math.min(l, point.x() - Gear.RADIUS * row.scale());
-			r = Math.max(r, point.x() + Gear.RADIUS * row.scale());
+			l = Math.min(l, point.x() - (tab ? 13 : Gear.RADIUS) * row.scale());
+			r = Math.max(r, point.x() + (tab ? 13 : Gear.RADIUS) * row.scale());
 			t = Math.min(t, point.y() - (tab ? 21 : 11) * row.scale());
 			b = Math.max(b, point.y() + 17 * row.scale());
 		}
@@ -270,9 +328,14 @@ final class HudExtras {
 				g.pose().translate(0, 14);
 				float opacity = Fx.fade(open * Ui.ease((growth - 0.82f) / 0.18f));
 				crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
-				HudBridge.blit(g, ARMOUR_ICON, -4, -22, 8, 8, Ui.WHITE);
+				// the icon and the number keep 2 gu between them (they touched)
+				g.pose().pushMatrix();
+				g.pose().translate(-3.5f, -23.5f);
+				g.pose().scale(7 / 8f, 7 / 8f);
+				HudBridge.blit(g, ARMOUR_ICON, 0, 0, 8, 8, Ui.WHITE);
+				g.pose().popMatrix();
 				String value = Integer.toString(p.getArmorValue());
-				Ui.textCenter(g, value, 0, -14, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+				Ui.textCenter(g, value, 0, -14.5f, Math.min(0.8f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
 				Fx.restore(opacity);
 				g.pose().popMatrix();
 			}
@@ -292,13 +355,13 @@ final class HudExtras {
 				crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
 				if (!st.isEmpty()) NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
 				if (showTab(row, st)) {
+					// never squeezed: at 854x480 a 16-gu "100%" read as "1C0%". The tab grows to its text instead.
 					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
-					float k = Math.min(0.8f, 16 / Ui.width(label, Ui.STRONG));
+					float k = 0.8f, lw = Ui.width(label, Ui.STRONG, k), tw = Math.max(20, lw + 6);
 					int level = Durability.level(remaining(st));
 					int ink = Ui.alpha(Ui.highContrast() || level == Durability.CRIT ? 255 : 217, wearColor(c, level));
-					Ui.glassShape(g, -10, -21, 20, 10, fill, threadInk(Ui.link()));
-					Ui.text(g, label, -Ui.width(label, Ui.STRONG, k) / 2, -20, k,
-							ink, Ui.STRONG);
+					Ui.glassShape(g, -tw / 2, -21.5f, tw, 10.5f, fill, threadInk(Ui.link()));
+					Ui.text(g, label, -lw / 2, -20.4f, k, ink, Ui.STRONG);
 				}
 				Fx.restore(opacity);
 				g.pose().popMatrix();
@@ -415,7 +478,7 @@ final class HudExtras {
 			var color = net.minecraft.network.chat.Style.EMPTY.withColor(st.getRarity().color()).getColor();
 			if (color != null) Ui.diamond(g, x, y - 9, 4, Ui.solid(color.getValue()));
 		}
-		if (hud) Ui.rect(g, x - 0.25f, y + 9, 0.5f, 5, threadInk(edge));
+		if (hud) Ui.rect(g, x - Ui.hair(g, 0.5f) / 2, y + 9, Ui.hair(g, 0.5f), 5, threadInk(edge));
 		Ui.diamond(g, x, node, 4, marked || level != Durability.OK ? ink : Ui.solid(edge));
 	}
 
@@ -428,10 +491,18 @@ final class HudExtras {
 	 * empties): a tidy stack in the top right, 4 gu apart. Under 10 s a pill moves beside the food row and breathes.
 	 * {@code bottom} picks which of the two groups this call draws (they sit in different anchors).
 	 */
-	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, boolean bottom) {
+	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, boolean bottom,
+			boolean map) {
 		Collection<MobEffectInstance> list = p.getActiveEffects();
 		if (bottom) trackLongest(list);
-		double W = g.guiWidth() / u, row = 0, gx = lay.foodRight();
+		double W = g.guiWidth() / u, H = g.guiHeight() / u, row = 0, gx = lay.foodRight();
+		// The top stack follows its Studio offset, kept on the screen. In its place the minimap moves down under it;
+		// moved, it steps below the minimap instead of sliding under it.
+		var off = bottom ? null : NoctenState.offsets().get("effects");
+		double odx = off == null ? 0 : off.dx(), ody = off == null ? 0 : off.dy(), push = 0;
+		boolean moved = odx != 0 || ody != 0;
+		var mo = NoctenState.offsets().get("minimap");
+		double mapX = Minimap.lastX + mo.dx(), mapY = Minimap.lastY + mo.dy(), mapD = Minimap.D;
 		long now = Fx.millis();
 		boolean reduced = NoctenState.settings().active().reducedMotion();
 		g.pose().pushMatrix();
@@ -449,11 +520,31 @@ final class HudExtras {
 			float x, y;
 			// level with the end of the food row, continuing it to the right
 			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(lay.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
-			else { x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8); Minimap.topPills = (int) row; }
+			else {
+				x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8);
+				if (!moved) Minimap.topPills = (int) row;
+				else {
+					x = (float) Math.clamp(x + odx, 4, Math.max(4, W - 4 - pw));
+					y = (float) Math.clamp(y + ody + push, 4, Math.max(4, H - 4 - ph));
+					if (map && Minimap.lastX >= 0 && x < mapX + mapD + 3 && x + pw > mapX - 3 && y < mapY + mapD + 3 && y + ph > mapY - 3) {
+						double below = mapY + mapD + 4 - y;
+						push += below;
+						y += (float) below;
+					}
+				}
+			}
 			if (shortLeft && rightBounds != null) y = above(rightBounds, x, pw, y + ph, ph) - ph;
+			// the Ward or the medallion on the right flank: a pill over it keeps 2 gu above it
+			if (shortLeft) y = clearOf(armorBounds, cx / u, x, pw, y, ph);
+			if (shortLeft) y = clearOf(handBounds, cx / u, x, pw, y, ph);
 			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, c, EffectPills.breath(now / 1000.0, reduced));
 		}
 		g.pose().popMatrix();
+	}
+
+	private static float clearOf(Ui.Rect box, double centre, float x, float w, float y, float h) {
+		if (box == null || box.x() < centre || x + w <= box.x() || x >= box.x() + box.w() || y >= box.y() + box.h() || y + h + 2 <= box.y()) return y;
+		return box.y() - 2 - h;
 	}
 
 	private static void trackLongest(Collection<MobEffectInstance> list) {
@@ -505,6 +596,20 @@ final class HudExtras {
 	private static final float[] CX = new float[CIRCLE + 1], CY = new float[CIRCLE + 1];
 	static {
 		for (int i = 0; i <= CIRCLE; i++) { double a = 2 * Math.PI * i / CIRCLE; CX[i] = (float) Math.sin(a); CY[i] = (float) -Math.cos(a); }
+	}
+
+	/** An arc of radius {@code r} from angle {@code a0} to {@code a1} (radians from the top, clockwise), as short strokes. */
+	static void arc(GuiGraphicsExtractor g, float cx, float cy, float r, double a0, double a1, float th, int argb) {
+		if (a1 - a0 < 1e-4) return;
+		int n = Math.max(1, (int) Math.ceil((a1 - a0) / (2 * Math.PI / 28)));
+		float px = cx + (float) Math.sin(a0) * r, py = cy - (float) Math.cos(a0) * r;
+		for (int i = 1; i <= n; i++) {
+			double a = a0 + (a1 - a0) * i / n;
+			float qx = cx + (float) Math.sin(a) * r, qy = cy - (float) Math.cos(a) * r;
+			Ui.line(g, px, py, qx, qy, th, argb);
+			px = qx;
+			py = qy;
+		}
 	}
 
 	/** A ring from the top, clockwise, for {@code share} of the way round. */

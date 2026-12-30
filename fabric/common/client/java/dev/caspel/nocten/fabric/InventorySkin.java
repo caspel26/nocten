@@ -1030,7 +1030,8 @@ final class InventorySkin {
 		float end = x + Ui.text(g, title, x, y - 4.7f * k, k, Ui.solid(pal.ink()), Ui.TITLE) + 5;
 		float right = (float) lay.x(426);
 		if (right > end + 6) {
-			Ui.rect(g, end, y - 0.3f, right - end, 0.6f, Ui.solid(palHc ? pal.focus() : pal.rim()));
+			float th = Ui.hair(g, 0.6f);
+			Ui.rect(g, end, y - th / 2, right - end, th, Ui.solid(palHc ? pal.focus() : pal.rim()));
 			Ui.diamond(g, right, y, 3, Ui.solid(pal.link()));
 		}
 	}
@@ -1135,7 +1136,8 @@ final class InventorySkin {
 		search(g);
 		// tabs
 		float lineY = (float) lay.tabLineY();
-		Ui.rect(g, (float) lay.contentLeft(), lineY - 0.25f, (float) (lay.contentRight() - lay.contentLeft()), Ui.highContrast() ? 1 : 0.5f,
+		float lineTh = Ui.hair(g, Ui.highContrast() ? 1 : 0.5f);
+		Ui.rect(g, (float) lay.contentLeft(), lineY - lineTh / 2, (float) (lay.contentRight() - lay.contentLeft()), lineTh,
 			Ui.alpha(Ui.highContrast() ? 0xFF : 0x80, pal.rim()));
 		float activeX = Float.NaN;
 		for (int c = 0; c < 9; c++) {
@@ -1255,9 +1257,12 @@ final class InventorySkin {
 			long now = Fx.millis();
 			float flash = Fx.travel() && flashAt[i] > 0 ? 1 - Ui.ease((now - flashAt[i]) / 175f) : 0;
 			int edge = invalid ? pal.danger() : focus ? pal.focus() : visited ? c.structure() : pal.wellRim();
-			int fill = Ui.mix(pal.light() ? c.deep() : pal.well(), pal.link(), hot * 0.22f + flash * 0.25f);
-			if (kind[i] == K_ARMOUR && gidx[i] > 0)
-				Ui.rect(g, sx[i] - 0.25f, sy[i] - 14, 0.5f, 4, HudExtras.threadInk(pal.link()));
+			// the theme's own well, light on Paper (it used to fall back to the dark deep tone: navy crests on paper)
+			int fill = Ui.mix(pal.well(), pal.link(), hot * 0.22f + flash * 0.25f);
+			if (kind[i] == K_ARMOUR && gidx[i] > 0) {
+				float th = Ui.hair(g, 0.5f);
+				Ui.rect(g, sx[i] - th / 2, sy[i] - 14, th, 4, HudExtras.threadInk(pal.link()));
+			}
 			HudExtras.crest(g, sl.getItem(), sx[i], sy[i], false, Ui.solid(fill), Ui.solid(edge), focus || flash > 0.4f, now);
 			if (focus || visited) Ui.diamond(g, sx[i] - 9, sy[i], focus && keyboard ? 6 : 4, Ui.solid(edge));
 			if (invalid) Ui.spriteF(g, "inventory_invalid", sx[i] - 4, sy[i] - 4, 8, 8, Ui.solid(pal.danger()));

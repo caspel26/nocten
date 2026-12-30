@@ -64,7 +64,7 @@ final class ItemOverlay {
 		float pixel = 1f / Math.max(1f, Math.abs(g.pose().m00()) * mc.getWindow().getGuiScale());
 		float line = Math.max(top, edge - pixel);
 		for (float y = top; y < line; ) {
-			float next = Math.min(line, y + (shape == Shape.DIAMOND ? 0.5f : 1));
+			float next = Math.min(line, y + (shape == Shape.DIAMOND || shape == Shape.CORE ? 0.5f : 1));
 			band(g, shape, radius, y, next, shade);
 			y = next;
 		}
@@ -77,7 +77,9 @@ final class ItemOverlay {
 			// Intersect the icon with the inside of the 15-gu knot, leaving room for its keyline.
 			case DIAMOND -> Math.min(r, 12 - d);
 			case WELL, SQUARE -> d > 7 ? 6 : d > 6 ? 7 : 8;
-			case CORE, CREST -> d > 6 ? 6 : 7;
+			// the hotbar's other items: the veil is cut to the slot's diamond (corners at 45 degrees), not a hard square
+			case CORE -> Math.max(0, Math.min(7, 11.5f - d));
+			case CREST -> d > 6 ? 6 : 7;
 		};
 		Ui.rect(g, 8 - half, y, 2 * half, end - y, color);
 	}

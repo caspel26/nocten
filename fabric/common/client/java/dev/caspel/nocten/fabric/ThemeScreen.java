@@ -453,16 +453,27 @@ public final class ThemeScreen extends Canvas {
 			ring(g, "ch" + i, new Ui.Rect(x + 4, cy - 7, w - 8, 14), zone == INSPECTOR && on);
 		}
 		boolean mOn = focus == rows().size() + 3;
-		float mw = Ui.text(g, "Match others to this hue", x + 6.7f, y + 78, T, mOn ? Ui.WHITE : Ui.link(), Ui.STRONG);
-		if (mOn) Ui.rect(g, x + 6.7f, y + 88.6f, mw, 0.8f, Ui.solid(c.structure()));
+		// "Match others to this hue" and the role's reset share one baseline and one size; together they never run into
+		// each other (a 12-gu gap, the two click boxes apart), shrinking a little when the role name is long
+		String match = "Match others to this hue";
+		boolean reset = !v.equals(ThemeStyle.of(style().base()).role(r));
+		String resetLabel = "Reset " + r.label().toLowerCase(Locale.ROOT);
+		float lk = T;
+		if (reset) {
+			float both = Ui.width(match, Ui.STRONG, T) + 12 + Ui.width(resetLabel, Ui.STRONG, T);
+			if (both > w - 14) lk = Math.max(0.7f, T * (w - 14) / both);
+		}
+		float mw = Ui.text(g, match, x + 6.7f, y + 78, lk, mOn ? Ui.WHITE : Ui.link(), Ui.STRONG);
+		if (mOn) Ui.rect(g, x + 6.7f, y + 78 + 10 * lk + 1, mw, Ui.hair(g, 0.8f), Ui.solid(c.structure()));
 		matchBox = new Ui.Rect(x + 4, y + 75, mw + 6, 14);
 		ring(g, "match", new Ui.Rect(x + 5, y + 76, mw + 3, 12), zone == INSPECTOR && mOn);
 		// per-role reset, only when the role differs from its preset
 		roleResetBox = null;
-		if (!v.equals(ThemeStyle.of(style().base()).role(r))) {
-			float rw = Ui.width("Reset " + r.label(), Ui.STRONG, Ui.SMALL);
-			Ui.text(g, "Reset " + r.label(), x + w - 7 - rw, y + 79, Ui.SMALL, Ui.dim(), Ui.STRONG);
-			roleResetBox = new Ui.Rect(x + w - 9 - rw, y + 76, rw + 4, 12);
+		if (reset) {
+			float rw = Ui.width(resetLabel, Ui.STRONG, lk);
+			float rx = Math.max(x + 6.7f + mw + 12, x + w - 7 - rw);
+			Ui.text(g, resetLabel, rx, y + 78, lk, Ui.dim(), Ui.STRONG);
+			roleResetBox = new Ui.Rect(rx - 2, y + 75, rw + 4, 14);
 		}
 	}
 
@@ -640,7 +651,7 @@ public final class ThemeScreen extends Canvas {
 		Ui.glassShape(g, cx - 44, y + 4.4f, 88, 7.6f, pen, Ui.alpha(Ui.edge(0x18), 0xFFFFFF));
 		Ui.diamond(g, cx - 40.6f, y + 8.2f, 2.2f, Ui.solid(c.dangerText()));
 		float nw = Ui.text(g, "DIAMOND SWORD", cx - 38.4f, y + 6, 0.34f, Ui.solid(c.dangerText()), Ui.STRONG);
-		Ui.rect(g, cx - 38.4f + nw + 1.6f, y + 6, 0.4f, 4, Ui.alpha(0x60, 0xFFFFFF));
+		Ui.rect(g, cx - 38.4f + nw + 1.6f, y + 6, Ui.hair(g, 0.4f), 4, Ui.alpha(0x60, 0xFFFFFF));
 		Ui.text(g, "Sharpness V", cx - 38.4f + nw + 3.4f, y + 6, 0.32f, Ui.solid(c.dangerText()), Ui.STRONG);
 		for (int k = 0; k < 10; k++) Ui.diamond(g, cx - 31.5f + k * 2.7f, y + 16.4f, 2.4f, Ui.solid(c.danger()));
 		for (int k = 0; k < 10; k++) Ui.diamond(g, cx + 6 + k * 2.7f, y + 16.4f, 2.4f, Ui.solid(0xE0A050));

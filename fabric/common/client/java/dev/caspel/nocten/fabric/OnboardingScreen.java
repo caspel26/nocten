@@ -33,7 +33,7 @@ public final class OnboardingScreen extends Canvas {
 	private static final String[] MOODS = {"Violet dusk, the default.", "Warm embers.", "Cold, clear water.", "Orchard green.", "Light, for daytime."};
 	private static final HotbarLayout.Spacing[] SPACINGS = HotbarLayout.Spacing.values();
 	private static final String[] LAYOUTS = {"Minimal", "Balanced", "Detailed"};
-	private static final String[] LAYOUT_HELP = {"Hotbar, vitals and item info, close together. No compass or map.", "Adds the compass and the minimap. The default.",
+	private static final String[] LAYOUT_HELP = {"Hotbar, vitals and item info. No compass or map.", "Adds the compass and the minimap. The default.",
 		"Adds FPS, ping, full item info and a stronger active slot."};
 	private static final String[] SIZES = {"Auto", "2×", "3×", "4×"};
 
@@ -223,10 +223,11 @@ public final class OnboardingScreen extends Canvas {
 				float ly = my0 + size + 10, half = 150 * ps;
 				if (Fx.lights()) Fx.glowLine(g, cx - half, ly + 0.5f, cx + half, ly + 0.5f, 7, Ui.alpha(0.25f, c.structure()));
 				Ui.fadeRight(g, cx, ly, half, 1, Ui.alpha(0.9f, c.structure()));
+				// the left half turned half a circle (a mirrored pose flips the quad's winding and it was culled)
 				g.pose().pushMatrix();
-				g.pose().translate(cx, 0);
-				g.pose().scale(-1, 1);
-				Ui.fadeRight(g, 0, ly, half, 1, Ui.alpha(0.9f, c.structure()));
+				g.pose().translate(cx, ly + 0.5f);
+				g.pose().rotate((float) Math.PI);
+				Ui.fadeRight(g, 0, -0.5f, half, 1, Ui.alpha(0.9f, c.structure()));
 				g.pose().popMatrix();
 				Ui.rect(g, cx - Math.min(half, 60), ly, 2 * Math.min(half, 60), 1, Ui.alpha(0.9f, c.structure()));
 				float head = (float) (1 - ps) * 0.9f + 0.1f;
@@ -292,7 +293,7 @@ public final class OnboardingScreen extends Canvas {
 		Ui.spriteF(g, "mark_core", cx - size / 2, cy, size, size, Ui.solid(c.selection()));
 		g.pose().popMatrix();
 		Ui.textCenter(g, "You're set.", cx, cy + size + 10, 1.5f, Ui.WHITE, Ui.TITLE);
-		Ui.textCenter(g, "Esc opens the Nocten bar. N opens the menu.", cx, cy + size + 32, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.textCenter(g, "Esc or N opens the Nocten menu.", cx, cy + size + 32, Ui.BODY, Ui.dim(), Ui.STRONG);
 		double rp = Ease.progress(t, 200, 600);
 		if (rp > 0 && rp < 1 && Fx.lights()) Ui.diamondRing(g, cx, cy + size * 0.45f, 30 + (float) Ease.outCubic(rp) * 150, Ui.alpha((float) (1 - rp) * 0.7f, c.selection()));
 		Fx.restore(pf);
@@ -387,7 +388,10 @@ public final class OnboardingScreen extends Canvas {
 			Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(on ? 0x50 : 0x22, on ? c.structure() : 0xFFFFFF), Ui.alpha(on ? 0xD0 : 0x40, 0xFFFFFF));
 			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, Ui.WHITE, Ui.TITLE);
 			if (on) Ui.icon2(g, "check", bx + cardW - 13, cy + 5, 8, Ui.solid(c.selection()));
-			Ui.paragraph(g, LAYOUT_HELP[i], bx + 6, cy + 19, Ui.SMALL, cardW - 10, 8.6f, Ui.dim(), Ui.STRONG);
+			// the help always ends inside the card (it spilled past the border on narrow windows): smaller type if needed
+			float hk = Ui.SMALL;
+			while (hk > 0.66f && 19 + Ui.wrap(LAYOUT_HELP[i], Ui.STRONG, hk, cardW - 10).size() * 8.6f * hk / Ui.SMALL > 48) hk -= 0.04f;
+			Ui.paragraph(g, LAYOUT_HELP[i], bx + 6, cy + 19, hk, cardW - 10, 8.6f * hk / Ui.SMALL, Ui.dim(), Ui.STRONG);
 			layoutBoxes[i] = r;
 			ring(g, "layout" + i, r, on && focusRow == 0);
 		}

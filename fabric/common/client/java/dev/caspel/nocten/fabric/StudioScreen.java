@@ -65,7 +65,8 @@ public final class StudioScreen extends Canvas {
 			if (mask == 0) mask = 15; // keep the empty widget selectable
 		}
 		double width = W / gearScale;
-		var row = NoctenHud.layout(360, width, profile).gear(width, profile.features().equipmentLayout(), mask);
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		var row = NoctenHud.layout(360, width, profile).gear(width, profile.features().equipmentLayout(), mask, HudExtras.leftHanded(mc));
 		int bits = HudExtras.sockets(row, mask);
 		return new Placement(row, bits, HudExtras.gearBox(row, player, bits));
 	}
@@ -176,9 +177,12 @@ public final class StudioScreen extends Canvas {
 				Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
 				String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
 				float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
-				// the name tag sits on the box's top edge; when another tag is already there it moves to the bottom edge
-				float tx = b[0] + 3, ty = b[1] - 6;
-				for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { ty = b[1] + b[3] - 6; break; }
+				// the name tag sits just above the box, clear of the widget it names; at the top of the screen, or when
+				// another tag is already there, it moves just below the box
+				float tx = Math.clamp(b[0], m, Math.max(m, w - m - lw)), ty = b[1] - 14;
+				boolean taken = ty < 2;
+				for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { taken = true; break; }
+				if (taken) ty = Math.min(b[1] + b[3] + 2, h - 14);
 				tags.add(new float[] {tx, ty, lw});
 				Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
 				Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
@@ -186,10 +190,14 @@ public final class StudioScreen extends Canvas {
 			}
 		}
 		// Tool panel, top left inside the safe area.
-		float px = Math.max(m + 8, (float) (36 * gearScale)), py = m + 30, pw = 168, ph = IDS.get(selected).equals("equipment") ? 98 : 84;
+		// wide enough for its longest row of keys, so "Shift faster" never runs into the edge
+		float keys = Math.max(Ui.keycapsWidth("Tab", "pick", "Arrows", "nudge", "Shift", "faster"), Ui.keycapsWidth("Ctrl+Z", "undo", "R", "reset", "Esc", "save"));
+		keys = Math.max(keys, Ui.keycapsWidth("H", "show", "F", "critical only"));
+		keys = Math.max(keys, Ui.keycapsWidth("L", "layout · " + NoctenState.settings().active().features().equipmentLayout().label));
+		float px = Math.max(m + 8, (float) (36 * gearScale)), py = m + 30, pw = Math.max(168, keys + 22), ph = IDS.get(selected).equals("equipment") ? 98 : 84;
 		// Keep the tip and its name tag accessible at larger fixed HUD scales.
 		for (int[] b : placed("equipment", w, h)) {
-			if (b[1] - 6 < py + ph && b[1] + b[3] > py && b[0] < px + pw && b[0] + b[2] > px
+			if (b[1] - 14 < py + ph && b[1] + b[3] > py && b[0] < px + pw && b[0] + b[2] > px
 					&& b[0] + b[2] + 8 + pw <= w - m)
 				px = b[0] + b[2] + 8;
 		}
@@ -251,7 +259,7 @@ public final class StudioScreen extends Canvas {
 		endNudges();
 		for (int i = IDS.size() - 1; i >= 0; i--) {
 			for (int[] b : placed(IDS.get(i), Math.round(W), 360)) {
-				if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 6 && y <= b[1] + b[3]) {
+				if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 14 && y <= b[1] + b[3]) {
 					selected = i;
 					dragging = true;
 					grabX = x;

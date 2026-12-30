@@ -116,7 +116,7 @@ class HotbarLayoutTest {
             for (double curve : new double[] {0, 1, 1.6}) {
                 double width = 854 * 360.0 / 480;
                 var hud = HotbarLayout.fitted(480, curve, spacing, width);
-                var full = hud.gear(width);
+                var full = hud.gear(width, EquipmentLayout.BRANCH, 15);
                 assertEquals(EquipmentLayout.BRANCH, full.layout());
                 assertTrue(full.branching());
                 assertEquals(hud.base(full.root().x()), full.root().y());
@@ -172,7 +172,51 @@ class HotbarLayoutTest {
         var thread = hud.gear(640, EquipmentLayout.THREAD, 1);
         assertEquals(26, thread.at(Gear.HAND).x() - thread.at(0).x());
         assertEquals(26, thread.at(0).x() - thread.at(Gear.SCORE).x());
-        assertEquals(EquipmentLayout.RAIL, hud.gear(240).layout());
+        assertEquals(EquipmentLayout.RAIL, hud.gear(240, EquipmentLayout.BRANCH, 15).layout());
+    }
+
+    @Test void wardIsTheDefaultAndRestsOnTheThreadOutsideTheEndSlots() {
+        assertEquals(EquipmentLayout.WARD, EquipmentLayout.DEFAULT);
+        assertEquals(EquipmentLayout.WARD, EquipmentLayout.values()[0]);
+        for (var spacing : HotbarLayout.Spacing.values()) {
+            for (double curve : new double[] {0, 1, 1.6}) {
+                for (double width : new double[] {854 * 360.0 / 480, 1920 * 360.0 / 1080, 1024 * 360.0 / 768}) {
+                    var hud = HotbarLayout.fitted(480, curve, spacing, width);
+                    var gear = hud.gear(width);
+                    assertEquals(EquipmentLayout.WARD, gear.layout());
+                    assertTrue(hud.wardOnThread(gear));
+                    var ward = gear.at(Gear.SCORE);
+                    var hand = gear.at(Gear.HAND);
+                    // 1.5 pitches outside slot 1, its bottom vertex on the thread
+                    assertEquals(hud.slotX(1) - 1.5 * hud.pitch(), ward.x(), 1e-9);
+                    assertEquals(hud.base(ward.x()), ward.y() + Gear.WARD_R, 1e-9);
+                    for (int i = 0; i < 4; i++) assertEquals(ward, gear.at(i));
+                    // the medallion mirrors it outside slot 9, resting on the thread too
+                    assertEquals(-ward.x(), hand.x(), 1e-9);
+                    assertEquals(hud.base(hand.x()), hand.y() + Gear.MEDALLION_R, 1e-9);
+                    // aligned with the hotbar, apart from it, and on the thread (never past its end)
+                    assertTrue(ward.x() + Gear.WARD_R <= hud.slotX(1) - 8 - 10 + 1e-9);
+                    assertTrue(hand.x() - Gear.MEDALLION_R >= hud.slotX(9) + 8 + 10 - 1e-9);
+                    assertTrue(-ward.x() + Gear.WARD_R <= hud.threadExtent());
+                    // detached from the status rows: well outside the first heart, and level with the hotbar's items
+                    assertTrue(ward.x() + Gear.WARD_R < hud.heartX(0) - 4 - 20);
+                    assertTrue(ward.y() - Gear.WARD_R > hud.rowY(ward.x()) + 4);
+                    // Main Hand = Left mirrors both
+                    var left = hud.gear(width, EquipmentLayout.WARD, 15, true);
+                    assertEquals(-ward.x(), left.at(Gear.SCORE).x(), 1e-9);
+                    assertEquals(-hand.x(), left.at(Gear.HAND).x(), 1e-9);
+                    assertEquals(ward.y(), left.at(Gear.SCORE).y(), 1e-9);
+                }
+            }
+        }
+        // a window too narrow for both flanks: the two stand at its edges above the status rows, still on screen
+        double narrow = 600 * 360.0 / 900;
+        var hud = HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.AIRY, narrow);
+        var gear = hud.gear(narrow);
+        assertFalse(hud.wardOnThread(gear));
+        assertTrue(gear.at(Gear.SCORE).x() - Gear.WARD_R >= -narrow / 2);
+        assertTrue(gear.at(Gear.HAND).x() + Gear.MEDALLION_R <= narrow / 2);
+        assertTrue(gear.at(Gear.SCORE).y() + Gear.WARD_R < hud.rowY(hud.slotX(1)) - 8);
     }
 
     @Test void spacingIsKeptOnCommonScreensAndNarrowedOnNarrowOnes() {

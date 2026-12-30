@@ -270,10 +270,26 @@ final class Ui {
 		g.pose().popMatrix();
 	}
 
+	/**
+	 * One physical pixel in the current pose's units (gu inside the HUD and Canvas screens). A 0.5-gu hairline is a
+	 * single pixel at 1080p but half a pixel at 854x480, GUI scale 2, where it vanished: strokes use at least this.
+	 */
+	static float pixel(GuiGraphicsExtractor g) {
+		var m = g.pose();
+		float sx = (float) Math.sqrt(m.m00() * m.m00() + m.m01() * m.m01());
+		double gs;
+		try { gs = Minecraft.getInstance().getWindow().getGuiScale(); } catch (RuntimeException e) { gs = 1; }
+		return 1f / (float) Math.max(1e-3, sx * Math.max(1, gs));
+	}
+
+	/** {@code gu}, but never thinner than one physical pixel. */
+	static float hair(GuiGraphicsExtractor g, float gu) { return Math.max(gu, pixel(g)); }
+
 	/** One rotated quad from (x0, y0) to (x1, y1), {@code th} thick (centred on the line); no under-stroke. */
 	static void bar(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float th, int argb) {
 		float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
 		if (len < 1e-4f || th <= 0) return;
+		th = hair(g, th);
 		g.pose().pushMatrix();
 		g.pose().translate(x0, y0);
 		g.pose().rotate((float) Math.atan2(dy, dx));
@@ -294,7 +310,7 @@ final class Ui {
 	/** Horizontal fade: argb at the left edge, transparent at the right. */
 	static void fadeRight(GuiGraphicsExtractor g, float x, float y, float w, float h, int argb) { spriteF(g, "fade_h", x, y, w, h, argb); }
 
-	static void hairline(GuiGraphicsExtractor g, float x, float y, float w) { rect(g, x, y, w, highContrast() ? 1f : 0.67f, separator()); }
+	static void hairline(GuiGraphicsExtractor g, float x, float y, float w) { rect(g, x, y, w, hair(g, highContrast() ? 1f : 0.67f), separator()); }
 
 	/** Frosted glass panel: the blurred world shows through a deep tint, with a faint light edge. */
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h) { glass(g, x, y, w, h, 0xD8); }
@@ -365,6 +381,12 @@ final class Ui {
 		int col = alpha(opacity * ((focusColor() >>> 24) / 255f), focusColor());
 		float o = 2, t = 1;
 		x -= o; y -= o; w += 2 * o; h += 2 * o;
+		if (!sharp()) {
+			// rounded like the controls it frames (Shape tab); the second, slightly inset ring gives it its 1-gu weight
+			spriteN(g, "glass_ring", x, y, w, h, col);
+			spriteN(g, "glass_ring", x + 0.5f, y + 0.5f, w - 1, h - 1, col);
+			return;
+		}
 		rect(g, x + 1, y, w - 2, t, col);
 		rect(g, x + 1, y + h - t, w - 2, t, col);
 		rect(g, x, y + 1, t, h - 2, col);

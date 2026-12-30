@@ -267,14 +267,27 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                         bool(data, p + "damageDirection", defaults.features().damageDirection()),
                         readMap(data, p + "map.", defaults.features().map()),
                         enumValue(data, p + "hotbarSpacing", defaults.features().spacing()),
-                        enumValue(data, p + "equipmentLayout", defaults.features().equipmentLayout()),
+                        equipmentLayout(data, p, defaults.features().equipmentLayout()),
                         enumValue(data, p + "worldEntry", defaults.features().worldEntry())),
                 ThemeStyle.read(data, p + "style.", theme));
+    }
+
+    /**
+     * Files written before the Ward existed hold the old default, Branch, for every profile, chosen or not: they get
+     * the new default. A file that carries {@link #LAYOUT_REVISION} keeps whatever it names, Branch included.
+     */
+    static final String LAYOUT_REVISION = "equipmentLayoutRevision";
+
+    private static HotbarLayout.EquipmentLayout equipmentLayout(Properties data, String p, HotbarLayout.EquipmentLayout fallback) {
+        var layout = enumValue(data, p + "equipmentLayout", fallback);
+        if (layout == HotbarLayout.EquipmentLayout.BRANCH && data.getProperty(LAYOUT_REVISION) == null) return HotbarLayout.EquipmentLayout.DEFAULT;
+        return layout;
     }
 
     public void save(Path file) throws IOException {
         Properties data = new Properties();
         data.setProperty("version", Integer.toString(VERSION));
+        data.setProperty(LAYOUT_REVISION, "2");
         data.setProperty("activeProfile", activeProfile);
         data.setProperty("profiles", String.join(",", profiles.keySet().stream().sorted().toList()));
         profiles.forEach((id, profile) -> writeProfile(data, id, profile));

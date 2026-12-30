@@ -99,9 +99,9 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public double levelY() { return rowY(0); }
     public double levelBaselineY() { return levelY() + 3.6; }
     public enum EquipmentLayout {
-        BRANCH("Branch"), THREAD("Thread"), SPLIT("Split"), SQUARE("Square"), RAIL("Rail"), HALO("Halo");
+        WARD("Ward"), BRANCH("Branch"), THREAD("Thread"), SPLIT("Split"), SQUARE("Square"), RAIL("Rail"), HALO("Halo");
 
-        public static final EquipmentLayout DEFAULT = BRANCH;
+        public static final EquipmentLayout DEFAULT = WARD;
         public final String label;
         EquipmentLayout(String label) { this.label = label; }
         public EquipmentLayout next() { return values()[(ordinal() + 1) % values().length]; }
@@ -112,6 +112,11 @@ public record HotbarLayout(int height, double curvature, double pitch) {
 
     public record Gear(EquipmentLayout layout, double scale, java.util.List<Socket> sockets) {
         public static final int RADIUS = 10, HAND = 4, SCORE = 5;
+        /**
+         * The Ward: one diamond of half-diagonal {@code WARD_R} whose four edges are the armour gauges, and the
+         * offhand medallion of radius {@code MEDALLION_R} on the other flank.
+         */
+        public static final double WARD_R = 12, MEDALLION_R = 11;
         static final int STEP = 26, WIDTH = 2 * RADIUS + 5 * STEP;
         public boolean branching() {
             return layout == EquipmentLayout.BRANCH || (layout == EquipmentLayout.RAIL && at(SCORE).x() != at(HAND).x());
@@ -122,8 +127,48 @@ public record HotbarLayout(int height, double curvature, double pitch) {
 
     public Gear gear(double widthGu) { return gear(widthGu, EquipmentLayout.DEFAULT, 15); }
 
+    public Gear gear(double widthGu, EquipmentLayout layout, int mask) { return gear(widthGu, layout, mask, false); }
+
+    /** How far the Ward and the medallion sit from the centre: 1.5 pitches outside slots 1 and 9. */
+    public double wardX() { return slotX(1) - 1.5 * pitch; }
+
+    /**
+     * The Ward layout. Sockets 0..3 (the armour) and the score are the Ward's centre; the hand is the medallion's
+     * centre. Both rest their bottom on the thread ({@code base(x)}), 1.5 pitches outside the end slots: the Ward
+     * outside slot 1, the medallion outside slot 9 ({@code leftHanded} mirrors them, as the game's Main Hand setting
+     * does). On a screen too narrow for that, both stand at the screen's edges above the status rows instead.
+     */
+    public Gear ward(double widthGu, boolean leftHanded) {
+        double room = Math.max(1, widthGu / 2 - 6);
+        double r = Gear.WARD_R, m = Gear.MEDALLION_R;
+        double side = leftHanded ? -1 : 1;
+        double xw = wardX(), xm = -wardX();
+        // the Ward never comes nearer than 10 gu to slot 1's item; it moves in only as far as that allows
+        double inner = slotX(1) - 8 - 10;
+        if (-xw + r > room) xw = -(room - r);
+        if (xm + m > room) xm = room - m;
+        Socket ward, hand;
+        if (xw + r <= inner && xm - m >= -inner) {
+            ward = new Socket(side * xw, base(xw) - r);
+            hand = new Socket(side * xm, base(xm) - m);
+        } else {
+            // narrow: both stand at the edges, above the hearts and food rows
+            double y = rowY(slotX(1)) - 34;
+            double x = Math.max(r, room - r);
+            ward = new Socket(-side * x, y);
+            hand = new Socket(side * Math.max(m, room - m), y + r - m);
+        }
+        return new Gear(EquipmentLayout.WARD, 1, java.util.List.of(ward, ward, ward, ward, hand, ward));
+    }
+
+    /** True when the Ward and its medallion rest on the thread (not the narrow-screen fallback). */
+    public boolean wardOnThread(Gear gear) {
+        return Math.abs(gear.at(Gear.SCORE).y() + Gear.WARD_R - base(gear.at(Gear.SCORE).x())) < 1e-6;
+    }
+
     /** Reserve space for all six sockets even while Thread is showing just one warning. */
-    public Gear gear(double widthGu, EquipmentLayout layout, int mask) {
+    public Gear gear(double widthGu, EquipmentLayout layout, int mask, boolean leftHanded) {
+        if (layout == EquipmentLayout.WARD) return ward(widthGu, leftHanded);
         double room = Math.max(1, widthGu / 2 - 6);
         double edge = slotX(9) + SLOT_CLEARANCE;
         if (layout == EquipmentLayout.BRANCH && room >= edge + 48) {
@@ -143,7 +188,7 @@ public record HotbarLayout(int height, double curvature, double pitch) {
             case THREAD -> 6;
             case SPLIT, SQUARE -> 3;
             case HALO -> 4;
-            case BRANCH, RAIL -> 1;
+            case BRANCH, RAIL, WARD -> 1;
         };
         double fit = Math.min(1, (room - edge) / (20 + Gear.STEP * (columns - 1)));
         // A left-edge rail ends above the status rows, even in portrait.
@@ -187,7 +232,7 @@ public record HotbarLayout(int height, double curvature, double pitch) {
                     new Socket(x - 2 * step, y - 80 * fit), new Socket(x - 3 * step, y - 40 * fit),
                     new Socket(x - step, y - 40 * fit), new Socket(x - 2 * step, y),
                     hand, new Socket(x - 2 * step, y - 40 * fit)));
-            case BRANCH, RAIL -> throw new AssertionError();
+            case BRANCH, RAIL, WARD -> throw new AssertionError();
         };
     }
 

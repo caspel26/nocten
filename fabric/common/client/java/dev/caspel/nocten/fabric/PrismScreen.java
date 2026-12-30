@@ -544,7 +544,7 @@ public final class PrismScreen extends Canvas {
 			if (scrollX > 0.5f) Ui.textCenter(g, "‹", col0 - 6, 82.4f, 1.1f, Ui.link(), Ui.STRONG);
 			if (scrollX < maxScroll - 0.5f) Ui.textCenter(g, "›", trackEnd + 6, 82.4f, 1.1f, Ui.link(), Ui.STRONG);
 			float tw = trackEnd - col0, kx = col0 + tw * (scrollX / (maxScroll + tw)), kw = tw * tw / (maxScroll + tw);
-			Ui.rect(g, col0, 87, tw, 0.6f, Ui.alpha(0x30, 0xFFFFFF));
+			Ui.rect(g, col0, 87, tw, Ui.hair(g, 0.6f), Ui.alpha(0x30, 0xFFFFFF));
 			Ui.rect(g, kx, 86.6f, kw, 1.4f, Ui.alpha(0x90, c.structure()));
 		}
 		if (n > 0 && !cols.getLast().server()) {
@@ -980,7 +980,7 @@ public final class PrismScreen extends Canvas {
 	/** Leaves: with pending changes it asks first (audit #31). */
 	private void leave() {
 		if (changes() == 0) { super.onClose(); return; }
-		modal("Apply your changes?", changes() + (changes() == 1 ? " change" : " changes") + " to " + draft.name() + " are not applied yet.",
+		modal("Apply your changes?", changes() + (changes() == 1 ? " change" : " changes") + " to " + draft.name() + (changes() == 1 ? " is" : " are") + " not applied yet.",
 			new String[] {"Apply & reload", "Discard", "Continue editing"}, i -> {
 				if (i == 0) { apply(); super.onClose(); }
 				else if (i == 1) { draft = saved; super.onClose(); }
