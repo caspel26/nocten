@@ -92,14 +92,14 @@ public final class EchoScreen extends Canvas {
 			Ui.card(g, left - 4, 102, width + 8, 30, false);
 			if (local(entry)) {
 				Ui.section(g, "Local world", left + 6, 112);
-				Ui.chip(g, "Singleplayer", right - 76, 117, 72, false);
+				Ui.chip(g, "Singleplayer", right - 86, 117, 82, false, "world");
 			} else {
 				ServerCards cards = serverCards();
 				String address = cards.address(entry);
 				cards.identity(g, address, left + 4, 107, width - (wide ? 212 : 96));
-				if (wide) Ui.chip(g, cards.last(address), right - 202, 117, 116, false);
+				if (wide) Ui.chip(g, cards.last(address), right - 210, 117, 124, false, "clock");
 				String profile = entry.profile() == null ? cards.profile(address) : SettingsScreen.cap(entry.profile());
-				Ui.chip(g, profile, right - 82, 117, 78, true);
+				Ui.chip(g, profile, right - 88, 117, 84, true, "shift");
 			}
 		}
 		float bar = wide ? Math.min(86, width * 0.16f) : 0;
@@ -110,11 +110,13 @@ public final class EchoScreen extends Canvas {
 			float cy = 144 + i * 15;
 			boolean on = i == focus;
 			rows[i] = new Ui.Rect(left - 5, cy - 7.5f, width + 10, 15);
-			if (on || rows[i].hit(mx, my)) Ui.card(g, left - 4, cy - 7, width + 8, 14, on);
+			// focus: the backlight; hover: a faint lift
+			Ui.backlight(g, left - 4, cy, width + 8, 14, anim("rowLight" + i, on ? 1 : 0, 180, false));
+			if (!on && rows[i].hit(mx, my)) Ui.glassShape(g, left - 4, cy - 7, width + 8, 14, Ui.alpha(0x14, c.selection()), 0);
 			boolean local = local(e);
 			float nameEnd = dateEnd - (wide ? 137 : 73);
 			String name = local ? "Local world" : serverCards().names.getOrDefault(serverCards().address(e), e.label());
-			if (local) Ui.marker(g, left + 6, cy, on);
+			if (local) Ui.glyph(g, "world", left + 1, cy, 10, on ? 1 : 0, true);
 			else serverCards().icon(g, serverCards().address(e), left + 1, cy - 5, 10);
 			Ui.text(g, Ui.fitLabel(name, Ui.STRONG, Ui.BODY, nameEnd - left - 16),
 					left + 16, cy - 4, Ui.BODY, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);

@@ -309,13 +309,12 @@ final class HudExtras {
 					"offhand", g.guiWidth() / u, g.guiHeight() / u));
 			float prev = Fx.fade(open);
 			if (row.branching()) {
-				float x = (float) row.root().x(), root = (float) row.root().y();
+				float root = (float) row.root().y();
 				// A detached Studio widget ends at its lowest junction, inside its drag box.
 				boolean moved = offset.dx() != 0 || offset.dy() != 0;
-				float start = attached ? root - 6 : moved ? (float) (box.y() + box.height() - 3) : root;
-				float tip = (float) row.at(Gear.SCORE).y() + 14;
-				Ui.bar(g, x, start, x, start + (tip - start) * Math.min(1, growth / 0.82f), 0.5f, threadInk(Ui.link()));
-				if (!attached && !moved) Ui.diamond(g, x, root, 3, Ui.link());
+				float start = moved ? (float) (box.y() + box.height() - 3) : root;
+				trunk(g, row, start, Math.min(1, growth / 0.82f), now);
+				if (!attached && !moved) Ui.diamond(g, (float) row.root().x(), root, 3, Ui.link());
 				for (int bits = slots & 15; bits != 0; bits &= bits - 1) {
 					int i = Integer.numberOfTrailingZeros(bits);
 					branch(g, row, i, sprout(row, i, growth));
@@ -325,17 +324,29 @@ final class HudExtras {
 			if (growth > 0.82f) {
 				g.pose().pushMatrix();
 				moveTo(g, row, Gear.SCORE);
-				g.pose().translate(0, 14);
 				float opacity = Fx.fade(open * Ui.ease((growth - 0.82f) / 0.18f));
-				crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
-				// the icon and the number keep 2 gu between them (they touched)
-				g.pose().pushMatrix();
-				g.pose().translate(-3.5f, -23.5f);
-				g.pose().scale(7 / 8f, 7 / 8f);
-				HudBridge.blit(g, ARMOUR_ICON, 0, 0, 8, 8, Ui.WHITE);
-				g.pose().popMatrix();
-				String value = Integer.toString(p.getArmorValue());
-				Ui.textCenter(g, value, 0, -14.5f, Math.min(0.8f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+				if (row.branching()) {
+					// the crown: a bud holding the armour score
+					bud(g, ItemStack.EMPTY, fill, Ui.link(), false);
+					g.pose().pushMatrix();
+					g.pose().translate(-3.5f, -9.2f);
+					g.pose().scale(7 / 8f, 7 / 8f);
+					HudBridge.blit(g, ARMOUR_ICON, 0, 0, 8, 8, Ui.WHITE);
+					g.pose().popMatrix();
+					String value = Integer.toString(p.getArmorValue());
+					Ui.textCenter(g, value, 0, -0.6f, Math.min(0.8f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+				} else {
+					g.pose().translate(0, 14);
+					crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
+					// the icon and the number keep 2 gu between them (they touched)
+					g.pose().pushMatrix();
+					g.pose().translate(-3.5f, -23.5f);
+					g.pose().scale(7 / 8f, 7 / 8f);
+					HudBridge.blit(g, ARMOUR_ICON, 0, 0, 8, 8, Ui.WHITE);
+					g.pose().popMatrix();
+					String value = Integer.toString(p.getArmorValue());
+					Ui.textCenter(g, value, 0, -14.5f, Math.min(0.8f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+				}
 				Fx.restore(opacity);
 				g.pose().popMatrix();
 			}
@@ -352,7 +363,8 @@ final class HudExtras {
 				g.pose().pushMatrix();
 				moveTo(g, row, i);
 				float opacity = Fx.fade(amount);
-				crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
+				if (row.branching()) bud(g, st, fill, Ui.link(), i == weakest);
+				else crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
 				if (!st.isEmpty()) NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
 				if (showTab(row, st)) {
 					// never squeezed: at 854x480 a 16-gu "100%" read as "1C0%". The tab grows to its text instead.
@@ -377,16 +389,139 @@ final class HudExtras {
 		return Ui.ease((growth - 0.82f * (float) fraction) / 0.18f);
 	}
 
+	// ---- Branch: a vine (owner feedback): an S-curved trunk, curling twigs that taper to their buds, a slow sway ----
+
+	/** Where a bud's twig arrives: the middle of the bud's foot. */
+	private static final float BUD_FOOT = 9.5f;
+
+	/**
+	 * How the trunk leans and sways at height {@code y}: an S that leaves the hotbar thread, leans out and comes back
+	 * under the crown, and an idle sway that keeps both ends still (none with Reduced motion). Branch is fully wavy;
+	 * the Rail fallback only a little.
+	 */
+	private static float trunkX(Gear row, float y, float sway) {
+		float rootX = (float) row.root().x(), rootY = (float) row.root().y(), crownY = (float) row.at(Gear.SCORE).y() + BUD_FOOT;
+		float t = Math.clamp((rootY - y) / Math.max(1, rootY - crownY), 0f, 1f);
+		float wave = row.layout() == EquipmentLayout.BRANCH ? 4.2f : 1.2f;
+		return rootX + wave * (float) Math.sin(2 * Math.PI * t) * (1 - 0.3f * t) + sway * (float) Math.sin(Math.PI * t);
+	}
+
+	/** The trunk's thickness at height {@code y}: 1.2 gu at the thread, 0.55 gu under the crown. */
+	private static float trunkWidth(Gear row, float y) {
+		float rootY = (float) row.root().y(), crownY = (float) row.at(Gear.SCORE).y() + BUD_FOOT;
+		float t = Math.clamp((rootY - y) / Math.max(1, rootY - crownY), 0f, 1f);
+		return 1.2f - 0.65f * t;
+	}
+
+	/** The idle sway in gu: a slow breath of the vine, still with Reduced motion and in High contrast. */
+	private static float sway(long now) {
+		if (!Fx.travel() || Ui.highContrast()) return 0;
+		double s = now / 1000.0;
+		return (float) (0.9 * Math.sin(s * 0.75) + 0.35 * Math.sin(s * 1.9 + 1.3));
+	}
+
+	/** The trunk from {@code start} up to the crown, drawn as short tapering strokes; {@code grown} 0..1 of its height. */
+	private static void trunk(GuiGraphicsExtractor g, Gear row, float start, float grown, long now) {
+		if (grown <= 0) return;
+		float crownY = (float) row.at(Gear.SCORE).y() + BUD_FOOT, sway = sway(now);
+		float end = start + (crownY - start) * grown;
+		int ink = vineInk(), under = Ui.alpha(Ui.highContrast() ? 0 : Math.round(Ui.shade(0.28f) * 255), Ui.colors().shadow());
+		int n = Math.max(6, Math.round(Math.abs(start - end) / 3.5f));
+		float px = trunkX(row, start, sway), py = start;
+		for (int k = 1; k <= n; k++) {
+			float y = start + (end - start) * k / n, x = trunkX(row, y, sway), w = trunkWidth(row, (py + y) / 2);
+			if ((under >>> 24) != 0) Ui.bar(g, px, py + 0.4f, x, y + 0.4f, w + 1.1f, under);
+			stroke(g, px, py, x, y, w, ink);
+			px = x;
+			py = y;
+		}
+		// leaves: tiny diamonds on the trunk between the twigs, on alternating sides
+		if (grown >= 1) {
+			float rootY = (float) row.root().y();
+			for (int k = 1; k <= 3; k++) {
+				float y = rootY + (crownY - rootY) * (k - 0.45f) / 3.4f;
+				if (y > start - 4) continue;
+				float side = k % 2 == 0 ? 1 : -1;
+				Ui.diamond(g, trunkX(row, y, sway) + side * 2.6f, y - 1.2f, 2.2f, Ui.alpha(0xB0, Ui.link()));
+			}
+		}
+	}
+
+	/** A twig: from the trunk (or the root, for the offhand) curling out and up into the bud's foot. */
 	private static void branch(GuiGraphicsExtractor g, Gear row, int i, float amount) {
 		if (amount <= 0) return;
-		float x = (float) row.root().x(), y = (float) row.at(i).y() + 14;
-		int ink = threadInk(Ui.link());
+		long now = Fx.millis();
+		float sway = sway(now);
+		float tx = (float) row.at(i).x(), ty = (float) row.at(i).y() + BUD_FOOT;
+		float x0, y0, x1, y1;
 		if (i == HAND) {
-			Ui.bar(g, x, y + 6, x, y, 0.5f, ink);
-			Ui.diamond(g, x, y + 6, 3, Ui.link());
+			// the offhand's own small branch, leaving the root just above the hotbar thread
+			y0 = (float) row.root().y() - 1;
+			x0 = (float) row.root().x();
+			x1 = x0 + Math.signum(tx - x0) * 4;
+			y1 = y0 - 7;
+		} else {
+			y0 = Math.min(ty + 13, (float) row.root().y() - 6);
+			x0 = trunkX(row, y0, sway);
+			x1 = x0 + Math.signum(tx - x0) * 6.5f + sway * 0.4f;
+			y1 = y0 - 1.5f;
 		}
-		Ui.bar(g, x, y, x + ((float) row.at(i).x() - x) * amount, y, 0.5f, ink);
-		Ui.diamond(g, x, y, 3 * amount, Ui.link());
+		float x2 = tx - sway * 0.25f, y2 = ty + 8;
+		float w0 = i == HAND ? 0.8f : trunkWidth(row, y0) * 0.8f, w1 = 0.48f;
+		int ink = vineInk();
+		int n = 12;
+		float last = amount * n, px = x0, py = y0;
+		for (int k = 1; k <= Math.ceil(last); k++) {
+			float t = Math.min(k, last) / n, u = 1 - t;
+			float x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * tx;
+			float y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * ty;
+			stroke(g, px, py, x, y, w0 + (w1 - w0) * t, ink);
+			if (k == 6 && amount >= 1) { // a leaf halfway, on the outer side
+				float side = Math.signum(tx - x0);
+				Ui.diamond(g, x + side * 1.6f, y - 1.8f, 2, Ui.alpha(0xA0, Ui.link()));
+			}
+			px = x;
+			py = y;
+		}
+		Ui.diamond(g, x0, y0, 2.6f * amount, Ui.link());
+	}
+
+	/** One tapering piece of a vine: a soft-edged stroke never thinner than a physical pixel, overlapping its neighbours. */
+	private static void stroke(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float w, int ink) {
+		float dx = x1 - x0, dy = y1 - y0, len = (float) Math.sqrt(dx * dx + dy * dy);
+		if (len < 1e-3f) return;
+		float ex = dx / len * 0.3f, ey = dy / len * 0.3f; // a little past each end, so the joints never open
+		Ui.bar(g, x0 - ex, y0 - ey, x1 + ex, y1 + ey, w, ink);
+	}
+
+	private static int vineInk() { return Ui.highContrast() ? Ui.solid(Ui.link()) : Ui.alpha(190, Ui.link()); }
+
+	/**
+	 * A bud at the tip of a twig: a glass square with diamond corners holding the item, its durability as a gauge
+	 * along the foot (drained from the right) and the node where the twig arrives. Centred on the socket.
+	 */
+	static void bud(GuiGraphicsExtractor g, ItemStack st, int fill, int edge, boolean marked) {
+		float h = 9, top = -10, foot = 9;
+		boolean hc = Ui.highContrast();
+		if (!hc) Ui.spriteN(g, "soft", -h - 8, top - 6, 2 * h + 16, foot - top + 14, Ui.alpha(Ui.shade(0.35f), Ui.colors().shadow()));
+		Ui.glassShape(g, -h, top, 2 * h, foot - top, fill, hc ? Ui.solid(edge) : Ui.alpha(Ui.edge(0x70), edge));
+		if (!hc) Ui.rect(g, -h + 3, top + 0.6f, 2 * h - 6, Ui.hair(g, 0.5f), Ui.alpha(Ui.edge(0x30), 0xFFFFFF));
+		for (float[] p : new float[][] {{-h, top}, {h, top}, {-h, foot}, {h, foot}}) Ui.diamond(g, p[0], p[1], 2.8f, Ui.alpha(hc ? 0xFF : 0xD0, edge));
+		double left = remaining(st);
+		int level = Durability.level(left);
+		int ink = Ui.solid(wearColor(Ui.colors(), level));
+		boolean gauge = !st.isEmpty() && st.isDamageableItem();
+		float gx = -h + 3, gw = 2 * h - 6, gy = foot - 1.7f;
+		if (gauge) {
+			Ui.rect(g, gx, gy, gw, Ui.hair(g, 1), Ui.solid(Ui.mix(fill, edge, hc ? 0.44f : 0.3f)));
+			int gaugeInk = level == Durability.OK && !hc ? Ui.alpha(190, Ui.mix(ink, edge, 0.3f)) : ink;
+			Ui.rect(g, gx, gy, gw * (float) Math.clamp(left, 0, 1), Ui.hair(g, 1), gaugeInk);
+		}
+		if (!st.isEmpty() && st.getRarity() != net.minecraft.world.item.Rarity.COMMON) {
+			var color = net.minecraft.network.chat.Style.EMPTY.withColor(st.getRarity().color()).getColor();
+			if (color != null) Ui.diamond(g, 0, top, 3.6f, Ui.solid(color.getValue()));
+		}
+		Ui.diamond(g, 0, BUD_FOOT, 3.6f, marked || level != Durability.OK ? ink : Ui.solid(edge));
 	}
 
 	private static void moveTo(GuiGraphicsExtractor g, Gear row, int id) {

@@ -32,7 +32,11 @@ public final class HubScreen extends Canvas {
 		Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled) { this(label, hint, kind, run, enabled, false); }
 	}
 
-	private static final float RAIL_X = 23, TEXT_X = 39, BAND_W = 160;
+	/**
+	 * The rail at x = 23, the icon column centred at {@link #ICON_X} and the entries' text at {@link #TEXT_X}: every row,
+	 * with or without an icon, keeps the same left edge.
+	 */
+	private static final float RAIL_X = 23, ICON_X = 34, TEXT_X = 46, BAND_W = 167, ICON = 12, SMALL_ICON = 10, SMALL_TEXT = 17;
 	private static final List<String> SOCIAL = List.of("menu.other_players", "menu.shareToLan", "menu.playerReporting",
 		"menu.server_links", "menu.friends", "gui.socialInteractions.title");
 	private final PauseScreen vanilla;
@@ -61,6 +65,34 @@ public final class HubScreen extends Canvas {
 		java.util.Map.entry("Social", "Friends, other players, LAN and reporting."),
 		java.util.Map.entry("Other mods", "Feedback and buttons from other mods."));
 	private double lastMx = -1, lastMy = -1;
+
+	/** The line icon of an entry, by label (vanilla and modded buttons in Social / Other mods fall back to a diamond). */
+	private static String iconFor(String label) {
+		return switch (label) {
+			case "Back to game", "Back" -> "back";
+			case "Nexus" -> "nexus";
+			case "HUD Studio" -> "studio";
+			case "Theme" -> "theme";
+			case "Settings" -> "settings";
+			case "Shift" -> "shift";
+			case "Pulse" -> "pulse";
+			case "Prism" -> "prism";
+			case "Waypoints" -> "waypoints";
+			case "Echo" -> "echo";
+			case "Social", "Friends", "Other players" -> "social";
+			case "Other mods", "Mod list" -> "mods";
+			case "Options" -> "options";
+			case "Advancements" -> "advancements";
+			case "Statistics" -> "stats";
+			case "World options" -> "world";
+			case "Save and quit", "Disconnect" -> "quit";
+			case "Give feedback" -> "feedback";
+			case "Report bugs", "Player Reporting", "Player reporting" -> "report";
+			case "Open to LAN" -> "lan";
+			case "Server links" -> "world";
+			default -> "dot";
+		};
+	}
 
 	public HubScreen(Screen parent) {
 		super("Nocten", parent instanceof PauseScreen p && p.showsPauseMenu() ? null : parent);
@@ -252,7 +284,7 @@ public final class HubScreen extends Canvas {
 		boolean travel = Fx.travel();
 		if (!inWorld() && group == null) {
 			float a = part(1), prev = Fx.fade(a);
-			Ui.lockup(g, TEXT_X + (travel ? (1 - a) * -10 : 0), 10, 14);
+			Ui.lockup(g, ICON_X - 7 + (travel ? (1 - a) * -10 : 0), 10, 14);
 			Fx.restore(prev);
 		}
 		if (group != null) {
@@ -272,15 +304,13 @@ public final class HubScreen extends Canvas {
 			focusSeen = selected;
 			focusSince = Fx.millis();
 		}
-		// The focus glow: one band that glides with the selector (not a band per row), brightest at the rail.
+		// The selector: a backlight behind the focused entry, anchored on the thread. One light that glides from row to row
+		// (it jumps with Reduced motion) and eases in once the rail has drawn; the small links get their own, smaller light.
 		Item cur = items.get(selected);
 		float bandY = (float) diamondY;
 		float slide = exiting && travel ? -12 * (float) Ease.inCubic(exitP) : 0;
-		if (cur.kind() != Kind.SMALL) {
-			float a = part(1 + selected);
-			Ui.fadeRight(g, RAIL_X + 0.5f, bandY - 10.5f, BAND_W + 20, 21, Ui.alpha(a * 0x80 / 255f, c.highlight()));
-			if (Fx.lights()) Fx.glow(g, RAIL_X + 24, bandY, 90, 30, Ui.alpha(0.22f * a, c.structure()));
-		}
+		float mainLight = anim("mainLight", cur.kind() != Kind.SMALL ? 1 : 0, 200, false) * (exiting ? 1 : reveal(0, 140, 0, 260));
+		Ui.backlight(g, RAIL_X + 0.5f, bandY, BAND_W + 20, 22, mainLight * part(1 + selected));
 		for (int i = 0; i < items.size(); i++) {
 			Item it = items.get(i);
 			Ui.Rect b = boxes.get(i);
@@ -298,19 +328,19 @@ public final class HubScreen extends Canvas {
 				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
 				if (it.label().equals("Mod list")) col = Ui.WHITE;
 				float k = it.kind() == Kind.END ? Ui.H1 : MAIN_K;
+				Ui.glyph(g, iconFor(it.label()), ICON_X - ICON / 2 + dx, cy - 0.4f, ICON, lit, it.enabled());
 				float w = Ui.text(g, it.label(), x, cy - 6.2f * k / Ui.H1, k, col, Ui.TITLE);
 				String hint = it.hint().get();
 				if (group != null && hint != null) {
 					if ("Esc".equals(hint)) Ui.keycap(g, x + w + 6, cy - 3.4f, hint, null);
 					else Ui.chip(g, hint, x + w + 6, cy, Math.max(32, W - x - w - 16), false);
 				} else if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
-				// the focused entry's underline grows from the left in the structure colour
-				float ul = anim("ul" + i, on ? 1 : 0, 160, true);
-				if (ul > 0.01f) Ui.rect(g, x, cy + 7.6f, w * (float) Ease.outCubic(ul), 1, Ui.alpha(0.9f * ul, c.structure()));
 			} else {
 				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
-				Ui.text(g, it.label(), b.x() + 2 + dx, cy - 4f, Ui.BODY, col, Ui.STRONG);
-				if (lit > 0.01f) Ui.rect(g, b.x() + 2 + dx, cy + 5.2f, (b.w() - 4) * lit, 1, Ui.solid(c.structure()));
+				float sl = anim("small" + i, on ? 1 : 0, 180, false);
+				Ui.backlight(g, b.x() + 2 + dx, cy, b.w() + 10, 15, sl);
+				Ui.glyph(g, iconFor(it.label()), b.x() + 2 + dx, cy - 0.2f, SMALL_ICON, lit, it.enabled());
+				Ui.text(g, it.label(), b.x() + 2 + SMALL_TEXT + dx, cy - 4f, Ui.BODY, col, Ui.STRONG);
 			}
 			Fx.restore(prev);
 		}
@@ -326,16 +356,6 @@ public final class HubScreen extends Canvas {
 			Fx.restore(prevA);
 		}
 		if (!exiting) narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
-		// The selector: a ringed diamond riding the thread, with a soft halo; it appears once the rail has drawn.
-		float sa = exiting ? 1 : reveal(0, 140, 0, 220);
-		float dy = (float) diamondY, grow = Fx.travel() ? 0.6f + 0.4f * sa : 1;
-		float prev = Fx.fade(sa);
-		if (Fx.lights()) Fx.glowDiamond(g, RAIL_X + 0.5f, dy, 30 * grow, Ui.alpha(0.35f, c.selection()));
-		Ui.diamond(g, RAIL_X + 0.5f, dy, 12.5f * grow, Ui.alpha(0xB0, c.shadow()));
-		Ui.diamond(g, RAIL_X + 0.5f, dy, 11 * grow, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
-		Ui.diamondRing(g, RAIL_X + 0.5f, dy, 11 * grow, Ui.solid(c.selection()));
-		Ui.diamond(g, RAIL_X + 0.5f, dy, 4.5f * grow, Ui.solid(c.highlight()));
-		Fx.restore(prev);
 		if (NoctenState.lastError() != null) {
 			Ui.protect(g, TEXT_X, H - 30, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, NoctenState.lastError(), TEXT_X, H - 30, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
@@ -361,8 +381,8 @@ public final class HubScreen extends Canvas {
 		String line = "Day " + day + "  ·  " + String.format(java.util.Locale.ROOT, "%02d:%02d", hh, mm) + "  ·  " + weather
 			+ (session == null ? "" : "  ·  " + session);
 		float prev = Fx.fade(a * 0.95f);
-		Ui.diamond(g, TEXT_X + 2.5f, 16.2f, 4.5f, Ui.solid(Ui.colors().structure()));
-		Ui.text(g, line, TEXT_X + 9, 12.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		Ui.diamond(g, ICON_X, 16.2f, 4.5f, Ui.solid(Ui.colors().structure()));
+		Ui.text(g, line, TEXT_X, 12.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
 		Fx.restore(prev);
 	}
 
@@ -375,11 +395,12 @@ public final class HubScreen extends Canvas {
 		boolean first = true;
 		for (Item it : items) {
 			if (it.kind() == Kind.SMALL) {
-				float w = Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4;
-				if (prev != Kind.SMALL) { y += 24.5f; x = TEXT_X; }
-				else if (it.breakBefore() || x + w > TEXT_X + 175) { y += 15; x = TEXT_X; }
+				float w = SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4;
+				float start = ICON_X - SMALL_ICON / 2;
+				if (prev != Kind.SMALL) { y += 24.5f; x = start; }
+				else if (it.breakBefore() || x + w > start + 200) { y += 15; x = start; }
 				boxes.add(new Ui.Rect(x - 2, y - 7, w, 14));
-				x += w + 4; // 8 gu between links (the box already holds 4)
+				x += w + 6; // 10 gu between links (the box already holds 4)
 			} else {
 				if (!first) y += prev == null ? 0 : prev == Kind.SMALL ? 25.5f : (items.indexOf(it) == 1 ? 26.5f : 20.5f);
 				boxes.add(new Ui.Rect(RAIL_X, y - 10, BAND_W, 20));

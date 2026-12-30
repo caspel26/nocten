@@ -380,8 +380,8 @@ abstract class Canvas extends NoctenScreen {
 			float bw = Ui.width(modalButtons[i], Ui.STRONG, Ui.BODY) + 14;
 			bx -= bw;
 			Ui.Rect r = new Ui.Rect(bx, y + h - 22, bw, 15);
-			boolean on = i == modalFocus || r.hit(mx, my);
-			Ui.buttonSurface(g, r, i == 0, on);
+			// hover lifts the edge; the focused button has the one ring
+			Ui.buttonSurface(g, r, i == 0, i != modalFocus && r.hit(mx, my));
 			Ui.text(g, modalButtons[i], bx + 7, r.y() + 3.8f, Ui.BODY, i == 0 ? Ui.solid(Ui.colors().background()) : Ui.WHITE, Ui.STRONG);
 			if (i == modalFocus) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
 			modalBoxes.add(0, r);

@@ -429,18 +429,119 @@ final class Ui {
 		hairline(g, left, 34, right - left);
 	}
 
+	/**
+	 * A glass card. {@code active} is the selection language's "lit" state: the face fills with the structure colour
+	 * and its edge brightens a little; it never gets a coloured outline (focus has its own single cue).
+	 */
 	static void card(GuiGraphicsExtractor g, float x, float y, float w, float h, boolean active) {
-		int fill = active ? mix(glassFill(), colors().structure(), 0.16f) : glassFill();
-		glassShape(g, x, y, w, h, alpha(highContrast() ? 255 : active ? 226 : 184, fill),
-				active ? solid(colors().structure()) : separator());
+		if (active) { litFace(g, x, y, w, h, 1); return; }
+		glassShape(g, x, y, w, h, alpha(highContrast() ? 255 : 184, glassFill()), separator());
+	}
+
+	/** The lit face of a selected card or chip, {@code t} 0..1 for its ease. High contrast: opaque. */
+	static void litFace(GuiGraphicsExtractor g, float x, float y, float w, float h, float t) {
+		var c = colors();
+		if (highContrast()) {
+			glassShape(g, x, y, w, h, solid(mix(glassFill(), c.structure(), 0.5f * t)), alpha(0x90, 0xFFFFFF));
+			return;
+		}
+		int fill = mix(glassFill(), c.structure(), 0.16f + 0.2f * t);
+		glassShape(g, x, y, w, h, alpha(Math.round(184 + 52 * t), fill), alpha(edge(Math.round(0x22 + 0x26 * t)), 0xFFFFFF));
+		if (w > 8 && h > 6) rect(g, x + 3, y + 0.6f, w - 6, hair(g, 0.5f), alpha(edge(Math.round(0x30 * t)), 0xFFFFFF)); // the light catches its top edge
 	}
 
 	static float chip(GuiGraphicsExtractor g, String label, float x, float cy, float maxWidth, boolean active) {
-		String value = fitLabel(label, STRONG, SMALL, maxWidth - 10);
-		float w = width(value, STRONG, SMALL) + 10;
+		return chip(g, label, x, cy, maxWidth, active, null);
+	}
+
+	/** A chip with an optional leading line icon (8 gu, 60% ink, white when lit). */
+	static float chip(GuiGraphicsExtractor g, String label, float x, float cy, float maxWidth, boolean active, String icon) {
+		float iw = icon == null ? 0 : 10;
+		String value = fitLabel(label, STRONG, SMALL, maxWidth - 10 - iw);
+		float w = width(value, STRONG, SMALL) + 10 + iw;
 		card(g, x, cy - 6, w, 12, active);
-		text(g, value, x + 5, cy - 3.6f, SMALL, active ? WHITE : dim(), STRONG);
+		if (icon != null) icon2(g, icon, x + 4, cy - 4, 8, active ? alpha(0.9f, 0xFFFFFF) : alpha(0.6f, 0xFFFFFF));
+		text(g, value, x + 5 + iw, cy - 3.6f, SMALL, active ? WHITE : dim(), STRONG);
 		return w;
+	}
+
+	// ---- the selection language (owner feedback, one cue per state) ----
+	// selected (the value in effect): lit, a filled face or a lit underline; never an outline.
+	// focus (where the pointer or the keyboard is): a backlight, a soft light behind the entry; small controls take one
+	//   ring instead (keyboard only). Never a ring and a light together, never a leading mark.
+	// hover: a faint lift.
+
+	/**
+	 * The selector: a dim, diffuse light behind the focused entry, as if it leaked from behind the text. Wide and faint,
+	 * brightest a little in from the left, gone by the right end and soft at the top and bottom; a faint lit sliver at
+	 * {@code x} anchors it (on a thread, pass the thread's x). {@code t} is its 0..1 ease: callers animate it, so it
+	 * eases in. High contrast: an opaque band with a crisp edge instead of light.
+	 */
+	static void backlight(GuiGraphicsExtractor g, float x, float cy, float w, float h, float t) {
+		if (t <= 0.01f) return;
+		var c = colors();
+		if (highContrast()) {
+			glassShape(g, x, cy - h / 2, w, h, alpha(t, mix(glassFill(), c.structure(), 0.45f)), alpha(t * 0.56f, 0xFFFFFF));
+			rect(g, x, cy - h / 2 + 2, 1.2f, h - 4, alpha(t, 0xFFFFFF));
+			return;
+		}
+		float e = ease(t);
+		// the wash, taller than the row so it has no edge
+		spriteF(g, "backlight", x - 4, cy - h * 0.95f, w + 8, h * 1.9f, alpha(0.42f * e, c.structure()));
+		// its source, a warmer core behind the start of the label
+		Fx.glow(g, x + Math.min(w * 0.2f, 34), cy, Math.min(w * 0.55f, 96), h * 1.7f, alpha(0.16f * e, c.selection()));
+		// the anchor: a faint lit sliver that fades at both ends
+		Fx.streak(g, x, cy - h * 0.45f, x, cy + h * 0.45f, 2.2f, alpha(0.55f * e, c.selection()));
+		Fx.streak(g, x, cy - h * 0.3f, x, cy + h * 0.3f, 0.8f, alpha(0.5f * e, 0xFFFFFF));
+	}
+
+	/** A centred light behind a tab, a card or a column head (the focus cue where a row backlight does not fit). */
+	static void halo(GuiGraphicsExtractor g, float cx, float cy, float w, float h, float t) {
+		if (t <= 0.01f) return;
+		var c = colors();
+		if (highContrast()) {
+			glassShape(g, cx - w / 2, cy - h / 2, w, h, alpha(t, mix(glassFill(), c.structure(), 0.45f)), alpha(t * 0.56f, 0xFFFFFF));
+			return;
+		}
+		float e = ease(t);
+		Fx.glow(g, cx, cy, w * 1.5f, h * 2.2f, alpha(0.24f * e, c.structure()));
+		Fx.glow(g, cx, cy, w * 0.8f, h * 1.3f, alpha(0.14f * e, c.selection()));
+	}
+
+	/** The lit underline of a chosen tab or segment, growing from its centre with {@code t}. */
+	static void underline(GuiGraphicsExtractor g, float x, float y, float w, float t) {
+		if (t <= 0.01f) return;
+		var c = colors();
+		float e = ease(t), cw = w * (Fx.travel() ? 0.35f + 0.65f * e : 1), cx = x + w / 2;
+		if (highContrast()) { rect(g, cx - cw / 2, y - 0.2f, cw, hair(g, 1.4f), alpha(t, 0xFFFFFF)); return; }
+		Fx.glowLine(g, cx - cw / 2, y + 0.4f, cx + cw / 2, y + 0.4f, 6, alpha(0.38f * e, c.selection()));
+		rect(g, cx - cw / 2, y, cw, hair(g, 1.1f), alpha(e, mix(c.structure(), 0xFFFFFF, 0.25f)));
+	}
+
+	/**
+	 * A small line icon for menu entries: {@code size} gu square, 60% ink that brightens to white with {@code lit}
+	 * (0..1). Icons sit in their own column, so text never shifts between rows with and without one.
+	 */
+	static void glyph(GuiGraphicsExtractor g, String name, float x, float cy, float size, float lit, boolean enabled) {
+		if (name == null) return;
+		float a = enabled ? 0.6f + 0.4f * lit : 0.32f;
+		int col = highContrast() ? alpha(enabled ? 1f : 0.6f, 0xFFFFFF) : alpha(a, mix(0xFFFFFF, colors().selection(), 0.2f * (1 - lit)));
+		icon2(g, name, x, cy - size / 2, size, col);
+	}
+
+	/**
+	 * A dropdown item in the selection language: the backlight under the pointer or keyboard focus, the current choice
+	 * in white with a quiet check at the right end, the others dim. Returns the text's left edge.
+	 */
+	static float menuItem(GuiGraphicsExtractor g, Rect b, String label, boolean chosen, boolean focus) { return menuItem(g, b, label, chosen, focus, 0); }
+
+	/** {@code inset} keeps the check clear of what the caller draws at the right end (swatches). */
+	static float menuItem(GuiGraphicsExtractor g, Rect b, String label, boolean chosen, boolean focus, float inset) {
+		if (focus) backlight(g, b.x(), b.y() + b.h() / 2, b.w(), b.h(), 1);
+		float cy = b.y() + b.h() / 2;
+		text(g, label, b.x() + 6, cy - 4.6f, BODY, chosen || focus ? WHITE : dim(), STRONG);
+		if (chosen) icon2(g, "check", b.x() + b.w() - 11 - inset, cy - 3.5f, 7, alpha(0.75f, mix(0xFFFFFF, colors().selection(), 0.4f)));
+		return b.x() + 6;
 	}
 
 	// Page titles and subordinate headings share a face, with metadata one step quieter.
@@ -466,12 +567,11 @@ final class Ui {
 		return label.substring(0, end) + "…";
 	}
 
-	static void selectedRow(GuiGraphicsExtractor g, float x, float cy, float w, float rowHeight) {
-		float y = cy - rowHeight / 2 + 1;
-		if (Fx.lights()) Fx.glow(g, x + 30, cy, 120, rowHeight + 12, alpha(0.16f, colors().structure()));
-		glassShape(g, x, y, w, rowHeight - 2, alpha(highContrast() ? 0.3f : 0.12f, colors().selection()),
-			alpha(highContrast() ? 0x90 : 0x22, 0xFFFFFF));
-		rect(g, x, y + GAP, 1.6f, rowHeight - 10, highContrast() ? WHITE : solid(colors().structure()));
+	/** The focused row of a list: the backlight, anchored on the row's left edge ({@code t} its ease). */
+	static void selectedRow(GuiGraphicsExtractor g, float x, float cy, float w, float rowHeight) { selectedRow(g, x, cy, w, rowHeight, 1); }
+
+	static void selectedRow(GuiGraphicsExtractor g, float x, float cy, float w, float rowHeight, float t) {
+		backlight(g, x, cy, w, rowHeight - 2, t);
 	}
 
 	static void buttonSurface(GuiGraphicsExtractor g, Rect r, boolean primary, boolean hot) {
@@ -493,27 +593,23 @@ final class Ui {
 		return box;
 	}
 
+	/** A node on a timeline: hollow, or lit (filled, with a soft light behind it) when it is the focused one. */
 	static void timelineNode(GuiGraphicsExtractor g, float x, float y, boolean selected) {
 		int accent = solid(colors().structure());
-		if (selected) diamond(g, x, y, 12, alpha(0xA0, colors().shadow()));
+		if (selected && Fx.lights()) Fx.glowDiamond(g, x, y, 26, alpha(0.4f, colors().selection()));
 		float size = selected ? 10 : 6;
-		diamond(g, x, y, size, selected ? accent : solid(glassFill()));
-		diamondRing(g, x, y, size, selected || highContrast() ? WHITE : accent);
+		diamond(g, x, y, size, selected ? solid(mix(colors().structure(), 0xFFFFFF, 0.2f)) : solid(glassFill()));
+		if (!selected || highContrast()) diamondRing(g, x, y, size, highContrast() ? WHITE : accent);
 	}
 
 	// ---- controls ----
-	/** Row marker: a hollow diamond, filled when the row has focus. */
+	/** A list bullet: a small hollow diamond (content, not a selector; focus is the backlight). */
 	static void marker(GuiGraphicsExtractor g, float cx, float cy, boolean focus) {
-		if (focus) {
-			diamond(g, cx, cy, 7, solid(colors().selection()));
-		} else diamondRing(g, cx, cy, 7, alpha(0x70, 0xFFFFFF));
+		diamondRing(g, cx, cy, focus ? 6 : 5, alpha(focus ? 0xC0 : 0x70, 0xFFFFFF));
 	}
 
-	/** Focus band behind a row: the highlight colour fading out to the right, like the pause rail. */
-	static void band(GuiGraphicsExtractor g, float x, float y, float w, float h) {
-		if (highContrast()) card(g, x, y, w, h, true);
-		else fadeRight(g, x, y, w, h, alpha(0x36, colors().highlight()));
-	}
+	/** The hover or focus light behind a row (dropdown items, the title-screen entry): the backlight. */
+	static void band(GuiGraphicsExtractor g, float x, float y, float w, float h) { backlight(g, x, y + h / 2, w, h, 1); }
 
 	/** Diamond knob: white with a dark edge (on), or dark with a light ring (off). */
 	static void knob(GuiGraphicsExtractor g, float cx, float cy, float size, boolean on) {
@@ -582,19 +678,46 @@ final class Ui {
 		knob(g, k, cy, 7, true);
 	}
 
-	/** Choices right-aligned at {@code right}; the chosen one is framed in the thread colour. Returns hit boxes, left to right. */
+	/** Choices right-aligned at {@code right}: a segmented choice with the chosen one lit. Returns hit boxes, left to right. */
 	static Rect[] choices(GuiGraphicsExtractor g, float right, float y, String[] opts, int chosen, float k) {
-		float gap = 7, total = -gap;
-		for (String o : opts) total += width(o, STRONG, k) + gap;
-		float x = right - total;
+		return choices(g, right, y, opts, chosen, k, -1, -1);
+	}
+
+	static float choicesWidth(String[] opts, float k) {
+		float total = -SEG_GAP;
+		for (String o : opts) total += width(o, STRONG, k) + SEG_GAP;
+		return total;
+	}
+
+	private static final float SEG_GAP = 10;
+
+	/**
+	 * A segmented choice: the options as text on one faint shared baseline; the chosen one is lit (white, a lit
+	 * underline on the baseline and a soft light behind it). No outlines, no pills. The option under the pointer
+	 * ({@code mx}, {@code my}) lifts faintly.
+	 */
+	static Rect[] choices(GuiGraphicsExtractor g, float right, float y, String[] opts, int chosen, float k, double mx, double my) {
+		return segments(g, right - choicesWidth(opts, k), y, opts, chosen, k, mx, my);
+	}
+
+	/** {@link #choices}, left-aligned at {@code x}. */
+	static Rect[] segments(GuiGraphicsExtractor g, float x, float y, String[] opts, int chosen, float k, double mx, double my) {
+		float total = choicesWidth(opts, k), base = y + 10 * k + 1.6f;
+		rect(g, x - 3, base, total + 6, hair(g, 0.6f), alpha(highContrast() ? 0x90 : 0x2C, 0xFFFFFF));
 		Rect[] out = new Rect[opts.length];
 		for (int i = 0; i < opts.length; i++) {
 			float w = width(opts[i], STRONG, k);
 			boolean on = i == chosen;
-			card(g, x - 3, y - 3, w + 6, 14, on);
-			text(g, opts[i], x, y, k, on ? WHITE : dim(), STRONG);
-			out[i] = new Rect(x - 2, y - 3, w + 4, 14);
-			x += w + gap;
+			Rect r = new Rect(x - SEG_GAP / 2 + 1, y - 3, w + SEG_GAP - 2, 14);
+			boolean hot = !on && r.hit(mx, my);
+			if (on) {
+				if (highContrast()) rect(g, x - 3, y - 2.5f, w + 6, base - y + 2.5f, solid(mix(glassFill(), colors().structure(), 0.45f)));
+				else if (Fx.lights()) Fx.glow(g, x + w / 2, y + 4.5f * k, w + 22, 20, alpha(0.2f, colors().structure()));
+				underline(g, x - 1, base - 0.3f, w + 2, 1);
+			} else if (hot) rect(g, x - 1, base - 0.2f, w + 2, hair(g, 0.6f), alpha(0x60, 0xFFFFFF));
+			text(g, opts[i], x, y, k, on ? WHITE : hot ? link() : dim(), STRONG);
+			out[i] = r;
+			x += w + SEG_GAP;
 		}
 		return out;
 	}

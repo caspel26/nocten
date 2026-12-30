@@ -177,8 +177,9 @@ public record HotbarLayout(int height, double curvature, double pitch) {
             var nodes = new Socket[6];
             nodes[Gear.HAND] = new Socket(trunk - 19, root - 20);
             int rank = 0;
+            // buds alternate sides of the trunk and draw in towards the crown (19, 17.5, 16, 14.5 gu out), like a young vine
             for (int i = 3; i >= 0; i--) {
-                nodes[i] = new Socket(trunk + (rank % 2 == 0 ? -19 : 19), root - 60 - 26 * rank);
+                nodes[i] = new Socket(trunk + (rank % 2 == 0 ? -1 : 1) * (19 - 1.5 * rank), root - 60 - 26 * rank);
                 if ((mask & (1 << i)) != 0) rank++;
             }
             nodes[Gear.SCORE] = new Socket(trunk, root - 74 - 26 * rank);

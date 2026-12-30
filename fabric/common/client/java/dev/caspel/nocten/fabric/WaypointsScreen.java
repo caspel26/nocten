@@ -103,7 +103,6 @@ public final class WaypointsScreen extends Canvas {
 			Ui.textRight(g, dist, right - 8, cy - 4.4f, 1f, on ? Ui.link() : w.visible() ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			Ui.Rect r = new Ui.Rect(left, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
 			rows.add(r);
-			ring(g, "row" + i, r, on && keyboard);
 		}
 		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", left + COL / 2, TOP - 17, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		int below = idx.size() - scroll - visible;

@@ -487,7 +487,7 @@ public final class PrismScreen extends Canvas {
 			Col col = cols.get(i);
 			float x = colX(i);
 			boolean on = i == column;
-			int titleCol = col.id() == null ? Ui.faint() : on ? Ui.link() : Ui.WHITE;
+			int titleCol = col.id() == null ? Ui.faint() : on ? Ui.WHITE : Ui.alpha(0.86f, 0xFFFFFF);
 			float limit = Math.min(68, Math.max(40, pitch - 6));
 			if ((drawer && x - limit / 2 < left + 230) || (clip && (x < col0 - 1 || x > trackEnd - 35))) {
 				colBoxes.add(new Ui.Rect(-100, -100, 0, 0));
@@ -497,7 +497,10 @@ public final class PrismScreen extends Canvas {
 				Ui.diamondRing(g, x - 18, 74, 5, Ui.link());
 				Ui.diamondRing(g, x - 18, 77, 5, Ui.link());
 			}
-			if (on) Ui.card(g, x - limit / 2 - 2, 60, limit + 4, 22, true);
+			// the focused pack's head: a soft light behind its name and a lit underline, no frame
+			float lit = anim("colLight" + i, on ? 1 : 0, 180, false);
+			Ui.halo(g, x, 70, limit, 18, lit * (zone == GRID || !keyboard ? 0.8f : 1));
+			Ui.underline(g, x - limit * 0.3f, 81.2f, limit * 0.6f, lit);
 			String t = clip(col.title(), limit, T);
 			Ui.textCenter(g, t, x, 62.4f, T, titleCol, Ui.STRONG);
 			String sub = clip(col.sub(), limit, Ui.SMALL);
@@ -762,10 +765,7 @@ public final class PrismScreen extends Canvas {
 		for (int i = 0; i < all.size(); i++) {
 			float cy = y + 9.5f + i * 13;
 			Ui.Rect b = new Ui.Rect(x + 2, cy - 6.5f, w - 4, 13);
-			if (b.hit(mx, my) || i == presetFocus) Ui.band(g, b.x(), b.y(), b.w(), b.h());
-			Ui.marker(g, x + 8, cy, all.get(i).name().equals(draft.name()));
-			Ui.text(g, all.get(i).name(), x + 15, cy - 4.6f, Ui.BODY, Ui.WHITE, Ui.STRONG);
-			if (i == presetFocus && keyboard) Ui.focusRing(g, b.x(), b.y(), b.w(), b.h(), 1);
+			Ui.menuItem(g, b, all.get(i).name(), all.get(i).name().equals(draft.name()), b.hit(mx, my) || i == presetFocus);
 			presetBoxes.add(b);
 		}
 	}
@@ -796,7 +796,8 @@ public final class PrismScreen extends Canvas {
 			Unused u = drawerShown.get(i);
 			Ui.Rect r = new Ui.Rect(x + 4, ly, w - 8, rowH - 1);
 			boolean on = i == drawerFocus;
-			if (on || r.hit(mx, my)) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(on ? 0x30 : 0x18, c.selection()), 0);
+			Ui.backlight(g, r.x(), r.y() + r.h() / 2, r.w(), r.h(), anim("drawerLight" + i, on ? 1 : 0, 180, false));
+			if (!on && r.hit(mx, my)) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(0x14, c.selection()), 0); // hover: a faint lift
 			Tex icon = icons.get(u.id());
 			if (icon != null) drawTex(g, icon, x + 8, ly + 2, 12, 12, 0xFFFFFF);
 			else Ui.diamondRing(g, x + 14, ly + 8, 7, Ui.alpha(0x80, 0xFFFFFF));
@@ -804,7 +805,6 @@ public final class PrismScreen extends Canvas {
 			String meta = String.join(" · ", java.util.stream.Stream.of(resolution.get(u.id()), u.note(), u.source()).filter(java.util.Objects::nonNull).toList());
 			Ui.text(g, clip(meta, w - 40, Ui.SMALL), x + 25, ly + 9.4f, Ui.SMALL, u.note() != null ? Ui.solid(c.dangerText()) : Ui.faint(), Ui.STRONG);
 			drawerBoxes.add(r);
-			if (on && keyboard) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
 			ly += rowH;
 		}
 		while (drawerBoxes.size() < drawerShown.size() - drawerScroll && drawerBoxes.size() < visible) drawerBoxes.add(new Ui.Rect(-99, -99, 0, 0));
@@ -906,14 +906,16 @@ public final class PrismScreen extends Canvas {
 		for (int i = 0; i < 2; i++) {
 			float cy = 70 + i * 20;
 			scopeOptions[i] = new Ui.Rect(x + 4, cy - 9, w - 8, i == 0 ? 18 : 59);
-			Ui.card(g, x + 4, cy - 9, w - 8, scopeOptions[i].h(), scopeFocus == i || scopeOptions[i].hit(mx, my));
-			Ui.marker(g, x + 12, cy, fixed == (i == 1));
-			Ui.text(g, Ui.fitLabel(i == 0 ? "Everywhere" : "Only on this server", Ui.STRONG, T, w - 23), x + 20, cy - 4, T,
-					scopeFocus == i || scopeOptions[i].hit(mx, my) ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			// the option in effect is lit; the focused one has the backlight
+			boolean chosen = fixed == (i == 1), focus = scopeFocus == i || scopeOptions[i].hit(mx, my);
+			Ui.card(g, x + 4, cy - 9, w - 8, scopeOptions[i].h(), chosen);
+			Ui.backlight(g, x + 4, cy, w - 8, 18, focus ? 1 : 0);
+			Ui.text(g, Ui.fitLabel(i == 0 ? "Everywhere" : "Only on this server", Ui.STRONG, T, w - 23), x + 12, cy - 4, T,
+					chosen || focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 		}
 		serverCards().identity(g, srv, x + 12, 99, w - 24);
-		Ui.chip(g, serverCards().last(srv), x + 12, 130, 116, false);
-		Ui.chip(g, serverCards().profile(srv), x + 132, 130, 80, true);
+		Ui.chip(g, serverCards().last(srv), x + 12, 130, 116, false, "clock");
+		Ui.chip(g, serverCards().profile(srv), x + 132, 130, 80, false, "shift");
 	}
 
 	private void pickScope(int choice) {

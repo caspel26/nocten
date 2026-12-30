@@ -11,6 +11,5 @@ final class Entry {
 		if (on) Ui.band(g, x + 1, y + 1, w - 2, h - 2);
 		Ui.mark(g, x + 4, y + (h - 13) / 2f, 13);
 		Ui.text(g, "Nocten", x + 21, y + h / 2f - 4.6f, 1f, Ui.WHITE, Ui.TITLE);
-		if (on) Ui.diamond(g, x + w - 7, y + h / 2f, 4, Ui.solid(Ui.colors().selection()));
 	}
 }

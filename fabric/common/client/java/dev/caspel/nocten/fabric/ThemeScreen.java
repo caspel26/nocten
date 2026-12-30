@@ -38,8 +38,9 @@ import net.minecraft.resources.Identifier;
 public final class ThemeScreen extends Canvas {
 	/** Text size of ui/07 and ui/09, measured on the references (about 7.8 gu cap-to-descender). */
 	private static final float T = Ui.SMALL;
-	private static final float SLIDER_X = 72, SLIDER_W = 40, ROW_Y = 60, ROW_STEP = 18;
+	private static final float SLIDER_X = 72, SLIDER_W = 40, ROW_Y = 68, ROW_STEP = 18;
 	private static final String[] TABS = {"Material", "Shape", "Type", "Motion"};
+	private static final String[] TAB_ICONS = {"material", "shape", "type", "motion"};
 	private static final String[] SCENES = {"Day", "Snow", "Night", "Combat"};
 	/** Average colour of each scene thumbnail (printed by tools/gen_sprites.py); used until the scene is sampled. */
 	private static final int[] SCENE_AVG = {0x7B9A7F, 0xBBC3CD, 0x423C27, 0x71605E};
@@ -322,22 +323,25 @@ public final class ThemeScreen extends Canvas {
 	}
 
 	private void panel(GuiGraphicsExtractor g, Themes.Colors c) {
-		float x = 12, y = 28, w = 136, h = 144;
+		float x = 12, y = 28, w = 136, h = 152;
 		Ui.panel(g, 4, 8, w + 8, h + 20);
 		Ui.frame(g, "Theme", 24, 14, y + h - 8);
 		frosted.add(new float[] {4, 8, w + 8, h + 20});
-		// tabs spread across the panel, the chosen one underlined
+		// tabs spread across the panel: an icon over each name, the chosen one lit by its underline and a soft light
+		// (brighter while the keyboard is on the tabs); no pills, no rings
 		float total = 0;
 		for (String t : TABS) total += Ui.width(t, Ui.STRONG, T);
 		float gap = (w - 14 - total) / (TABS.length - 1), tx = x + 7;
 		for (int i = 0; i < TABS.length; i++) {
 			boolean on = i == tab;
 			float tw = Ui.width(TABS[i], Ui.STRONG, T);
-			tabBoxes[i] = new Ui.Rect(tx - 3, y + 4, tw + 6, 18);
+			tabBoxes[i] = new Ui.Rect(tx - 3, y + 3, tw + 6, 25);
 			boolean hot = tabBoxes[i].hit(mx, my);
-			Ui.text(g, TABS[i], tx, y + 8.6f, T, on ? Ui.WHITE : hot ? Ui.link() : Ui.dim(), Ui.STRONG);
-			if (on) Ui.rect(g, tx, y + 19.6f, tw, 1, Ui.focusColor());
-			ring(g, "tab" + i, new Ui.Rect(tx - 1, y + 6.5f, tw + 2, 15), zone == TABZ && on);
+			float lit = anim("tab" + i, on ? 1 : 0, 180, false);
+			Ui.halo(g, tx + tw / 2, y + 14, tw + 4, 14, lit * (zone == TABZ && keyboard ? 1 : 0.6f));
+			Ui.glyph(g, TAB_ICONS[i], tx + tw / 2 - 4.5f, y + 9.5f, 9, on ? 1 : hot ? 0.5f : 0, true);
+			Ui.text(g, TABS[i], tx, y + 16, T, on ? Ui.WHITE : hot ? Ui.link() : Ui.dim(), Ui.STRONG);
+			Ui.underline(g, tx, y + 26.4f, tw, lit);
 			tx += tw + gap;
 		}
 		rowBoxes.clear();
@@ -350,9 +354,8 @@ public final class ThemeScreen extends Canvas {
 			boolean on = focus == i;
 			Ui.Rect rb = new Ui.Rect(x + 3, cy - 8, w - 6, 16);
 			rowBoxes.add(rb);
-			if (on) Ui.band(g, rb.x(), rb.y(), rb.w(), rb.h());
-			Ui.marker(g, x + 11, cy, on);
-			Ui.text(g, row.label(), x + 19, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
+			Ui.backlight(g, rb.x(), cy, rb.w(), rb.h(), anim("rowLight" + i, on ? (zone == PANEL ? 1 : 0.6f) : 0, 180, false));
+			Ui.text(g, row.label(), x + 11, cy - 3.9f, T, on ? Ui.WHITE : Ui.alpha(0.88f, 0xFFFFFF), Ui.STRONG);
 			Ui.textRight(g, row.value().get(), right, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 			if (row.slider()) {
 				sliderBoxes.add(Ui.slider(g, SLIDER_X, cy, SLIDER_W, row.t().getAsDouble(), on));
@@ -362,16 +365,15 @@ public final class ThemeScreen extends Canvas {
 				float vw = Ui.width(row.value().get(), Ui.STRONG, T);
 				Ui.textRight(g, "‹", right - vw - 4, cy - 3.9f, T, on ? Ui.link() : Ui.faint(), Ui.STRONG);
 			}
-			ring(g, "row" + i, rb, zone == PANEL && on);
 		}
-		Ui.hairline(g, x + 7, y + 97.8f, w - 14);
-		presetsBox = Ui.dropdown(g, x + 8, y + 100, 52, "Presets", T, open == 1);
-		scopeBox = Ui.dropdown(g, x + 64, y + 100, 64, scope == null ? "All profiles" : SettingsScreen.cap(scope), T, open == 2);
+		Ui.hairline(g, x + 7, y + 105.8f, w - 14);
+		presetsBox = Ui.dropdown(g, x + 8, y + 108, 52, "Presets", T, open == 1);
+		scopeBox = Ui.dropdown(g, x + 64, y + 108, 64, scope == null ? "All profiles" : SettingsScreen.cap(scope), T, open == 2);
 		ring(g, "presets", presetsBox, zone == BUTTONS && button == 0);
 		ring(g, "scope", scopeBox, zone == BUTTONS && button == 1);
 		// What the HUD shows now: the profile being edited (audit #26), or that the profiles differ.
 		String pv = scope != null ? "Previewing " + SettingsScreen.cap(scope) : mixed() ? "Profiles differ; saving sets them all" : null;
-		if (pv != null) Ui.text(g, pv, x + 7.5f, y + 118.6f, Ui.SMALL, scope != null ? Ui.link() : Ui.dim(), Ui.STRONG);
+		if (pv != null) Ui.text(g, pv, x + 7.5f, y + 126.6f, Ui.SMALL, scope != null ? Ui.link() : Ui.dim(), Ui.STRONG);
 		float by = y + h - 13.4f;
 		resetBox = new Ui.Rect(x + 4, by - 3, 60, 14);
 		Ui.actionLink(g, "Reset theme", x + 7.2f, by, T, resetBox.hit(mx, my));
@@ -405,13 +407,15 @@ public final class ThemeScreen extends Canvas {
 			if (!Ui.highContrast()) Ui.spriteN(g, "soft", x - s / 2 - 10, y - s / 2 - 8, s + 20, s + 20, Ui.alpha(Ui.shade(0.45f), c.shadow()));
 			Ui.diamond(g, x, y, s + 2.6f, Ui.alpha(Ui.shade(0.75f), c.shadow()));
 			Ui.diamond(g, x, y, s, Ui.solid(roleColor(c, roles[k])));
-			Ui.diamondRing(g, x, y, s, on ? Ui.WHITE : Ui.alpha(0xC8, 0xFFFFFF));
+			Ui.diamondRing(g, x, y, s, Ui.alpha(on ? 0xF0 : 0xC8, 0xFFFFFF));
 			String label = roles[k].label();
 			float lw = Ui.width(label, Ui.STRONG, T);
+			// the chosen role: a larger swatch and a lit name card; the keyboard adds one soft light, never a ring
+			if (on && zone == ROLES && keyboard && Fx.lights()) Fx.glowDiamond(g, x, y, s * 2.4f, Ui.alpha(0.45f, c.selection()));
 			Ui.card(g, x - lw / 2 - 4, y + s / 2 + 1, lw + 8, 12, on); // role names stay readable on a bright sky (audit #03)
-			Ui.textCenter(g, label, x, y + s / 2 + 3.2f, T, Ui.WHITE, Ui.STRONG);
+			Ui.textCenter(g, label, x, y + s / 2 + 3.2f, T, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			roleBoxes[k] = new Ui.Rect(x - 20, y - s / 2 - 2, 40, s + 18);
-			ring(g, "role" + k, new Ui.Rect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2), zone == ROLES && on);
+			if (Ui.highContrast()) ring(g, "role" + k, new Ui.Rect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2), zone == ROLES && on);
 		}
 	}
 
@@ -445,12 +449,11 @@ public final class ThemeScreen extends Canvas {
 		for (int i = 0; i < 3; i++) {
 			float cy = y + 28.8f + i * 18;
 			boolean on = focus == rows().size() + i;
+			Ui.backlight(g, x + 4, cy, w - 8, 15, anim("chLight" + i, on && zone == INSPECTOR ? 1 : 0, 180, false));
 			Ui.text(g, CHANNELS[i], x + 6.7f, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 			Ui.gradientTrack(g, x + 45.4f, cy, 66.6f, stops[i], ts[i]);
-			if (on) Ui.diamondRing(g, x + 45.4f + (float) ts[i] * 66.6f, cy, 9.5f, Ui.solid(c.selection()));
 			Ui.textRight(g, vals[i], x + 135, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 			channelBoxes[i] = new Ui.Rect(x + 40, cy - 8, 77, 16);
-			ring(g, "ch" + i, new Ui.Rect(x + 4, cy - 7, w - 8, 14), zone == INSPECTOR && on);
 		}
 		boolean mOn = focus == rows().size() + 3;
 		// "Match others to this hue" and the role's reset share one baseline and one size; together they never run into
@@ -466,7 +469,6 @@ public final class ThemeScreen extends Canvas {
 		float mw = Ui.text(g, match, x + 6.7f, y + 78, lk, mOn ? Ui.WHITE : Ui.link(), Ui.STRONG);
 		if (mOn) Ui.rect(g, x + 6.7f, y + 78 + 10 * lk + 1, mw, Ui.hair(g, 0.8f), Ui.solid(c.structure()));
 		matchBox = new Ui.Rect(x + 4, y + 75, mw + 6, 14);
-		ring(g, "match", new Ui.Rect(x + 5, y + 76, mw + 3, 12), zone == INSPECTOR && mOn);
 		// per-role reset, only when the role differs from its preset
 		roleResetBox = null;
 		if (reset) {
@@ -565,15 +567,15 @@ public final class ThemeScreen extends Canvas {
 			if (!Ui.highContrast()) Ui.spriteN(g, "soft", x - 10, y - 8, w + 20, h + 20, Ui.alpha(Ui.shade(0.4f), c.shadow()));
 			Ui.sprite(g, "scene_" + SCENES[i].toLowerCase(Locale.ROOT), ix, iy, Math.round(w), Math.round(h), Ui.WHITE);
 			if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
+			// keyboard focus on a scene: its frame lights (one ring); the caption stays as it is
 			Ui.sprite(g, "glass_ring", ix - 1, iy - 1, Math.round(w) + 2, Math.round(h) + 2, i == scene && zone == SCENEZ ? Ui.WHITE : Ui.alpha(i == 0 ? 0xC0 : 0x40, 0xFFFFFF));
-			Ui.card(g, x, y + h, w, 13, i == scene && zone == SCENEZ);
+			Ui.card(g, x, y + h, w, 13, false);
 			Ui.text(g, SCENES[i], x + 4, y + h + 3, T, Ui.WHITE, Ui.STRONG, true);
 			ThemeStyle.Check k = st.weakestOver(sceneSamples(i));
 			if (worst == null || k.ratio() < worst.ratio()) { worst = k; worstScene = i; }
 			String r = String.format(Locale.ROOT, "≈%.1f:1", k.ratio());
 			Ui.text(g, r, x + w - 4 - Ui.width(r, Ui.STRONG, T), y + h + 3, T, k.passes() ? Ui.WHITE : Ui.solid(c.dangerText()), Ui.STRONG, true);
 			sceneBoxes[i] = new Ui.Rect(x, y, w, h + 13);
-			ring(g, "scene" + i, sceneBoxes[i], zone == SCENEZ && i == scene);
 		}
 		float ny = 8 + SCENES.length * pitch;
 		if (worst != null && !worst.passes()) {
@@ -676,15 +678,13 @@ public final class ThemeScreen extends Canvas {
 			float cy = y + 9.5f + i * 13;
 			boolean chosen = open == 1 ? i < Themes.values().length && Themes.values()[i] == style().base() : scopeIndex() == i;
 			Ui.Rect b = new Ui.Rect(x + 2, cy - 6.5f, w - 4, 13);
-			if (b.hit(mx, my) || i == menuFocus) Ui.band(g, b.x(), b.y(), b.w(), b.h());
-			Ui.marker(g, x + 8, cy, chosen);
-			Ui.text(g, items.get(i), x + 15, cy - 4.6f, Ui.BODY, Ui.WHITE, Ui.STRONG);
-			if (open == 1 && i < Themes.values().length) {
+			boolean swatches = open == 1 && i < Themes.values().length;
+			Ui.menuItem(g, b, items.get(i), chosen, b.hit(mx, my) || i == menuFocus, swatches ? 26 : 0);
+			if (swatches) {
 				Themes.Colors tc = Themes.values()[i].colors();
 				int[] sw = {tc.structure(), tc.selection(), tc.deep(), tc.danger()};
 				for (int k = 0; k < sw.length; k++) Ui.diamond(g, x + w - 26 + k * 6.2f, cy, 5, Ui.solid(sw[k]));
 			}
-			if (i == menuFocus && keyboard) Ui.focusRing(g, b.x(), b.y(), b.w(), b.h(), 1);
 			menuBoxes.add(b);
 		}
 		if (open == 1 && style().customColours())

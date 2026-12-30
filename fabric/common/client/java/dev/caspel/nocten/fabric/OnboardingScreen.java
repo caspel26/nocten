@@ -350,12 +350,20 @@ public final class OnboardingScreen extends Canvas {
 			boolean on = i == theme;
 			boolean paper = all[i] == Themes.PAPER;
 			float in = (float) Ease.outCubic(Ease.progress(introT(), introLength() - 120 + i * 55, 320));
-			float bx = x + i * (cwid + gap), by = y + 2 + (Fx.travel() ? (1 - in) * 10 : 0);
+			// the chosen card is lit: it rises a little and its own light glows behind it (brighter while the keyboard is on
+			// this row); no outline, no tick
+			float lift = anim("themeLift" + i, on ? 1 : 0, 180, true);
+			float bx = x + i * (cwid + gap), by = y + 2 + (Fx.travel() ? (1 - in) * 10 : 0) - 2 * Ui.ease(lift);
 			float pf = Fx.fade(in);
 			Ui.Rect r = new Ui.Rect(bx, y + 2, cwid, chei);
-			if (on && Fx.lights()) Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.7f, Ui.alpha(0.35f, tc.selection()));
-			int bg = paper ? 0xF7F4ED : Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f); // tinted by the thread, so Orchard and Paper read apart from Lilac
-			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.alpha(Ui.highContrast() ? 0xFF : on ? 0xF0 : 0x38, paper ? 0x241F31 : on || Ui.highContrast() ? 0xFFFFFF : tc.structure()));
+			if (lift > 0.01f && Fx.lights()) {
+				float glow = (focusRow == 0 && keyboard ? 0.5f : 0.36f) * Ui.ease(lift);
+				Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.8f, Ui.alpha(glow, tc.selection()));
+				Fx.glow(g, bx + cwid / 2, by + chei + 2, cwid * 1.3f, 14, Ui.alpha(glow * 0.8f, tc.structure()));
+			}
+			int bg = paper ? 0xF7F4ED : Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f + 0.08f * lift); // tinted by the thread, so Orchard and Paper read apart from Lilac
+			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.highContrast() ? (on ? Ui.WHITE : Ui.alpha(0x90, 0xFFFFFF))
+				: Ui.alpha(Math.round(0x38 + 0x48 * lift), paper ? 0x241F31 : tc.structure()));
 			// a miniature HUD: arc thread with the node, four slots, hearts
 			float mid = bx + cwid / 2;
 			Ui.rect(g, bx + 6, by + 6, cwid - 12, 0.7f, Ui.alpha(0x50, tc.structure()));
@@ -368,10 +376,8 @@ public final class OnboardingScreen extends Canvas {
 			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 47, 3.6f, Ui.solid(tc.danger()));
 			float nk = Math.min(Ui.SMALL, Ui.SMALL * (cwid - 10) / Ui.width(all[i].displayName(), Ui.TITLE, Ui.SMALL));
 			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(paper ? 0x241F31 : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
-			if (on) Ui.icon2(g, "check", bx + cwid - 11, by + 4, 7, Ui.solid(paper ? 0x241F31 : tc.selection()));
 			Fx.restore(pf);
 			themeBoxes[i] = r;
-			ring(g, "theme" + i, r, on && focusRow == 0);
 		}
 		float ny = y + chei + 10;
 		Ui.text(g, all[theme].displayName(), x, ny, Ui.BODY, Ui.WHITE, Ui.TITLE);
@@ -385,29 +391,30 @@ public final class OnboardingScreen extends Canvas {
 			float bx = x + i * (cardW + 6);
 			boolean on = i == layout;
 			Ui.Rect r = new Ui.Rect(bx, cy, cardW, 50);
-			Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(on ? 0x50 : 0x22, on ? c.structure() : 0xFFFFFF), Ui.alpha(on ? 0xD0 : 0x40, 0xFFFFFF));
-			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, Ui.WHITE, Ui.TITLE);
-			if (on) Ui.icon2(g, "check", bx + cardW - 13, cy + 5, 8, Ui.solid(c.selection()));
+			// the chosen layout is lit (a filled face); the keyboard on this row adds a soft light behind it
+			float lit = anim("layoutLit" + i, on ? 1 : 0, 180, false);
+			if (on && focusRow == 0 && keyboard) Ui.halo(g, bx + cardW / 2, cy + 25, cardW, 50, 1);
+			if (lit > 0.01f) Ui.litFace(g, r.x(), r.y(), r.w(), r.h(), lit);
+			if (lit < 0.99f) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha((1 - lit) * (0x22 / 255f), 0xFFFFFF), Ui.alpha((1 - lit) * (Ui.highContrast() ? 0.56f : 0.25f), 0xFFFFFF));
+			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, on ? Ui.WHITE : Ui.alpha(0.88f, 0xFFFFFF), Ui.TITLE);
 			// the help always ends inside the card (it spilled past the border on narrow windows): smaller type if needed
 			float hk = Ui.SMALL;
 			while (hk > 0.66f && 19 + Ui.wrap(LAYOUT_HELP[i], Ui.STRONG, hk, cardW - 10).size() * 8.6f * hk / Ui.SMALL > 48) hk -= 0.04f;
 			Ui.paragraph(g, LAYOUT_HELP[i], bx + 6, cy + 19, hk, cardW - 10, 8.6f * hk / Ui.SMALL, Ui.dim(), Ui.STRONG);
 			layoutBoxes[i] = r;
-			ring(g, "layout" + i, r, on && focusRow == 0);
 		}
 		float ry = cy + 62;
 		String[] sp = {"Compact", "Comfortable", "Airy"};
+		// keyboard focus on a row: the backlight behind it (one cue); the chosen option is lit by its underline
+		for (int k = 1; k <= 3; k++) Ui.backlight(g, x - 4, ry + 4 + (k - 1) * 20, w + 8, 17, anim("rowLight" + k, focusRow == k && keyboard ? 1 : 0, 180, false));
 		label(g, "Spacing", x, ry, focusRow == 1);
-		segmented(g, c, x + 46, ry, sp, spacing, spacingBoxes);
-		ring(g, "row1", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 1);
+		segmented(g, c, x + 52, ry, sp, spacing, spacingBoxes);
 		ry += 20;
 		label(g, "HUD size", x, ry, focusRow == 2);
-		segmented(g, c, x + 46, ry, SIZES, size, sizeBoxes);
-		ring(g, "row2", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 2);
+		segmented(g, c, x + 52, ry, SIZES, size, sizeBoxes);
 		ry += 20;
 		label(g, "Motion", x, ry, focusRow == 3);
-		segmented(g, c, x + 46, ry, new String[] {"Full", "Reduced"}, reduced ? 1 : 0, motionBoxes);
-		ring(g, "row3", new Ui.Rect(x - 2, ry - 4, w + 4, 16), focusRow == 3);
+		segmented(g, c, x + 52, ry, new String[] {"Full", "Reduced"}, reduced ? 1 : 0, motionBoxes);
 	}
 
 	private void tryStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -456,15 +463,10 @@ public final class OnboardingScreen extends Canvas {
 		Ui.text(g, s, x, y, Ui.BODY, focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 	}
 
+	/** The Settings segmented choice: text on one shared baseline, the chosen option lit by its underline. */
 	private void segmented(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, String[] opts, int chosen, Ui.Rect[] boxes) {
-		for (int i = 0; i < opts.length; i++) {
-			float w = Ui.width(opts[i], Ui.STRONG, Ui.BODY) + 10;
-			boolean on = i == chosen;
-			Ui.glassShape(g, x, y - 3, w, 13, Ui.alpha(on ? 0xA6 : 0x20, on ? c.structure() : 0xFFFFFF), Ui.alpha(on ? 0x90 : 0x40, 0xFFFFFF));
-			Ui.text(g, opts[i], x + 5, y, Ui.BODY, on ? Ui.solid(c.background()) : Ui.WHITE, Ui.STRONG);
-			boxes[i] = new Ui.Rect(x, y - 3, w, 13);
-			x += w + 4;
-		}
+		Ui.Rect[] r = Ui.segments(g, x + 4, y, opts, chosen, Ui.BODY, mx, my);
+		System.arraycopy(r, 0, boxes, 0, Math.min(r.length, boxes.length));
 	}
 
 	private void controls(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -479,9 +481,11 @@ public final class OnboardingScreen extends Canvas {
 		for (int i = 0; i < STEPS; i++) {
 			float dx = tl + tw * i / (STEPS - 1);
 			boolean on = i == step;
-			Ui.diamond(g, dx, y + 7.5f, on ? 9 : 6, Ui.alpha(0xA0, c.shadow()));
-			Ui.diamond(g, dx, y + 7.5f, on ? 7.5f : 5, i <= step ? Ui.solid(c.structure()) : Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
-			Ui.diamondRing(g, dx, y + 7.5f, on ? 7.5f : 5, on ? Ui.WHITE : Ui.solid(c.structure()));
+			// progress: the step you are on is lit (filled, with its light), the steps done are filled, the rest hollow
+			if (on && Fx.lights()) Fx.glowDiamond(g, dx, y + 7.5f, 22, Ui.alpha(0.45f, c.selection()));
+			Ui.diamond(g, dx, y + 7.5f, on ? 8 : 5, on ? Ui.solid(Ui.mix(c.selection(), 0xFFFFFF, 0.2f)) : i < step ? Ui.solid(c.structure()) : Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
+			if (!on && i > step) Ui.diamondRing(g, dx, y + 7.5f, 5, Ui.solid(c.structure()));
+			if (on && Ui.highContrast()) Ui.diamondRing(g, dx, y + 7.5f, 8, Ui.WHITE);
 			dotBoxes[i] = new Ui.Rect(dx - 6, y, 12, 15);
 		}
 		String next = step == STEPS - 1 ? "Finish" : "Next";
