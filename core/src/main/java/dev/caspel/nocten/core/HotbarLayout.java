@@ -16,8 +16,9 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public static final int THREAD_EXTENT = 150;
     /** Widest pitch accepted (Airy). */
     public static final double MAX_PITCH = 30;
-    /** Half-width of the bottom group at {@link #PITCH}: the equipment module's left edge (212 + 10) and a 12-gu margin. */
-    static final double GROUP_HALF = 234;
+    // Allow the gear row to shrink to 80% before narrowing the chosen hotbar pitch.
+    private static final int SLOT_CLEARANCE = 20;
+    static final double GROUP_HALF = 4 * PITCH + SLOT_CLEARANCE + 0.8 * Gear.WIDTH + 12;
 
     /** Hotbar spacing, a per-profile preference. Comfortable is the default. */
     public enum Spacing {
@@ -97,23 +98,26 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public double foodY(int food) { return rowY(foodX(food)); }
     public double levelY() { return rowY(0); }
     public double levelBaselineY() { return levelY() + 3.6; }
-    /** A level glass row anchored to the thread at the offhand. Index zero is nearest the offhand. */
+    /** Index zero is nearest the offhand. The points crest follows the last visible piece. */
     public record Gear(double offhandX, double y, double scale) {
-        public double equipmentX(int index) { return offhandX - (25 + 20 * index) * scale; }
+        public static final int RADIUS = 10, STEP = 26, HAND_STEP = 34;
+        static final int WIDTH = 2 * RADIUS + HAND_STEP + 4 * STEP;
+
+        public double equipmentX(int index) { return offhandX - (HAND_STEP + STEP * index) * scale; }
     }
 
     public Gear gear(double widthGu) {
         double room = widthGu / 2 - 6;
-        double right = slotX(1) - 20;
+        double right = slotX(1) - SLOT_CLEARANCE;
         // Reserve the entire set even when only one warning is visible.
-        double fit = Math.min(1, (room + right) / 106);
-        if (fit < 0.8) {
+        double fit = Math.min(1, (room + right) / Gear.WIDTH);
+        if (fit < 0.7) {
             // Portrait windows: move together above the status rows, clear of the selected slot.
-            fit = Math.clamp(2 * room / 106, 0.01, 1);
-            return new Gear(-room + 95 * fit, 248, fit);
+            fit = Math.clamp(2 * room / Gear.WIDTH, 0.01, 1);
+            return new Gear(-room + (Gear.WIDTH - Gear.RADIUS) * fit, 248, fit);
         }
-        double x = right - 11 * fit;
-        return new Gear(x, base(x) - 14.5, fit);
+        // The thread is highest at its ends. Clear even the largest node (17 gu below centre).
+        return new Gear(right - Gear.RADIUS * fit, base(-threadExtent()) - 22, fit);
     }
 
     public double pennantBase(int slot, boolean absorption, boolean alt, boolean actionBar) {

@@ -19,9 +19,9 @@ class InventoryLayoutTest {
 		assertEquals(426, l.contentRight(), E);
 		for (int i = 0; i < 4; i++) assertEquals(282 + 37 * i, l.pill(i).x(), E);
 		assertEquals(224, l.slotX(ARMOUR, 0), E);
-		assertEquals(152.5, l.slotY(ARMOUR, 3), E);
-		assertEquals(324, l.slotX(OFFHAND, 0), E);
-		assertEquals(152.5, l.slotY(OFFHAND, 0), E);
+		assertEquals(155, l.slotY(ARMOUR, 3), E);
+		assertEquals(326, l.slotX(OFFHAND, 0), E);
+		assertEquals(155, l.slotY(OFFHAND, 0), E);
 		assertEquals(380, l.slotX(CRAFT, 3), E);
 		assertEquals(132, l.slotY(CRAFT, 3), E);
 		assertEquals(416, l.slotX(RESULT, 0), E);
@@ -45,7 +45,7 @@ class InventoryLayoutTest {
 		var l = new InventoryLayout(860, 24); // 21:9 is about 860 gu wide
 		assertEquals(198 + 110, l.card().x(), E);
 		assertEquals(224 + 110, l.slotX(STORAGE, 0), E);
-		assertEquals(152.5, l.slotY(ARMOUR, 3), E);
+		assertEquals(155, l.slotY(ARMOUR, 3), E);
 	}
 
 	@Test void spacingWidensTheCardAndGridButKeepsTheUpperGroup() {
@@ -82,6 +82,12 @@ class InventoryLayoutTest {
 		assertEquals(4, l.slotAt(STORAGE, x + 10.9, y - 10.9));
 		assertEquals(-1, l.slotAt(STORAGE, x + 11.2, y));
 		assertEquals(3, l.slotAt(STORAGE, x - 13, y));
+		for (int i = 0; i < 4; i++) {
+			double yArmour = l.slotY(ARMOUR, i);
+			assertEquals(i, l.slotAt(ARMOUR, l.slotX(ARMOUR, i), yArmour));
+			assertEquals(-1, l.slotAt(ARMOUR, l.slotX(ARMOUR, i), yArmour + l.len(13)));
+		}
+		assertEquals(0, l.slotAt(OFFHAND, l.slotX(OFFHAND, 0), l.slotY(OFFHAND, 0)));
 		for (int i = 0; i < 27; i++) assertEquals(i, l.slotAt(STORAGE, l.slotX(STORAGE, i), l.slotY(STORAGE, i)));
 		for (int i = 0; i < 45; i++) assertEquals(i, l.slotAt(CATALOGUE, l.slotX(CATALOGUE, i), l.slotY(CATALOGUE, i)));
 		assertEquals(-1, l.slotAt(CRAFT, l.slotX(RESULT, 0), l.slotY(RESULT, 0)));

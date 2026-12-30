@@ -130,7 +130,7 @@ public final class InventoryLayout {
 		java.util.Objects.checkIndex(i, g.size);
 		return switch (g) {
 			case ARMOUR -> 224;
-			case OFFHAND -> 324;
+			case OFFHAND -> 326;
 			case CRAFT -> i % 2 == 0 ? 356 : 380;
 			case RESULT, DESTROY -> 416;
 			case STORAGE -> column(i % 9);
@@ -142,8 +142,8 @@ public final class InventoryLayout {
 	double designY(Group g, int i) {
 		java.util.Objects.checkIndex(i, g.size);
 		return switch (g) {
-			case ARMOUR -> 80.5 + 24 * i;
-			case OFFHAND -> 152.5;
+			case ARMOUR -> 77 + 26 * i;
+			case OFFHAND -> 155;
 			case CRAFT -> i < 2 ? 108 : 132;
 			case RESULT, DESTROY -> 120;
 			case STORAGE -> 190 + 24 * (i / 9);

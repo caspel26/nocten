@@ -94,28 +94,45 @@ class HotbarLayoutTest {
             assertTrue(hud.heartX(0) >= hud.slotX(1) - 8 && hud.foodX(9) + 9 <= hud.slotX(9) + 8 + 6);
             // offhand, equipment and the short-lived pills stay outside the thread's slots
             var gear = hud.gear(640);
-            assertEquals(hud.slotX(1) - 20, gear.offhandX() + 11);
-            assertEquals(hud.base(gear.offhandX()) - 14.5, gear.y());
-            assertEquals(4, gear.offhandX() - 11 - (gear.equipmentX(0) + 10));
+            assertEquals(hud.slotX(1) - 20, gear.offhandX() + 10);
+            assertEquals(hud.base(-hud.threadExtent()) - 22, gear.y());
+            assertEquals(14, gear.offhandX() - 10 - (gear.equipmentX(0) + 10));
             assertTrue(hud.heartsLeft() < hud.heartX(0));
             assertTrue(hud.foodRight() > hud.foodX(9) + 9);
             assertEquals(hud.slotY(1), hud.slotY(9), 1e-9);
         }
         var compact = new HotbarLayout(720, 1);
-        assertEquals(-127, compact.gear(640).offhandX());
-        assertEquals(-152, compact.gear(640).equipmentX(0));
-        assertEquals(-212, compact.gear(640).equipmentX(3));
+        assertEquals(-126, compact.gear(640).offhandX());
+        assertEquals(-160, compact.gear(640).equipmentX(0));
+        assertEquals(-238, compact.gear(640).equipmentX(3));
         assertEquals(-100, compact.heartsLeft());
         assertEquals(104, compact.foodRight());
+    }
+
+    @Test void gearClearsThreadAtFixedHudSizes() {
+        for (int height : new int[]{480, 1080, 1440}) {
+            for (int size = 2; size <= 4; size++) {
+                double unit = Math.min(size, height / 320.0);
+                double width = (height == 480 ? 854 : height == 1080 ? 1920 : 2560) / unit;
+                for (var spacing : HotbarLayout.Spacing.values()) {
+                    var hud = HotbarLayout.fitted(height, 1.6, spacing, width);
+                    var row = hud.gear(width);
+                    assertEquals(spacing.pitch, hud.pitch(), 1e-9);
+                    assertTrue(row.equipmentX(4) - 10 * row.scale() >= 6 - width / 2 - 1e-9);
+                    assertTrue(row.y() + 17 * row.scale() <= hud.base(-hud.threadExtent()) - 5);
+                    assertEquals(26 * row.scale(), row.equipmentX(3) - row.equipmentX(4), 1e-9);
+                }
+            }
+        }
     }
 
     @Test void fullGearFitsNarrowWindows() {
         for (int w = 96; w <= 640; w++) {
             var hud = HotbarLayout.fitted(360, 1.6, HotbarLayout.Spacing.AIRY, w);
             var row = hud.gear(w);
-            assertTrue(row.equipmentX(3) - 10 * row.scale() >= 6 - w / 2.0 - 1e-9);
-            assertTrue(row.offhandX() + 11 * row.scale() <= w / 2.0 - 6 + 1e-9);
-            assertTrue(row.y() < 260 || row.offhandX() + 11 * row.scale() <= hud.slotX(1) - 20 + 1e-9);
+            assertTrue(row.equipmentX(4) - 10 * row.scale() >= 6 - w / 2.0 - 1e-9);
+            assertTrue(row.offhandX() + 10 * row.scale() <= w / 2.0 - 6 + 1e-9);
+            assertTrue(row.y() < 260 || row.offhandX() + 10 * row.scale() <= hud.slotX(1) - 20 + 1e-9);
         }
     }
 
@@ -127,15 +144,15 @@ class HotbarLayoutTest {
                 var hud = HotbarLayout.fitted(sc[1] / sc[2], 1, s, w);
                 assertEquals(s.pitch, hud.pitch(), 1e-9, sc[0] + "x" + sc[1]);
                 // the bottom group (the equipment module's left edge) stays on the screen with a margin
-                assertTrue(w / 2 - (-hud.gear(w).equipmentX(3) + 10) >= 12 - 1e-9, sc[0] + "x" + sc[1] + " " + s);
+                assertTrue(w / 2 - (-hud.gear(w).equipmentX(4) + 10) >= 12 - 1e-9, sc[0] + "x" + sc[1] + " " + s);
                 assertTrue(hud.threadExtent() < w / 2, sc[0] + "x" + sc[1]);
             }
         }
         // 4:3 and 5:4 windows: the wanted spacing is narrowed, never below Compact
         double fourThree = widthGu(1024, 768, 2), fiveFour = widthGu(1280, 1024, 2), portrait = widthGu(600, 900, 2);
         var narrow = HotbarLayout.fitted(384, 1, HotbarLayout.Spacing.AIRY, fourThree);
-        assertTrue(narrow.pitch() > 24 && narrow.pitch() < 30);
-        assertEquals(fourThree / 2 - 12, -narrow.gear(fourThree).equipmentX(3) + 10, 1e-9);
+        assertEquals(24, narrow.pitch());
+        assertTrue(narrow.gear(fourThree).scale() < 1);
         assertEquals(24, HotbarLayout.fitted(512, 1, HotbarLayout.Spacing.AIRY, fiveFour).pitch());
         assertEquals(24, HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.COMFORTABLE, portrait).pitch());
         assertEquals(24, HotbarLayout.fitted(450, 1, HotbarLayout.Spacing.COMPACT, 2000).pitch());

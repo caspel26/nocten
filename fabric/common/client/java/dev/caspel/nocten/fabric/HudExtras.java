@@ -5,6 +5,7 @@ import dev.caspel.nocten.core.EffectPills;
 import dev.caspel.nocten.core.HitFeedback;
 import dev.caspel.nocten.core.LabelLayout;
 import dev.caspel.nocten.core.HotbarLayout;
+import dev.caspel.nocten.core.HotbarLayout.Gear;
 import dev.caspel.nocten.core.MapMath;
 import dev.caspel.nocten.core.MapOptions;
 import dev.caspel.nocten.core.Settings;
@@ -141,29 +142,30 @@ final class HudExtras {
 				: Ui.highContrast() ? Ui.WHITE : c.selection();
 	}
 
-	// One linked row, with the armour value in the leading 16 gu. Keep the 80-gu Studio envelope.
+	// Studio uses the same bounds. Adding a warning grows the box upwards around a fixed row.
 	record GearBox(double x, double y, int width, int height) {}
 
-	private static int pitch(int mask) { return Integer.bitCount(mask) == 4 ? 16 : 20; }
-
-	static GearBox gearBox(HotbarLayout.Gear row, Player p, int mask) {
-		int width = mask == 0 ? 22 : 16 + pitch(mask) * Integer.bitCount(mask);
+	static GearBox gearBox(Gear row, Player p, int mask) {
+		int width = 2 * Gear.RADIUS + Gear.STEP * Integer.bitCount(mask);
 		boolean labels = mask == 0 && p != null && warning(p.getOffhandItem());
 		for (int i = 0; p != null && i < ARMOR.length; i++)
 			if ((mask & (1 << i)) != 0 && warning(p.getItemBySlot(ARMOR[i]))) labels = true;
-		double right = mask == 0 ? row.offhandX() + 11 * row.scale() : row.equipmentX(0) + 10 * row.scale();
-		return new GearBox(right - width * row.scale(), row.y() - 12 * row.scale(), width, labels ? 33 : 24);
+		double first = mask == 0 ? row.offhandX() : row.equipmentX(Integer.bitCount(mask));
+		int top = labels ? 23 : 11;
+		return new GearBox(first - Gear.RADIUS * row.scale(), row.y() - top * row.scale(), width, top + 17);
 	}
 
 	private static void gearRow(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout.Gear row, Themes.Colors c,
 			int cx, double u, int mask, long now) {
 		var box = gearBox(row, p, mask);
 		g.pose().pushMatrix();
-		g.pose().translate(cx + (float) Math.round(box.x() * u), (float) Math.round(box.y() * u));
+		double pixels = mc.getWindow().getGuiScale();
+		g.pose().translate(cx + (float) (Math.round(box.x() * u * pixels) / pixels),
+				(float) (Math.round(row.y() * u * pixels) / pixels));
 		float scale = (float) (u * row.scale());
 		g.pose().scale(scale, scale);
 		int fill = Ui.alpha(Ui.highContrast() ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
-		int step = pitch(mask);
+		int step = Gear.STEP;
 		int slots = mask == 0 ? 1 << HAND : mask;
 		int weakest = -1;
 		double min = 1;
@@ -176,35 +178,33 @@ final class HudExtras {
 			if (left < min) { min = left; weakest = i; }
 		}
 		if (mask != 0 && open > 0) {
-			Ui.rect(g, 8, 21, (box.width() - step / 2 - 8) * open, 1, Ui.link());
+			Ui.rect(g, Gear.RADIUS, 13.5f, (box.width() - 2 * Gear.RADIUS) * open, 1, Ui.link());
 			g.pose().pushMatrix();
-			g.pose().translate(8, 21);
+			g.pose().translate(Gear.RADIUS, 14);
 			g.pose().scale(open, open);
-			crest(g, ItemStack.EMPTY, 0, -10, 8, fill, Ui.link(), false, now);
-			HudBridge.blit(g, ARMOUR_ICON, -4, -18, 8, 8, Ui.WHITE);
+			crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
+			HudBridge.blit(g, ARMOUR_ICON, -4, -22, 8, 8, Ui.WHITE);
 			String value = Integer.toString(p.getArmorValue());
-			Ui.textCenter(g, value, 0, -10, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
-			Ui.diamond(g, 0, 0, 4, Ui.link());
+			Ui.textCenter(g, value, 0, -14, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
 			g.pose().popMatrix();
 		}
-		int x = mask == 0 ? 11 : 16 + step / 2;
+		int x = Gear.RADIUS + (mask == 0 ? 0 : step);
 		for (int bits = slots; bits != 0; bits &= bits - 1) {
 			int i = Integer.numberOfTrailingZeros(bits);
 			ItemStack st = i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]);
 			float amount = crests[i].amount(now);
 			if (amount > 0) {
 				g.pose().pushMatrix();
-				g.pose().translate(x, 21);
+				g.pose().translate(x, 14);
 				g.pose().scale(amount, amount);
-				g.pose().translate(0, -10);
-				crest(g, st, 0, 0, step / 2, fill, Ui.link(), i == weakest, now);
-				int r = step == 16 ? 7 : 8;
-				NoctenHud.item(g, mc, st, -r, -r - 1, r / 8.0, true);
+				g.pose().translate(0, -14);
+				crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
+				NoctenHud.item(g, mc, st, -8, -9, 1, true);
 				if (warning(st)) {
 					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
-					Ui.rect(g, -step / 2, 13, step, 9, fill);
-					Ui.textCenter(g, label, 0, 13, Math.min(0.86f, (step - 1) / Ui.width(label, Ui.STRONG)),
-							Ui.solid(wearColor(c, Durability.level(remaining(st)))), Ui.STRONG);
+					float k = Math.min(0.86f, 19 / Ui.width(label, Ui.STRONG));
+					Ui.text(g, label, -Ui.width(label, Ui.STRONG, k) / 2, -23, k,
+							Ui.solid(wearColor(c, Durability.level(remaining(st)))), Ui.STRONG, true);
 				}
 				g.pose().popMatrix();
 			}
@@ -214,14 +214,15 @@ final class HudExtras {
 	}
 
 	// Shared shield silhouette. The two sloping edges form a single gauge, drained from the right.
-	static void crest(GuiGraphicsExtractor g, ItemStack st, float x, float y, int radius, int fill, int edge,
+	static void crest(GuiGraphicsExtractor g, ItemStack st, float x, float y, boolean hud, int fill, int edge,
 			boolean marked, long now) {
-		int r = radius - 1;
+		int r = Gear.RADIUS - 1;
+		float node = y + (hud ? 14 : 9);
 		Ui.rect(g, x - r + 2, y - 10, 2 * r - 4, 1, edge);
 		Ui.rect(g, x - r + 1, y - 9, 2 * r - 2, 1, fill);
 		Ui.rect(g, x - r, y - 8, 2 * r, 13, fill);
-		for (int j = 0; j < 5; j++) {
-			int w = Math.round(r * (4.5f - j) / 5);
+		for (int j = 0; j < 4; j++) {
+			int w = Math.round(r * (3.5f - j) / 4);
 			Ui.rect(g, x - w, y + 5 + j, 2 * w, 1, fill);
 		}
 		double left = remaining(st);
@@ -232,25 +233,27 @@ final class HudExtras {
 			float end = x + side * r;
 			Ui.bar(g, end - side * 2, y - 9.5f, end, y - 7.5f, 1, edge);
 			Ui.rect(g, end - 0.5f, y - 8, 1, 13, edge);
-			Ui.bar(g, end, y + 5, x, y + 10, 2, track);
+			Ui.bar(g, end, y + 5, x, y + 9, 2, track);
 			if (st.isEmpty() || !st.isDamageableItem()) continue;
 			float t = (float) Math.clamp(2 * left - (side > 0 ? 1 : 0), 0, 1);
 			if (side < 0) {
 				t = Math.max(0.14f, t);
-				Ui.bar(g, end, y + 5, end + r * t, y + 5 + 5 * t, 2, ink);
+				Ui.bar(g, end, y + 5, end + r * t, y + 5 + 4 * t, 2, ink);
 			}
-			else Ui.bar(g, x, y + 10, x + r * t, y + 10 - 5 * t, 2, ink);
+			else Ui.bar(g, x, y + 9, x + r * t, y + 9 - 4 * t, 2, ink);
 		}
 		if (!st.isEmpty() && st.getRarity() != net.minecraft.world.item.Rarity.COMMON) {
 			var color = net.minecraft.network.chat.Style.EMPTY.withColor(st.getRarity().color()).getColor();
 			if (color != null) Ui.diamond(g, x, y - 9, 4, Ui.solid(color.getValue()));
 		}
+		if (hud) Ui.rect(g, x - 0.5f, y + 9, 1, 5, edge);
 		float size = marked || level == Durability.CRIT ? 6 : 4;
 		if (level != Durability.OK && Fx.travel() && Fx.lights())
 			size -= (float) Durability.pulse(level, now / 1000.0, false);
-		Ui.diamond(g, x, y + 10, size, Ui.solid(fill));
-		if (st.isEmpty()) Ui.diamondRing(g, x, y + 10, size, edge);
-		else Ui.diamond(g, x, y + 10, size - 1, ink);
+		if (!hud) size *= 2f / 3f;
+		Ui.diamond(g, x, node, size, Ui.solid(fill));
+		if (st.isEmpty()) Ui.diamondRing(g, x, node, size, edge);
+		else Ui.diamond(g, x, node, size - 1, ink);
 	}
 
 	/** The longest duration seen for each active effect, so a pill's ring can show how much is left. */

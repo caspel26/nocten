@@ -1254,8 +1254,8 @@ final class InventorySkin {
 			int edge = invalid ? pal.danger() : focus ? pal.focus() : visited ? c.structure() : pal.wellRim();
 			int fill = Ui.mix(pal.light() ? c.deep() : pal.well(), pal.link(), hot * 0.22f + flash * 0.25f);
 			if (kind[i] == K_ARMOUR && gidx[i] > 0)
-				Ui.rect(g, sx[i] - 0.5f, sy[i] - 14, 1, 4, Ui.solid(pal.link()));
-			HudExtras.crest(g, sl.getItem(), sx[i], sy[i], 10, Ui.solid(fill), Ui.solid(edge), focus || flash > 0.4f, now);
+				Ui.rect(g, sx[i] - 0.5f, sy[i] - 14, 1, 2, Ui.solid(pal.link()));
+			HudExtras.crest(g, sl.getItem(), sx[i], sy[i], false, Ui.solid(fill), Ui.solid(edge), focus || flash > 0.4f, now);
 			if (focus || visited) Ui.diamond(g, sx[i] - 9, sy[i], focus && keyboard ? 6 : 4, Ui.solid(edge));
 			if (invalid) Ui.spriteF(g, "inventory_invalid", sx[i] - 4, sy[i] - 4, 8, 8, Ui.solid(pal.danger()));
 			g.pose().popMatrix();
