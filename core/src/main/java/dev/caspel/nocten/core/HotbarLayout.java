@@ -16,7 +16,7 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public static final int THREAD_EXTENT = 150;
     /** Widest pitch accepted (Airy). */
     public static final double MAX_PITCH = 30;
-    /** Half-width of the bottom group at {@link #PITCH}: the equipment module's left edge (214 + 8) and a 12-gu margin. */
+    /** Half-width of the bottom group at {@link #PITCH}: the equipment module's left edge (212 + 10) and a 12-gu margin. */
     static final double GROUP_HALF = 234;
 
     /** Hotbar spacing, a per-profile preference. Comfortable is the default. */
@@ -97,10 +97,24 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public double foodY(int food) { return rowY(foodX(food)); }
     public double levelY() { return rowY(0); }
     public double levelBaselineY() { return levelY() + 3.6; }
-    /** Centre x of the offhand item, left of slot 1. */
-    public double offhandX() { return -166 - spread(); }
-    /** Centre x of the first equipment piece (the full set starts further out). */
-    public double equipmentX(boolean fullSet) { return (fullSet ? -252 : -214) - spread(); }
+    /** A level glass row anchored to the thread at the offhand. Index zero is nearest the offhand. */
+    public record Gear(double offhandX, double y, double scale) {
+        public double equipmentX(int index) { return offhandX - (25 + 20 * index) * scale; }
+    }
+
+    public Gear gear(double widthGu) {
+        double room = widthGu / 2 - 6;
+        double right = slotX(1) - 20;
+        // Reserve the entire set even when only one warning is visible.
+        double fit = Math.min(1, (room + right) / 106);
+        if (fit < 0.8) {
+            // Portrait windows: move together above the status rows, clear of the selected slot.
+            fit = Math.clamp(2 * room / 106, 0.01, 1);
+            return new Gear(-room + 95 * fit, 248, fit);
+        }
+        double x = right - 11 * fit;
+        return new Gear(x, base(x) - 14.5, fit);
+    }
 
     public double pennantBase(int slot, boolean absorption, boolean alt, boolean actionBar) {
         return base(slotX(slot)) - 46 - (absorption || alt ? 8 : 0) - (actionBar ? 17 : 0);

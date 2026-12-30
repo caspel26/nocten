@@ -530,12 +530,20 @@ final class NoctenHud {
 
 	/** Item at 16 gu with Nocten's count (Plex, bottom right) and vanilla's durability bar and cooldown. */
 	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) {
+		item(g, mc, st, x, y, u, false);
+	}
+
+	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u, boolean customGauge) {
 		if (st.isEmpty() || hideItems) return;
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale((float) u, (float) u);
 		g.item(st, 0, 0);
-		g.itemDecorations(mc.font, st, 0, 0, "");
+		if (!customGauge) g.itemDecorations(mc.font, st, 0, 0, "");
+		else if (mc.player != null) {
+			float cooldown = mc.player.getCooldowns().getCooldownPercent(st, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+			if (cooldown > 0) g.fill(0, (int) Math.floor(16 * (1 - cooldown)), 16, 16, 0x7FFFFFFF);
+		}
 		g.pose().popMatrix();
 		if (st.getCount() > 1) {
 			String n = Integer.toString(st.getCount());

@@ -1,6 +1,5 @@
 package dev.caspel.nocten.fabric;
 
-import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.Themes;
 import dev.caspel.nocten.core.WidgetOffsets;
 import java.util.List;
@@ -47,17 +46,36 @@ public final class StudioScreen extends Canvas {
 	@Override
 	protected boolean crispHud() { return false; }
 
+	// Studio uses a 360-high canvas even when the bottom HUD has a fixed pixel size.
+	private double gearScale = 1;
+
+	private double offsetScale(String id) {
+		return id.equals("equipment") || id.equals("offhand") ? gearScale : 1;
+	}
+
+	private int[] gearBox(String id) {
+		var profile = NoctenState.settings().active();
+		var row = NoctenHud.layout(360, W / gearScale, profile).gear(W / gearScale);
+		var player = net.minecraft.client.Minecraft.getInstance().player;
+		int mask = 0;
+		if (id.equals("equipment")) {
+			if (player != null) mask = HudExtras.equipment(player, profile.features(), Fx.millis());
+			if (mask == 0) mask = 15; // keep the empty widget selectable
+		}
+		var box = HudExtras.gearBox(row, player, mask);
+		return new int[] {(int) Math.round(W / 2 + box.x() * gearScale), (int) Math.round(360 + (box.y() - 360) * gearScale),
+				(int) Math.round(box.width() * row.scale() * gearScale), (int) Math.round(box.height() * row.scale() * gearScale)};
+	}
+
 	/** Default (offset zero) box of a widget in GUI units: x, y, w, h. */
 	private int[] box(String id, int w, int h) {
 		double u = h / 360.0;
 		int cx = w / 2;
-		HotbarLayout lay = NoctenHud.layout(h, w / u, NoctenState.settings().active());
 		return switch (id) {
+			case "equipment", "offhand" -> gearBox(id);
 			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
 			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
 			case "minimap" -> new int[] {w - (int) ((8 + Minimap.D) * u), (int) (Minimap.defaultTop() * u), (int) (Minimap.D * u), (int) (Minimap.D * u)};
-			case "equipment" -> new int[] {cx + (int) ((lay.equipmentX(false) - 46) * u), (int) ((lay.base(lay.equipmentX(false)) - 24) * u), (int) (80 * u), (int) (20 * u)};
-			case "offhand" -> new int[] {cx + (int) ((lay.offhandX() - 12) * u), (int) ((lay.base(lay.offhandX()) - 26) * u), (int) (24 * u), (int) (24 * u)};
 			default -> new int[] {cx - (int) (70 * u), (int) (58 * u), (int) (140 * u), (int) (28 * u)};
 		};
 	}
@@ -65,7 +83,7 @@ public final class StudioScreen extends Canvas {
 	private int[] placed(String id, int w, int h) {
 		int[] b = box(id, w, h);
 		var o = NoctenState.offsets().get(id);
-		double u = h / 360.0;
+		double u = h / 360.0 * offsetScale(id);
 		return new int[] {b[0] + (int) Math.round(o.dx() * u), b[1] + (int) Math.round(o.dy() * u), b[2], b[3]};
 	}
 
@@ -112,6 +130,7 @@ public final class StudioScreen extends Canvas {
 
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
+		gearScale = NoctenHud.unit(g) * 360 / g.guiHeight();
 		if (nudging && net.minecraft.util.Util.getMillis() - lastNudge > NUDGE_IDLE) endNudges();
 		Themes.Colors c = Ui.colors();
 		int w = Math.round(W), h = 360;
@@ -172,7 +191,7 @@ public final class StudioScreen extends Canvas {
 	private void move(double dx, double dy, boolean snap) {
 		String id = IDS.get(selected);
 		int w = Math.round(W), h = 360;
-		double u = 1;
+		double u = offsetScale(id);
 		var cur = NoctenState.offsets().get(id);
 		double nx = cur.dx() + dx, ny = cur.dy() + dy;
 		if (snap) {
@@ -210,7 +229,8 @@ public final class StudioScreen extends Canvas {
 	protected boolean drag(double x, double y, int button) {
 		if (!dragging) return false;
 		var o = NoctenState.offsets().get(IDS.get(selected));
-		move((startDx + (x - grabX)) - o.dx(), (startDy + (y - grabY)) - o.dy(), true);
+		double scale = offsetScale(IDS.get(selected));
+		move(startDx + (x - grabX) / scale - o.dx(), startDy + (y - grabY) / scale - o.dy(), true);
 		return true;
 	}
 

@@ -53,8 +53,13 @@ final class HudExtras {
 		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
-		if (f.offhand()) at(g, "offhand", u, () -> offhand(g, p, lay, cx, u));
-		if (f.equipment()) at(g, "equipment", u, () -> equipment(g, mc, p, f, lay, c, cx, u, now));
+		var gear = lay.gear(g.guiWidth() / u);
+		if (f.offhand() && !p.getOffhandItem().isEmpty())
+			at(g, "offhand", u, () -> gearRow(g, mc, p, gear, c, cx, u, 0, now));
+		if (f.equipment()) {
+			int mask = equipment(p, f, now);
+			if (mask != 0) at(g, "equipment", u, () -> gearRow(g, mc, p, gear, c, cx, u, mask, now));
+		}
 		if (f.effects()) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, true));
 		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
 		g.pose().popMatrix();
@@ -86,31 +91,7 @@ final class HudExtras {
 		NoctenHud.text(g, t, 12, 10.6, 0.86f, Ui.WHITE, u);
 	}
 
-	private static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) { NoctenHud.item(g, mc, st, x, y, u); }
-
-	private static void offhand(GuiGraphicsExtractor g, Player p, HotbarLayout lay, int cx, double u) {
-		ItemStack st = p.getOffhandItem();
-		if (st.isEmpty()) return;
-		double ox = lay.offhandX();
-		int x = cx + (int) Math.round((ox - 8) * u), y = (int) Math.round((lay.base(ox) - 14.5 - 8) * u);
-		plate(g, x / u - 3, y / u - 3, 22, 22, u, NoctenState.colors(), false);
-		item(g, Minecraft.getInstance(), st, x, y, u);
-	}
-
-	/** The glass plate under an offhand or armour piece: the same pill as the effects, so the left side reads as one family. */
-	private static void plate(GuiGraphicsExtractor g, double x, double y, double w, double h, double u, Themes.Colors c, boolean warn) {
-		boolean hc = Ui.highContrast();
-		int fill = Ui.alpha(hc ? 0xF0 : Ui.tinted(0xB0), Ui.mix(c.background(), c.deep(), 0.4f));
-		int edge = warn ? Ui.alpha(0.7f, c.dangerText()) : Ui.alpha(hc ? 0x90 : Ui.edge(0x1C), 0xFFFFFF);
-		g.pose().pushMatrix();
-		g.pose().scale((float) u, (float) u);
-		Ui.spriteN(g, "pill", (float) x, (float) y, (float) w, (float) h, fill);
-		Ui.spriteN(g, "pill_ring", (float) x, (float) y, (float) w, (float) h, edge);
-		g.pose().popMatrix();
-	}
-
-	private static void equipment(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Features f, HotbarLayout lay, Themes.Colors c,
-			int cx, double u, long now) {
+	static int equipment(Player p, Settings.Features f, long now) {
 		boolean changed = false;
 		for (int i = 0; i < 4; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
@@ -119,30 +100,67 @@ final class HudExtras {
 		}
 		if (changed) equipUntil = now + 4000;
 		boolean timed = now < equipUntil;
-		double cursor = lay.equipmentX(f.fullEquipmentSet()) - 11 + 0; // the pill's left edge of the first piece; the others follow to the left
-		boolean first = true;
-		for (int i = 0; i < 4; i++) {
+		int mask = 0;
+		for (int i = 0; i < ARMOR.length; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
-			if (st.isEmpty()) continue;
-			// the same thresholds as the selected slot's durability ring (core Durability)
-			double left = Durability.left(st.getDamageValue(), st.getMaxDamage());
-			int level = st.isDamageableItem() ? Durability.level(left) : Durability.OK;
-			boolean crit = level != Durability.OK;
-			if (!(crit || timed || f.fullEquipmentSet())) continue;
-			String t = crit || f.fullEquipmentSet() ? Math.round(left * 100) + "%" : null;
-			double tw = t == null ? 0 : Ui.width(t, Ui.STRONG, 0.95f), w = 22 + (t == null ? 0 : tw + 5);
-			double pillLeft = first ? cursor : cursor - w;
-			first = false;
-			cursor = pillLeft - 5;
-			double gx = pillLeft + 11; // the item's centre
-			int x = cx + (int) Math.round((gx - 8) * u), y = (int) Math.round((lay.base(gx) - 14.5 - 8) * u);
-			plate(g, x / u - 3, y / u - 3, w, 22, u, c, crit);
-			item(g, mc, st, x, y, u);
-			if (t != null) {
-				int rgb = level == Durability.CRIT ? c.dangerText() : crit ? c.durabilityLow() : c.structure();
-				float a = crit ? (float) (0.72 + 0.28 * Durability.pulse(level, now / 1000.0, NoctenState.settings().active().reducedMotion())) : 1f;
-				NoctenHud.text(g, t, x / u + 18, y / u + 4.4, 0.95f, Ui.alpha(a, rgb), u);
+			if (!st.isEmpty() && (timed || f.fullEquipmentSet() || warning(st))) mask |= 1 << i;
+		}
+		return mask;
+	}
+
+	private static boolean warning(ItemStack st) {
+		return st.isDamageableItem() && Durability.level(Durability.left(st.getDamageValue(), st.getMaxDamage())) != Durability.OK;
+	}
+
+	// A zero mask denotes the single offhand pill. Armour reads head to feet from left to right.
+	record GearBox(double x, double y, int width, int height) {}
+
+	static GearBox gearBox(HotbarLayout.Gear row, Player p, int mask) {
+		int count = Integer.bitCount(mask);
+		boolean labels = mask == 0 && p != null && warning(p.getOffhandItem());
+		for (int i = 0; p != null && i < ARMOR.length; i++)
+			if ((mask & (1 << i)) != 0 && warning(p.getItemBySlot(ARMOR[i]))) labels = true;
+		double x = mask == 0 ? row.offhandX() - 11 * row.scale() : row.equipmentX(count - 1) - 10 * row.scale();
+		return new GearBox(x, row.y() - 12 * row.scale(), mask == 0 ? 22 : count * 20, labels ? 33 : 24);
+	}
+
+	private static void gearRow(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout.Gear row, Themes.Colors c,
+			int cx, double u, int mask, long now) {
+		var box = gearBox(row, p, mask);
+		boolean hc = Ui.highContrast();
+		g.pose().pushMatrix();
+		g.pose().translate(cx + (float) Math.round(box.x() * u), (float) Math.round(box.y() * u));
+		float scale = (float) (u * row.scale());
+		g.pose().scale(scale, scale);
+		int fill = Ui.alpha(hc ? 255 : Ui.tinted(0xB0), Ui.mix(c.background(), c.deep(), 0.4f));
+		Ui.spriteN(g, "pill", 0, 0, box.width(), box.height(), fill);
+		Ui.spriteN(g, "pill_ring", 0, 0, box.width(), box.height(), hc ? Ui.WHITE : Ui.alpha(Ui.edge(0x24), 0xFFFFFF));
+		if (mask == 0) gearItem(g, mc, p.getOffhandItem(), 11, c, now);
+		else {
+			int x = 10;
+			for (int i = 0; i < ARMOR.length; i++) {
+				if ((mask & (1 << i)) == 0) continue;
+				gearItem(g, mc, p.getItemBySlot(ARMOR[i]), x, c, now);
+				x += 20;
 			}
+		}
+		g.pose().popMatrix();
+	}
+
+	private static void gearItem(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, Themes.Colors c, long now) {
+		boolean gauge = Durability.shown(st.isDamageableItem(), st.getDamageValue(), st.getMaxDamage());
+		NoctenHud.item(g, mc, st, x - 8, 4, 1, gauge);
+		if (!gauge) return;
+		double left = Durability.left(st.getDamageValue(), st.getMaxDamage());
+		int level = Durability.level(left);
+		int rgb = level == Durability.CRIT ? c.dangerText() : level == Durability.LOW ? c.durabilityLow() : c.structure();
+		boolean hc = Ui.highContrast();
+		float a = level == Durability.OK || hc || !Fx.travel() ? 1f : (float) (0.75 + 0.25 * Durability.pulse(level, now / 1000.0, false));
+		Ui.rect(g, x - 7, 20, 14, 1.5f, hc ? Ui.solid(0x555555) : Ui.alpha(0x40, 0xFFFFFF));
+		Ui.rect(g, x - 7, 20, Math.max(1f, (float) (14 * left)), 1.5f, Ui.alpha(a, rgb));
+		if (level != Durability.OK) {
+			String label = Math.max(1, Math.round(left * 100)) + "%";
+			Ui.textCenter(g, label, x, 23, Math.min(0.86f, 16 / Ui.width(label, Ui.STRONG)), Ui.solid(rgb), Ui.STRONG);
 		}
 	}
 
