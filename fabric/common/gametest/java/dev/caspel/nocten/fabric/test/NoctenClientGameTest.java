@@ -1998,6 +1998,53 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		cmd(sp, "gamerule send_command_feedback true");
 	}
 
+
+	/**
+	 * Third-party resource pack check: the pack named in the marker file (a path) is copied into the test's own
+	 * resourcepacks folder (never the player's), selected, and the main screens are captured as pack-*.png. Nothing
+	 * from the pack is stored in the repository; the captures stay out of docs/.
+	 */
+	private static void thirdPartyPack(ClientGameTestContext context, TestSingleplayerContext sp, java.nio.file.Path zip) {
+		java.util.List<String> before = context.computeOnClient(c -> {
+			try { java.nio.file.Files.copy(zip, c.getResourcePackDirectory().resolve(zip.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+			catch (java.io.IOException e) { throw new RuntimeException(e); }
+			var repo = c.getResourcePackRepository();
+			java.util.List<String> was = new java.util.ArrayList<>(repo.getSelectedIds());
+			repo.reload();
+			java.util.List<String> ids = new java.util.ArrayList<>(was);
+			ids.add("file/" + zip.getFileName());
+			check(repo.isAvailable("file/" + zip.getFileName()), "the pack is available");
+			repo.setSelected(ids);
+			return was;
+		});
+		reloadPacks(context);
+		context.setScreen(() -> null);
+		context.waitTicks(20);
+		context.takeScreenshot("pack-hud");
+		lore(context);
+		context.takeScreenshot("pack-lore");
+		context.getInput().pressKey(c -> c.keyInventory);
+		context.waitTicks(30);
+		context.takeScreenshot("pack-inventory");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(10);
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(15);
+		context.takeScreenshot("pack-pause");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen(null));
+		context.waitTicks(15);
+		context.takeScreenshot("pack-settings");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen(null));
+		context.waitTicks(15);
+		context.takeScreenshot("pack-theme");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+		context.waitTicks(45);
+		context.takeScreenshot("pack-onboarding");
+		context.setScreen(() -> null);
+		context.runOnClient(c -> c.getResourcePackRepository().setSelected(before));
+		reloadPacks(context);
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		dev.caspel.nocten.fabric.NoctenState.markOnboarded();
@@ -2049,6 +2096,11 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory
 				inventory(context, sp);
 				inventoryInput(context, sp);
+				return;
+			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-pack-only"))) { // a third-party pack named in the marker file
+				try { thirdPartyPack(context, sp, java.nio.file.Path.of(java.nio.file.Files.readString(java.nio.file.Path.of("..", "..", "nocten-pack-only")).trim())); }
+				catch (java.io.IOException e) { throw new RuntimeException(e); }
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-onboarding-only"))) { // quick iteration on the introduction
