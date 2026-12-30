@@ -3,8 +3,9 @@ package dev.caspel.nocten.core;
 /**
  * Colours of the Nocten inventory, derived from the resolved theme (docs/design/inventory.md, "Material and type").
  * Lilac Nights lands on the study's anchors: surface #201C30 at 93%, well #141321, rim #40384F, outer edge #665A7C,
- * ink #F7F5FC and secondary #D1CCDF. Paper is the proposed light mapping (card #F7F4ED, well #E7E2DA, ink #241F31,
- * secondary #514A5D, links in the theme's secondary); its portal stays dark. High contrast makes the card opaque,
+ * ink #F7F5FC and secondary #D1CCDF. Paper is the light mapping (card #F8F7F5, well #EBE8E1, warm ink #25211B,
+ * secondary #524E46, links in the theme's secondary); its portal is light too (a pale sky over a darker ridge, all
+ * from the theme's own structure and secondary), so nothing on a Paper card falls back to a night tone. High contrast makes the card opaque,
  * outlines every well and keys the focus in white (black on Paper).
  *
  * <p>Every colour is opaque RGB unless named {@code ...A} (alpha 0..255).
@@ -29,6 +30,9 @@ public record InventoryPalette(boolean light, int veil, int veilA, int card, int
 			int card = mix(c.selection(), c.structure(), 0.18f), well = mix(c.selection(), c.structure(), 0.53f);
 			int ink = mix(c.background(), c.deep(), 0.7f), ink2 = mix(ink, c.structure(), 0.25f);
 			if (contrast) { card = 0xFFFFFF; well = 0xF1EEE8; ink = 0x000000; ink2 = 0x2A2533; }
+			portalTop = mix(well, c.structure(), 0.35f);
+			portalBottom = mix(c.structure(), c.secondary(), 0.35f);
+			ridge = mix(c.structure(), c.secondary(), 0.7f);
 			return new InventoryPalette(true, veilRgb, veilA, card, contrast || !blur ? 0xFF : 0xF5, 0xFFFFFF, well,
 				mix(well, ink, contrast ? 0.9f : 0.16f), mix(card, ink, contrast ? 0.9f : 0.14f), mix(card, ink, contrast ? 1f : 0.24f),
 				Themes.Colors.SHADOW, contrast ? 0 : 0x48, ink, ink2, contrast ? 0x2B1960 : c.secondary(), c.highlight(),

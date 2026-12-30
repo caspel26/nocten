@@ -29,6 +29,9 @@ import net.minecraft.client.input.MouseButtonEvent;
  */
 public final class OnboardingScreen extends Canvas {
 	private static final int STEPS = 3;
+	/** Paper's own card and ink (core InventoryPalette's light mapping), for its miniature among the theme cards. */
+	private static final dev.caspel.nocten.core.InventoryPalette PAPER_PAL = dev.caspel.nocten.core.InventoryPalette.of(Themes.PAPER.colors(), true, false, true);
+	private static final int PAPER_CARD = PAPER_PAL.card(), PAPER_INK = PAPER_PAL.ink();
 	private static final String[] TITLES = {"Pick your night", "Shape the HUD", "Try it"};
 	private static final String[] MOODS = {"Violet dusk, the default.", "Warm embers.", "Cold, clear water.", "Orchard green.", "Light, for daytime."};
 	private static final HotbarLayout.Spacing[] SPACINGS = HotbarLayout.Spacing.values();
@@ -274,7 +277,9 @@ public final class OnboardingScreen extends Canvas {
 			if (ft >= READY_MS) finish(true);
 		}
 		float cp = enter(g, card, 0, 12);
-		try { if (card > 0.01f) card(g, c); } finally { leave(g, cp); }
+		// Paper is the light theme: its card is paper with ink on it, like the inventory (Ui's light surface)
+		boolean lit = Ui.light(Ui.paper());
+		try { if (card > 0.01f) card(g, c); } finally { Ui.light(lit); leave(g, cp); }
 	}
 
 	/** The moment after Finish: the mark lands in the theme's colours, a ring leaves it, and the HUD below is yours. */
@@ -311,14 +316,14 @@ public final class OnboardingScreen extends Canvas {
 		float a = anim("card" + step, 1, Ui.PANEL_MS, false);
 		float slide = Ui.reducedMotion() ? 0 : (1 - Ui.ease(a)) * 6;
 		Ui.panel(g, x, y + slide, cw, h);
-		if (Fx.lights()) Fx.glowLine(g, x + 20, y + slide + 0.5f, x + cw - 20, y + slide + 0.5f, 5, Ui.alpha(0.22f, c.structure()));
+		if (Fx.lights()) Fx.glowLine(g, x + 20, y + slide + 0.5f, x + cw - 20, y + slide + 0.5f, 5, Ui.alpha(0.22f, Ui.accent()));
 		float p = 14, ty = y + slide + p;
 		Ui.text(g, (step + 1) + " of " + STEPS + (step == 0 ? " · Welcome to Nocten" : ""), x + p, ty, Ui.SMALL, Ui.link(), Ui.STRONG);
 		float mx = x + cw - p - 12, my = ty - 2; // the emblem in the theme's own colours
-		Ui.spriteF(g, "mark_arcs", mx, my, 12, 12, Ui.solid(c.structure()));
-		Ui.spriteF(g, "mark_base", mx, my, 12, 12, Ui.solid(c.selection()));
-		Ui.spriteF(g, "mark_core", mx, my, 12, 12, Ui.solid(c.selection()));
-		Ui.text(g, TITLES[step], x + p, ty + 10, 1.36f, Ui.WHITE, Ui.TITLE);
+		Ui.spriteF(g, "mark_arcs", mx, my, 12, 12, Ui.solid(Ui.light() ? c.secondary() : c.structure()));
+		Ui.spriteF(g, "mark_base", mx, my, 12, 12, Ui.solid(Ui.light() ? Ui.fg() : c.selection()));
+		Ui.spriteF(g, "mark_core", mx, my, 12, 12, Ui.solid(Ui.light() ? Ui.fg() : c.selection()));
+		Ui.text(g, TITLES[step], x + p, ty + 10, 1.36f, Ui.ink(), Ui.TITLE);
 		float by = ty + 29;
 		for (String l : lines) { Ui.text(g, l, x + p, by, Ui.BODY, Ui.dim(), Ui.STRONG); by += 10.5f; }
 		by += 4;
@@ -328,7 +333,7 @@ public final class OnboardingScreen extends Canvas {
 			default -> { tryStep(g, c, x + p, by, cw - 2 * p); nexusStep(g, c, x + p, by + 46, cw - 2 * p); }
 		}
 		float fy = y + slide + h - 12 - 15;
-		Ui.rect(g, x + p, fy - 8, cw - 2 * p, 0.7f, Ui.alpha(0x38, c.structure()));
+		Ui.rect(g, x + p, fy - 8, cw - 2 * p, 0.7f, Ui.alpha(Ui.light() ? 0x50 : 0x38, Ui.accent()));
 		controls(g, c, x + p, fy, cw - 2 * p);
 	}
 
@@ -360,12 +365,12 @@ public final class OnboardingScreen extends Canvas {
 			Ui.Rect r = new Ui.Rect(bx, y + 2, cwid, chei);
 			if (lift > 0.01f && Fx.lights()) {
 				float glow = (focusRow == 0 && keyboard ? 0.5f : 0.36f) * Ui.ease(lift);
-				Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.8f, Ui.alpha(glow, tc.selection()));
+				Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.8f, Ui.alpha(glow, Ui.light() ? tc.secondary() : tc.selection())); // a white light vanishes on paper
 				Fx.glow(g, bx + cwid / 2, by + chei + 2, cwid * 1.3f, 14, Ui.alpha(glow * 0.8f, tc.structure()));
 			}
-			int bg = paper ? 0xF7F4ED : Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f + 0.08f * lift); // tinted by the thread, so Orchard and Paper read apart from Lilac
-			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.highContrast() ? (on ? Ui.WHITE : Ui.alpha(0x90, 0xFFFFFF))
-				: Ui.alpha(Math.round(0x38 + 0x48 * lift), paper ? 0x241F31 : tc.structure()));
+			int bg = paper ? PAPER_CARD : Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f + 0.08f * lift); // tinted by the thread, so Orchard and Paper read apart from Lilac
+			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.highContrast() ? (on ? Ui.ink() : Ui.alpha(0x90, Ui.fg()))
+				: Ui.alpha(Math.round((Ui.light() ? 0x60 : 0x38) + 0x48 * lift), paper ? PAPER_INK : Ui.light() ? tc.secondary() : tc.structure()));
 			// a miniature HUD: arc thread with the node, four slots, hearts
 			float mid = bx + cwid / 2;
 			Ui.rect(g, bx + 6, by + 6, cwid - 12, 0.7f, Ui.alpha(0x50, tc.structure()));
@@ -377,12 +382,12 @@ public final class OnboardingScreen extends Canvas {
 			Ui.diamond(g, mid, ly - 3.5f, 5.5f, Ui.solid(tc.background()));
 			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 47, 3.6f, Ui.solid(tc.danger()));
 			float nk = Math.min(Ui.SMALL, Ui.SMALL * (cwid - 10) / Ui.width(all[i].displayName(), Ui.TITLE, Ui.SMALL));
-			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(paper ? 0x241F31 : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
+			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(paper ? PAPER_INK : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
 			Fx.restore(pf);
 			themeBoxes[i] = r;
 		}
 		float ny = y + chei + 10;
-		Ui.text(g, all[theme].displayName(), x, ny, Ui.BODY, Ui.WHITE, Ui.TITLE);
+		Ui.text(g, all[theme].displayName(), x, ny, Ui.BODY, Ui.ink(), Ui.TITLE);
 		Ui.text(g, MOODS[theme], x + Ui.width(all[theme].displayName(), Ui.TITLE, Ui.BODY) + 8, ny, Ui.BODY, Ui.dim(), Ui.STRONG);
 		Ui.text(g, "No telemetry. Your settings stay on this computer.", x, ny + 15, Ui.SMALL, Ui.faint(), Ui.STRONG);
 	}
@@ -397,8 +402,8 @@ public final class OnboardingScreen extends Canvas {
 			float lit = anim("layoutLit" + i, on ? 1 : 0, 180, false);
 			if (on && focusRow == 0 && keyboard) Ui.halo(g, bx + cardW / 2, cy + 25, cardW, 50, 1);
 			if (lit > 0.01f) Ui.litFace(g, r.x(), r.y(), r.w(), r.h(), lit);
-			if (lit < 0.99f) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha((1 - lit) * (0x22 / 255f), 0xFFFFFF), Ui.alpha((1 - lit) * (Ui.highContrast() ? 0.56f : 0.25f), 0xFFFFFF));
-			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, on ? Ui.WHITE : Ui.alpha(0.88f, 0xFFFFFF), Ui.TITLE);
+			if (lit < 0.99f) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha((1 - lit) * (Ui.light() ? 0.6f : 0x22 / 255f), Ui.light() ? Ui.glassFill() : 0xFFFFFF), Ui.alpha((1 - lit) * (Ui.highContrast() ? 0.56f : 0.25f), Ui.fg()));
+			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, on ? Ui.ink() : Ui.alpha(0.88f, Ui.fg()), Ui.TITLE);
 			// the help always ends inside the card (it spilled past the border on narrow windows): smaller type if needed
 			float hk = Ui.SMALL;
 			while (hk > 0.66f && 19 + Ui.wrap(LAYOUT_HELP[i], Ui.STRONG, hk, cardW - 10).size() * 8.6f * hk / Ui.SMALL > 48) hk -= 0.04f;
@@ -431,12 +436,12 @@ public final class OnboardingScreen extends Canvas {
 
 	private void check(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, String label, boolean done, String note) {
 		float a = anim("check:" + label, done ? 1 : 0, Ui.TOGGLE_MS, false);
-		Ui.diamondRing(g, x + 5, y + 4, 9, Ui.alpha(0xC0, 0xFFFFFF));
+		Ui.diamondRing(g, x + 5, y + 4, 9, Ui.alpha(0xC0, Ui.fg()));
 		if (a > 0.01f) {
-			Ui.diamond(g, x + 5, y + 4, 9, Ui.alpha(a, c.structure()));
-			Ui.icon2(g, "check", x + 1.5f, y + 0.5f, 7, Ui.alpha(a, c.background()));
+			Ui.diamond(g, x + 5, y + 4, 9, Ui.alpha(a, Ui.accent()));
+			Ui.icon2(g, "check", x + 1.5f, y + 0.5f, 7, Ui.alpha(a, Ui.light() ? Ui.lightPalette().card() : c.background()));
 		}
-		float tw = Ui.text(g, label, x + 14, y, Ui.BODY, done ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+		float tw = Ui.text(g, label, x + 14, y, Ui.BODY, done ? Ui.ink() : Ui.dim(), Ui.STRONG);
 		if (note != null && !done) Ui.text(g, note, x + 14 + tw + 6, y + 0.8f, Ui.SMALL, Ui.faint(), Ui.STRONG);
 	}
 
@@ -450,21 +455,21 @@ public final class OnboardingScreen extends Canvas {
 			float ix = x + pitch * i + pitch / 2;
 			boolean on = nexusOpen && i == nexusCursor;
 			if (on) {
-				Ui.diamond(g, ix, iy + 7, 20, Ui.alpha(0xC0, c.deep()));
-				Ui.diamondRing(g, ix, iy + 7, 20, Ui.solid(c.selection()));
+				Ui.diamond(g, ix, iy + 7, 20, Ui.alpha(0xC0, Ui.light() ? Ui.glassFill() : c.deep()));
+				Ui.diamondRing(g, ix, iy + 7, 20, Ui.solid(Ui.lightTone()));
 			}
 			if (open > 0.01f) Ui.icon(g, NexusController.commandIcon(ClientPrefs.nexusCommand(i)), ix - 6, iy + 1, 12,
-				Ui.alpha(open, on ? c.selection() : Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
-			else Ui.diamond(g, ix, iy + 7, 4, Ui.alpha(0x90, 0xFFFFFF));
+				Ui.alpha(open, on ? Ui.lightTone() : Ui.light() ? Ui.fg() : Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
+			else Ui.diamond(g, ix, iy + 7, 4, Ui.alpha(0x90, Ui.fg()));
 			Ui.textCenter(g, NexusController.keyName(Minecraft.getInstance().options.keyHotbarSlots[i]), ix, iy + 18.5f, 0.62f, Ui.faint(), Ui.STRONG);
 		}
 		String line = nexusResult != null ? nexusResult : nexusOpen ? NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor)) + ": "
 			+ NexusController.commandHelp(ClientPrefs.nexusCommand(nexusCursor)) : "Press " + key + " to open it.";
-		Ui.text(g, line, x, iy + 31, Ui.SMALL, nexusResult != null ? Ui.link() : Ui.WHITE, Ui.STRONG);
+		Ui.text(g, line, x, iy + 31, Ui.SMALL, nexusResult != null ? Ui.link() : Ui.ink(), Ui.STRONG);
 	}
 
 	private static void label(GuiGraphicsExtractor g, String s, float x, float y, boolean focus) {
-		Ui.text(g, s, x, y, Ui.BODY, focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+		Ui.text(g, s, x, y, Ui.BODY, focus ? Ui.ink() : Ui.dim(), Ui.STRONG);
 	}
 
 	/** The Settings segmented choice: text on one shared baseline, the chosen option lit by its underline. */
@@ -481,15 +486,16 @@ public final class OnboardingScreen extends Canvas {
 			Ui.actionLink(g, "← Back", x, y + 3.8f, Ui.BODY, backBox.hit(mx, my));
 		}
 		float tl = x + 52, tw = 46;
-		Ui.line(g, tl - 6, y + 7.5f, tl + tw + 6, y + 7.5f, 0.8f, Ui.alpha(0xB0, c.structure()));
+		Ui.line(g, tl - 6, y + 7.5f, tl + tw + 6, y + 7.5f, 0.8f, Ui.alpha(0xB0, Ui.accent()));
 		for (int i = 0; i < STEPS; i++) {
 			float dx = tl + tw * i / (STEPS - 1);
 			boolean on = i == step;
 			// progress: the step you are on is lit (filled, with its light), the steps done are filled, the rest hollow
-			if (on && Fx.lights()) Fx.glowDiamond(g, dx, y + 7.5f, 22, Ui.alpha(0.45f, c.selection()));
-			Ui.diamond(g, dx, y + 7.5f, on ? 8 : 5, on ? Ui.solid(Ui.mix(c.selection(), 0xFFFFFF, 0.2f)) : i < step ? Ui.solid(c.structure()) : Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
-			if (!on && i > step) Ui.diamondRing(g, dx, y + 7.5f, 5, Ui.solid(c.structure()));
-			if (on && Ui.highContrast()) Ui.diamondRing(g, dx, y + 7.5f, 8, Ui.WHITE);
+			if (on && Fx.lights()) Fx.glowDiamond(g, dx, y + 7.5f, 22, Ui.alpha(Ui.light() ? 0.25f : 0.45f, Ui.lightTone()));
+			int lit = Ui.light() ? Ui.fg() : Ui.mix(c.selection(), 0xFFFFFF, 0.2f);
+			Ui.diamond(g, dx, y + 7.5f, on ? 8 : 5, on ? Ui.solid(lit) : i < step ? Ui.solid(Ui.accent()) : Ui.solid(Ui.light() ? Ui.lightPalette().card() : Ui.mix(c.deep(), c.background(), 0.4f)));
+			if (!on && i > step) Ui.diamondRing(g, dx, y + 7.5f, 5, Ui.solid(Ui.accent()));
+			if (on && Ui.highContrast()) Ui.diamondRing(g, dx, y + 7.5f, 8, Ui.ink());
 			dotBoxes[i] = new Ui.Rect(dx - 6, y, 12, 15);
 		}
 		String next = step == STEPS - 1 ? "Finish" : "Next";

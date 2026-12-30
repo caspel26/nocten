@@ -49,15 +49,31 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
 | Orchard | Highlight (needs 3.0:1) | 10.9 | 8.3 | 5.9 | 3.7 | 6.4 | 10.4 |
 | Orchard | Danger (graphic) (needs 3.0:1) | 7.0 | 5.3 | 3.8 | 2.4 **fail** | 4.1 | 6.7 |
 | Orchard | Danger text (needs 4.5:1) | 9.5 | 7.3 | 5.2 | 3.2 **fail** | 5.6 | 9.1 |
-| Paper | Text (white) (needs 4.5:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 18.1 |
-| Paper | Secondary text (needs 4.5:1) | 15.0 | 12.0 | 8.2 | 5.2 | 8.7 | 15.7 |
-| Paper | Structure (thread) (needs 3.0:1) | 12.7 | 10.1 | 6.9 | 4.4 | 7.3 | 12.1 |
-| Paper | Selection (needs 3.0:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 18.1 |
-| Paper | Highlight (needs 3.0:1) | 11.7 | 9.3 | 6.4 | 4.0 | 6.8 | 11.2 |
-| Paper | Danger (graphic) (needs 3.0:1) | 6.9 | 5.5 | 3.8 | 2.4 **fail** | 4.0 | 6.6 |
-| Paper | Danger text (needs 4.5:1) | 9.4 | 7.5 | 5.1 | 3.2 **fail** | 5.4 | 9.0 |
+| Paper | Text (white) (needs 4.5:1) | 18.9 | 14.6 | 10.2 | 6.4 | 10.9 | 17.9 |
+| Paper | Secondary text (needs 4.5:1) | 15.0 | 11.6 | 8.1 | 5.1 | 8.6 | 15.6 |
+| Paper | Structure (thread) (needs 3.0:1) | 12.7 | 9.8 | 6.8 | 4.3 | 7.3 | 12.0 |
+| Paper | Selection (needs 3.0:1) | 18.9 | 14.6 | 10.2 | 6.4 | 10.9 | 17.9 |
+| Paper | Highlight (needs 3.0:1) | 11.7 | 9.0 | 6.3 | 3.9 | 6.7 | 11.1 |
+| Paper | Danger (graphic) (needs 3.0:1) | 6.9 | 5.3 | 3.7 | 2.3 **fail** | 4.0 | 6.5 |
+| Paper | Danger text (needs 4.5:1) | 9.4 | 7.3 | 5.1 | 3.2 **fail** | 5.4 | 8.9 |
 
 Menu hints use the same opaque secondary colour as descriptions. The minimum menu text scale is 0.86.
+
+**Minimum text size** (2026-12-30, `Ui.legible`): one rule for every Nocten text, in physical pixels of cap height.
+Body text (requested at the body size or larger) never drops below 8 px, smaller text (captions, counts, key labels)
+never below 7 px; `Ui.width` applies the same rule, so centred and right-aligned text stays aligned. At 854x480, GUI
+scale 2 (1.33 px per gu) the body and small sizes sit right on the two floors and the 0.6 to 0.78 captions (Nexus slot
+keys and names, effect amplifiers, the minimap N, marker counts, waypoint distances, compass intercardinals) grow by up
+to a third. The floor raises a size by at most a third, so a window under 480 px tall gets smaller text rather than
+broken layouts. Captions at the floor are drawn in opaque colours (the Nexus slot keys and effect amplifiers used to
+be 75 to 80% alpha). The Theme editor's toy HUD on the title screen stays tiny on purpose (`Ui.textFixed`).
+
+**Paper is the light theme** (2026-12-30): Paper's Glass role was a Lilac-like navy (`#2B2238`); it is now a warm ink
+(`#2D2820`), so the glass that stays dark in Paper (menus, HUD panels, the lore pennant) reads warm instead of night
+blue (the Paper rows above are regenerated; text still passes everywhere it did). Light surfaces take core
+`InventoryPalette`'s light mapping through `Ui.light`: the introduction card in Paper is paper with warm ink (ink on
+card 14.9:1, secondary 7.7:1, links and focus in the theme's secondary 5.9:1), the inventory's model portal is a pale
+sky over a darker ridge (it stayed a night sky before), and the HUD's selected-slot well is the Paper inventory well.
 Across the five presets, links (55% white mixed into the thread) reach at least 4.74:1 on the veil over white.
 Secondary text reaches 5.58:1 on a regular card and 6.82:1 on a selected card over white.
 These calculations cover the preset colours at rest.
@@ -93,7 +109,7 @@ The inventory's colours come from core `InventoryPalette` (docs/design/inventory
 contrast (and the Paper light mapping), the card is composited over its veil over five grounds (black, mid grey, white,
 grass green, pale sky) and the test asserts **4.5:1** for ink, secondary text, links and counts on wells, and **3:1** for
 the focus colour. Lilac Nights lands on the study's anchors (card `#201C30` at 93%, well `#141321`, ink `#F7F5FC`,
-secondary `#D1CCDF`), Paper on its light targets (card `#F7F4ED`, well `#E7E2DA`, ink `#241F31`, secondary `#514A5D`).
+secondary `#D1CCDF`), Paper on its light targets (card `#F7F4ED`, well `#E7E2DA`, warm ink `#25211B`, secondary `#524E46`).
 
 - Item tooltips keep every line's own colour but move it toward the ink until it reads at 4.5:1 on the card
   (`InventorySkin.readable`), so rarity and server colours survive on both the dark and the Paper card.

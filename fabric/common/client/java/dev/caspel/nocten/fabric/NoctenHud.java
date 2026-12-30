@@ -134,6 +134,7 @@ final class NoctenHud {
 		frame++;
 		Settings.Profile prof = NoctenState.settings().active();
 		Ui.sync();
+		try { Ui.pixelsPerGu(unit(g) * mc.getWindow().getGuiScale()); } catch (RuntimeException ignored) { /* no window */ } // the HUD's own Size
 		PrismRuntime.tick();
 		ThemeStyle style = NoctenState.style();
 		// Follow the world: the accent leans toward the time of day, the weather and the dimension (never in the Theme editor)
@@ -278,7 +279,9 @@ final class NoctenHud {
 			g.pose().translate(-nx, -ny);
 		}
 		Ui.diamond(g, nx, ny, strong ? 35 : 33.4f, alpha(lights ? Ui.shade(0.45f) : 1f, c.shadow()));
-		Ui.diamond(g, nx, ny, 30, alpha(lights ? Math.min(1f, 0.84f * (float) style.material().tintScale()) : 1f, c.deep()));
+		// the well under the held item: the glass tone, or on Paper (the light theme) the paper well of its inventory
+		int well = Ui.paper() ? Ui.lightPalette().well() : c.deep();
+		Ui.diamond(g, nx, ny, 30, alpha(lights ? Math.min(1f, (Ui.paper() ? 0.92f : 0.84f) * (float) style.material().tintScale()) : 1f, well));
 		if (lights && (strong || arrival > 0)) Ui.diamond(g, nx, ny, 30, alpha((strong ? .22f : 0) + .12f * arrival, c.selection()));
 		if (square) {
 			if (strong) Ui.diamondRing(g, nx, ny, 32, stroke);

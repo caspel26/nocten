@@ -556,7 +556,7 @@ final class HudExtras {
 		circle(g, icx, icy, 6.2f, ring, 1.1f, Ui.alpha(0.95f, ringRgb));
 		float tx = x + 4 + 13 + 3;
 		Ui.text(g, t, tx, y + 4.1f, 0.86f, Ui.solid(alarm ? c.dangerText() : 0xFFFFFF), Ui.STRONG, true);
-		if (!num.isEmpty()) Ui.text(g, num, tx + tw + 3, y + 5.4f, 0.62f, hc ? Ui.WHITE : Ui.alpha(0xD0, Ui.mix(c.structure(), 0xFFFFFF, 0.5f)), Ui.STRONG, true);
+		if (!num.isEmpty()) Ui.text(g, num, tx + tw + 3, y + 5.4f, 0.62f, hc ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.5f)), Ui.STRONG, true); // a caption: opaque
 	}
 
 	private static final int CIRCLE = 20;

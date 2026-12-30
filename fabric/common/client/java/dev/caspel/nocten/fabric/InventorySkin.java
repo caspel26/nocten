@@ -1114,16 +1114,17 @@ final class InventorySkin {
 	private void portal(GuiGraphicsExtractor g) {
 		Box pr = lay.portal();
 		float x = (float) pr.x(), y = (float) pr.y(), w = (float) pr.w(), h = (float) pr.h();
-		// Backlight the silhouette above the ridge, keeping the sky dark even on Paper.
+		// Backlight the silhouette above the ridge: a night sky, or on Paper a pale one over a darker ridge (core InventoryPalette).
 		Ui.spriteN(g, "inventory_portal_mask", x, y, w, h, Ui.solid(pal.portalTop()));
 		Ui.spriteF(g, "inventory_sky", x, y, w, h, Ui.alpha(palHc ? 255 : 210, pal.portalBottom()));
 		if (Fx.lights()) {
 			Fx.glow(g, x + w / 2, y + h * 0.46f, w, h * 0.88f, Ui.alpha(0x80, pal.glow()));
 			Fx.streak(g, x, y + h * 0.72f, x + w, y + h * 0.72f, 21, Ui.alpha(0x72, pal.sheen()));
 		}
-		Ui.diamondRing(g, x + w * 0.79f, y + h * 0.12f, 5, Ui.WHITE);
-		Ui.diamond(g, x + w * 0.19f, y + h * 0.19f, 3, Ui.WHITE);
-		Ui.diamond(g, x + w * 0.27f, y + h * 0.10f, 1.6f, Ui.WHITE);
+		int star = pal.light() ? Ui.solid(pal.link()) : Ui.WHITE; // white stars vanish in a pale sky
+		Ui.diamondRing(g, x + w * 0.79f, y + h * 0.12f, 5, star);
+		Ui.diamond(g, x + w * 0.19f, y + h * 0.19f, 3, star);
+		Ui.diamond(g, x + w * 0.27f, y + h * 0.10f, 1.6f, star);
 		Ui.spriteF(g, "inventory_ridge", x, y, w, h, Ui.solid(pal.ridge()));
 		Ui.spriteF(g, "inventory_shadow", (float) lay.feetX() - 18, (float) lay.feetY() - 3.5f, 36, 9, Ui.alpha(0xB0, Themes.Colors.SHADOW));
 	}
@@ -1363,7 +1364,7 @@ final class InventorySkin {
 		if (n == null || n.isEmpty()) return;
 		float k = 0.8f, tx = cx + 9.5f - Ui.width(n, Ui.STRONG, k), ty = cy + 6 - 4.2f * k;
 		// white count on a 0.8-gu dark keyline, readable on light (Paper) and dark wells alike
-		int key = Ui.alpha(0xE0, pal != null && pal.light() ? 0x241F31 : 0x0B0910);
+		int key = Ui.alpha(0xE0, pal != null && pal.light() ? pal.ink() : 0x0B0910);
 		for (int d = 0; d < 4; d++) Ui.text(g, n, tx + KEY_X[d], ty + KEY_Y[d], k, key, Ui.STRONG);
 		Ui.text(g, n, tx, ty, k, Ui.WHITE, Ui.STRONG);
 	}

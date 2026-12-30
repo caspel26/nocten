@@ -142,14 +142,17 @@ public final class Fx {
 		seed = seed * 1103515245 + 12345;
 		float jitter = ((seed >>> 16) & 0xFF) / 255f - 0.5f; // -0.5 .. 0.5
 		switch (s) {
+			// Balanced on measured levels (docs/sounds.md, computed, not heard): every sound plays between about -45 and
+			// -54 dBFS RMS. The toasts' samples are about 20 dB quieter than the click (and the game's sounds.json takes
+			// them to 0.4), so they play at full event volume; the clicks come down a little. Event volumes stay <= 1.
 			case HOVER -> play(CLICK_EV, 2.0f + jitter * 0.08f, 0.035f);
-			case CLICK -> play(CLICK_EV, 1.55f + jitter * 0.1f, 0.14f);
-			case ON -> play(CLICK_EV, 1.85f, 0.12f);
-			case OFF -> play(CLICK_EV, 1.45f, 0.12f);
-			case TICK -> play(HAT_EV, 1.6f + jitter * 0.1f, 0.08f);
-			case OPEN -> play(TOAST_IN_EV, 1.25f + jitter * 0.06f, 0.22f);
-			case BACK -> play(TOAST_OUT_EV, 1.35f + jitter * 0.06f, 0.18f);
-			case APPLY -> { play(CHIME_EV, 1.2f, 0.4f); play(BELL_EV, 1.5f, 0.12f); }
+			case CLICK -> play(CLICK_EV, 1.55f + jitter * 0.1f, 0.10f);
+			case ON -> play(CLICK_EV, 1.85f, 0.09f);
+			case OFF -> play(CLICK_EV, 1.45f, 0.09f);
+			case TICK -> play(HAT_EV, 1.6f + jitter * 0.1f, 0.06f);
+			case OPEN -> play(TOAST_IN_EV, 1.25f + jitter * 0.06f, 1.0f);
+			case BACK -> play(TOAST_OUT_EV, 1.35f + jitter * 0.06f, 1.0f);
+			case APPLY -> { play(CHIME_EV, 1.2f, 1.0f); play(BELL_EV, 1.5f, 0.12f); }
 		}
 	}
 

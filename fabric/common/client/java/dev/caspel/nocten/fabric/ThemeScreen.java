@@ -662,9 +662,9 @@ public final class ThemeScreen extends Canvas {
 		int pen = Ui.alpha(Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
 		Ui.glassShape(g, cx - 44, y + 4.4f, 88, 7.6f, pen, Ui.alpha(Ui.edge(0x18), 0xFFFFFF));
 		Ui.diamond(g, cx - 40.6f, y + 8.2f, 2.2f, Ui.solid(c.dangerText()));
-		float nw = Ui.text(g, "DIAMOND SWORD", cx - 38.4f, y + 6, 0.34f, Ui.solid(c.dangerText()), Ui.STRONG);
+		float nw = Ui.textFixed(g, "DIAMOND SWORD", cx - 38.4f, y + 6, 0.34f, Ui.solid(c.dangerText()), Ui.STRONG, false); // a toy, not text to read
 		Ui.rect(g, cx - 38.4f + nw + 1.6f, y + 6, Ui.hair(g, 0.4f), 4, Ui.alpha(0x60, 0xFFFFFF));
-		Ui.text(g, "Sharpness V", cx - 38.4f + nw + 3.4f, y + 6, 0.32f, Ui.solid(c.dangerText()), Ui.STRONG);
+		Ui.textFixed(g, "Sharpness V", cx - 38.4f + nw + 3.4f, y + 6, 0.32f, Ui.solid(c.dangerText()), Ui.STRONG, false);
 		for (int k = 0; k < 10; k++) Ui.diamond(g, cx - 31.5f + k * 2.7f, y + 16.4f, 2.4f, Ui.solid(c.danger()));
 		for (int k = 0; k < 10; k++) Ui.diamond(g, cx + 6 + k * 2.7f, y + 16.4f, 2.4f, Ui.solid(0xE0A050));
 		for (int px = -34; px <= 34; px++) {

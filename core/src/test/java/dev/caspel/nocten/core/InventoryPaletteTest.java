@@ -27,12 +27,18 @@ class InventoryPaletteTest {
 		assertTrue(p.light());
 		assertTrue(dist(p.card(), 0xF7F4ED) <= 10, Integer.toHexString(p.card()));
 		assertTrue(dist(p.well(), 0xE7E2DA) <= 10, Integer.toHexString(p.well()));
-		assertTrue(dist(p.ink(), 0x241F31) <= 10, Integer.toHexString(p.ink()));
-		assertTrue(dist(p.ink2(), 0x514A5D) <= 10, Integer.toHexString(p.ink2()));
+		// warm ink from Paper's own shade roles (it was a Lilac-like navy #241F31 before Paper got its own deep tone)
+		assertTrue(dist(p.ink(), 0x25211B) <= 10, Integer.toHexString(p.ink()));
+		assertTrue(dist(p.ink2(), 0x524E46) <= 10, Integer.toHexString(p.ink2()));
 		assertEquals(Themes.PAPER.colors().secondary(), p.link());
 		assertEquals(0x5E, p.veilA()); // 37%
-		// the portal stays dark
-		assertTrue(Contrast.luminance(p.portalTop()) < 0.05);
+		// the portal is light too: a pale sky over a darker ridge, no night tone on a Paper card
+		assertTrue(Contrast.luminance(p.portalTop()) > 0.6, Integer.toHexString(p.portalTop()));
+		assertTrue(Contrast.luminance(p.ridge()) < Contrast.luminance(p.portalBottom()));
+		assertTrue(Contrast.luminance(p.portalBottom()) < Contrast.luminance(p.portalTop()));
+		// and Paper's dark roles are warm (red >= blue), not the navy of Lilac Nights
+		for (int rgb : new int[] {Themes.PAPER.colors().deep(), Themes.PAPER.colors().background(), p.ink()})
+			assertTrue(((rgb >> 16) & 255) >= (rgb & 255), Integer.toHexString(rgb));
 	}
 
 	@Test void noBlurMeansA75PercentVeilAndOpaqueCards() {

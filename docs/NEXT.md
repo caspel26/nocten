@@ -10,4 +10,4 @@ Open work, most valuable first. Nothing here is claimed as done; see docs/status
 6. **LabyMod**: only the 26.3 dev client was looked at (docs/labymod.md); the packaged addon in a normal launcher profile is unverified.
 7. **Sounds were never listened to; GPU time was never measured** (CPU profile only, see docs/status.md).
 8. From the art critique: glass depth on panels, a richer README hero scene, grouping of the pause rail entries, thread presence in Inventory and Settings.
-9. **Sound levels**: measured in `docs/sounds.md`, OPEN, BACK and the APPLY chime are 22 to 29 dB below CLICK by RMS. Listen, then raise the event volumes in `Fx.sound` if they are too quiet.
+9. **Sound levels**: balanced on the RMS numbers in `docs/sounds.md` (every sound now plays at -44.6 to -53.8 dBFS, the APPLY shimmer layer at -63). Computed, not heard: listen, and retune the event volumes in `Fx.sound` by ear.

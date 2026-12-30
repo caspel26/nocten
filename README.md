@@ -94,6 +94,19 @@ Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) wit
   </tr>
 </table>
 
+### New in this build
+
+<table>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/world/forest.jpg"><img src="docs/assets/ingame/world/forest.jpg" alt="World entry: forest" width="100%"></a><br><strong>World entry</strong> · A title card with transparent pixel-art scenery that builds itself around the name (forest shown; Off, Simple or Full in Settings)</td>
+    <td width="50%"><a href="docs/assets/ingame/world/nether.jpg"><img src="docs/assets/ingame/world/nether.jpg" alt="World entry: Nether" width="100%"></a><br><strong>Per dimension</strong> · Nether, End, ocean, snow, desert, caves and more each get their own scene</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/world/ward.jpg"><img src="docs/assets/ingame/world/ward.jpg" alt="Armour emblem" width="100%"></a><br><strong>Armour</strong> · One diamond whose four edges are your armour pieces; the offhand sits opposite. Five other layouts in Settings</td>
+    <td width="50%"><a href="docs/assets/ingame/world/cooldown.jpg"><img src="docs/assets/ingame/world/cooldown.jpg" alt="Item cooldown" width="100%"></a><br><strong>Cooldowns</strong> · A clockwise wipe clipped to the slot, the seconds left and a soft bloom when ready</td>
+  </tr>
+</table>
+
 <details>
 <summary>Compare health states and resource packs</summary>
 

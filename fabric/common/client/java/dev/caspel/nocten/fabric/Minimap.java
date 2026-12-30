@@ -138,7 +138,7 @@ final class Minimap {
 		int ink = Ui.highContrast() ? 0xFF000000 : Ui.solid(Ui.mix(c.deep(), 0, 0.45f));
 		Ui.diamond(g, nx, ny, 14, ink);
 		Ui.diamond(g, nx, ny, 12.2f, Ui.highContrast() ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.48f)));
-		Ui.textCenter(g, "N", nx, ny - 2.8f, 0.61f, ink, Ui.STRONG);
+		Ui.textCenter(g, "N", nx, ny - 2.8f * Ui.legible(0.61f) / 0.61f, 0.61f, ink, Ui.STRONG); // stays centred when the minimum size raises it
 	}
 
 	/** The player: a small white arrowhead with a dark keyline, pointing the way the player looks. */

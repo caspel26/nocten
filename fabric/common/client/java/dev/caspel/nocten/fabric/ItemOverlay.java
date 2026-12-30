@@ -183,7 +183,7 @@ final class ItemOverlay {
 		float r = shape.radius() * (shape.diamond() ? 0.93f : 0.95f);
 		float th = Math.max(shape == Shape.CREST ? 0.7f : 0.85f, Ui.pixel(g) * 1.2f);
 		int ink = hc ? Ui.WHITE : Ui.alpha(0.95f, accent);
-		int under = hc ? 0 : Ui.alpha(paper ? 0.35f : 0.55f, paper ? 0x241F31 : Ui.colors().shadow());
+		int under = hc ? 0 : Ui.alpha(paper ? 0.35f : 0.55f, paper ? Ui.lightPalette().ink() : Ui.colors().shadow());
 		double hr = shape.diamond() ? diamondRadius(from) : tileRadius(from);
 		float hx = 8 + (float) (Math.sin(from) * hr) * r, hy = 8 - (float) (Math.cos(from) * hr) * r;
 		for (int pass = under == 0 ? 1 : 0; pass < 2; pass++) {
@@ -222,7 +222,7 @@ final class ItemOverlay {
 		// inside the tile's rounded corner (the arc passes about 1 gu outside the glyphs), level with the count's baseline zone
 		float k = 0.62f, x = 1.6f, y = 9.4f;
 		boolean hc = Ui.highContrast();
-		int key = hc ? 0xFF000000 : Ui.alpha(0xD8, paper ? 0x241F31 : 0x0B0910);
+		int key = hc ? 0xFF000000 : Ui.alpha(0xD8, paper ? palette.ink() : 0x0B0910);
 		for (int d = 0; d < 4; d++) Ui.text(g, t, x + KEY_X[d], y + KEY_Y[d], k, key, Ui.STRONG);
 		int ink = hc ? Ui.WHITE : Ui.solid(Ui.mix(paper ? palette.focus() : Ui.colors().selection(), 0xFFFFFF, 0.7f));
 		Ui.text(g, t, x, y, k, ink, Ui.STRONG);

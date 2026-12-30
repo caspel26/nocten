@@ -155,7 +155,7 @@ final class NexusController {
 		Ui.icon(g, ICONS[command], x - s / 2, y - s / 2, s, on ? Ui.solid(c.selection()) : Ui.solid(Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
 		String num = keyName(Minecraft.getInstance().options.keyHotbarSlots[slot - 1]);
 		if (num.length() > 3) num = Integer.toString(slot);
-		Ui.textCenter(g, num, x, y + 7.4f, 0.62f, on ? Ui.WHITE : Ui.alpha(0xC0, 0xFFFFFF), Ui.STRONG);
+		Ui.textCenter(g, num, x, y + 7.4f, 0.62f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG); // a caption: opaque (Ui's minimum-size rule)
 		g.pose().popMatrix();
 	}
 

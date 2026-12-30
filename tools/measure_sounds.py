@@ -20,13 +20,13 @@ def blob(name):
 # Fx.Sound -> (event, sample, sounds.json per-sample volume). Event volume and pitch are copied from Fx.sound().
 SAMPLES = [
     ("HOVER", "ui.button.click", "random/click_stereo", 1.0, 0.035, 2.0),
-    ("CLICK", "ui.button.click", "random/click_stereo", 1.0, 0.14, 1.55),
-    ("ON", "ui.button.click", "random/click_stereo", 1.0, 0.12, 1.85),
-    ("OFF", "ui.button.click", "random/click_stereo", 1.0, 0.12, 1.45),
-    ("TICK", "block.note_block.hat", "note/hat", 1.0, 0.08, 1.6),
-    ("OPEN", "ui.toast.in", "ui/toast/in", 0.4, 0.22, 1.25),
-    ("BACK", "ui.toast.out", "ui/toast/out", 0.4, 0.18, 1.35),
-    ("APPLY a", "block.amethyst_block.chime", "block/amethyst/shimmer", 0.2, 0.4, 1.2),
+    ("CLICK", "ui.button.click", "random/click_stereo", 1.0, 0.10, 1.55),
+    ("ON", "ui.button.click", "random/click_stereo", 1.0, 0.09, 1.85),
+    ("OFF", "ui.button.click", "random/click_stereo", 1.0, 0.09, 1.45),
+    ("TICK", "block.note_block.hat", "note/hat", 1.0, 0.06, 1.6),
+    ("OPEN", "ui.toast.in", "ui/toast/in", 0.4, 1.0, 1.25),
+    ("BACK", "ui.toast.out", "ui/toast/out", 0.4, 1.0, 1.35),
+    ("APPLY a", "block.amethyst_block.chime", "block/amethyst/shimmer", 0.2, 1.0, 1.2),
     ("APPLY b", "block.note_block.chime", "note/icechime", 1.0, 0.12, 1.5),
 ]
 
