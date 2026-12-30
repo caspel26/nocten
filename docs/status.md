@@ -458,3 +458,16 @@ message carries the server's state (health, absorption, effects, invulnerability
 the test prints `[nocten-test] hit seen ...` with the ticks the client needed. Passing: 8 consecutive signals-only runs on
 26.4.1 plus one on 26.3 (with the state dump) and the earlier exact-check runs. Since a rare failure remains possible, a
 re-run of the scenario is the first thing to try if it fails; the printed state tells A from B.
+
+### Review pass (2026-12-30, later)
+
+An independent code review (Claude Opus, read-only) listed 23 findings; the ones fixed:
+- **Data safety** (core `AtomicFiles`, `Settings.loadGuarded`, `WaypointStore`, `ClientPrefs`): a failed read never lets the next save overwrite the file; timestamped backups; a newer `version` stays read-only; fsync before the atomic move with a plain-move fallback; v1 is decided by missing `profile.*` keys. Unit tests: `FileSafetyTest`. `ClientPrefs` / `NoctenState` parts are compile-checked only.
+- **Cost per frame**: tooltip models cached per slot, preview settings and palette cached, inventory geometry cached (CPU p50 still 1.97 to 1.83 ms, switching 3.14 to 3.12 ms: a small gain, measured once).
+- **Input**: a modal swallows typing, scroll and drag; unmapped keys no longer map to letters or arrows.
+- **Map**: the old world is released on disconnect; a failed GPU texture is retried (3 times, 10 s apart).
+- **Introduction**: keeps Reduced motion unless touched; opaque cards with High contrast; footer docked inside the card (no more collision with the lore tooltip).
+- **Content**: the prototype, the LabyMod editor preview and tests now use vanilla items and enchantments only; a real server name and a real pack name were removed from tests. Git history still holds older prototype content (history is not rewritten).
+- **Look**: Orchard (greens) and Paper (warm greys and gold) have their own colours; the thread's light is stronger; every Nocten panel carries a short lit thread with a diamond on its top edge (off with High contrast). Settings wording ("Applies to", "to undo").
+- Not fixed from the review: onboarding only knows keyboard bindings (mouse-bound keys cannot tick step 3); seen items are saved only if the active profile tracks them; deferred inventory close does not check the screen; one bad pack in a Prism scan marks its batch; LabyMod resolves config paths from static initialisers.
+- Independent critique of the screenshots by Gemini (agy) was used for the footer, theme separation and wording; its other ideas (glass refraction, hero scene, grouping pause entries) are not done.
