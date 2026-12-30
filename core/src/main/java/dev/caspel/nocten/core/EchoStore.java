@@ -78,14 +78,6 @@ public final class EchoStore {
 
     /** Written atomically: a crash while saving keeps the previous file. */
     public static void save(Path file, List<EchoSessions.Session> sessions) throws IOException {
-        Path target = file.toAbsolutePath();
-        Files.createDirectories(target.getParent());
-        Path temp = Files.createTempFile(target.getParent(), ".nocten-", ".tmp");
-        try {
-            try (OutputStream out = Files.newOutputStream(temp)) { format(sessions).store(out, "Nocten Echo: local sessions"); }
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        AtomicFiles.write(file, ".nocten-", out -> { format(sessions).store(out, "Nocten Echo: local sessions"); });
     }
 }

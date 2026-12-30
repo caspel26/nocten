@@ -16,7 +16,7 @@ import java.util.Properties;
  * Every waypoint on this computer, for every world, in config/nocten-waypoints.properties. At most {@link #CAPACITY}
  * waypoints in total; one automatic Death waypoint per world (a new death moves it). Writes are atomic (temp file,
  * then move). Reading is forgiving: a bad line is skipped and counted; a file that cannot be read at all is moved
- * aside to {@code <file>.bak} and the store starts empty, so a damaged file never blocks the game or gets overwritten
+ * aside to {@code <file>.bak-<timestamp>} and the store starts empty, so a damaged file never blocks the game or gets overwritten
  * without a copy.
  *
  * <p>One waypoint per property: {@code wp.<n>=world|dimension|x|y|z|colour|flags|name}, where {@code \} and {@code |}
@@ -143,6 +143,10 @@ public final class WaypointStore {
 	}
 
 	// ---- file ----
+	/** Set when the file on disk could not be read and nothing was moved aside, or it is from a newer Nocten: {@link #save} then refuses. */
+	private boolean readOnly;
+	public boolean readOnly() { return readOnly; }
+
 	public static Loaded load(Path file) {
 		WaypointStore s = new WaypointStore();
 		Properties data = new Properties();
@@ -151,10 +155,13 @@ public final class WaypointStore {
 		} catch (NoSuchFileException missing) {
 			return new Loaded(s, 0, null);
 		} catch (IOException | IllegalArgumentException unreadable) {
-			return new Loaded(s, 0, backup(file));
+			return unusable(s, file);
 		}
 		String v = data.getProperty("version", "").strip();
-		if (!v.equals(Integer.toString(VERSION))) return new Loaded(s, 0, backup(file));
+		try {
+			if (Integer.parseInt(v) > VERSION) { s.readOnly = true; return new Loaded(s, 0, null); }
+		} catch (NumberFormatException notANumber) { /* handled below */ }
+		if (!v.equals(Integer.toString(VERSION))) return unusable(s, file);
 		int skipped = 0;
 		// stored in order wp.0, wp.1, ...; gaps and bad lines are skipped, never more than CAPACITY are kept
 		List<Integer> idx = new ArrayList<>();
@@ -172,29 +179,18 @@ public final class WaypointStore {
 		return new Loaded(s, skipped, null);
 	}
 
-	/** Moves an unreadable file aside to {@code <file>.bak}. Returns the backup, or null when that failed too. */
-	private static Path backup(Path file) {
-		Path bak = file.resolveSibling(file.getFileName() + ".bak");
-		try {
-			Files.move(file, bak, StandardCopyOption.REPLACE_EXISTING);
-			return bak;
-		} catch (IOException e) {
-			return null;
-		}
+	/** An unreadable file is moved aside to a timestamped backup; when that fails the store is read-only so the file survives. */
+	private static Loaded unusable(WaypointStore s, Path file) {
+		Path bak = AtomicFiles.moveAside(file);
+		if (bak == null) s.readOnly = true;
+		return new Loaded(s, 0, bak);
 	}
 
 	public void save(Path file) throws IOException {
+		if (readOnly) throw new IOException("the waypoints file could not be read safely, so it is left untouched");
 		Properties data = new Properties();
 		data.setProperty("version", Integer.toString(VERSION));
 		for (int i = 0; i < Math.min(CAPACITY, list.size()); i++) data.setProperty("wp." + i, encode(list.get(i)));
-		Path target = file.toAbsolutePath();
-		Files.createDirectories(target.getParent());
-		Path temp = Files.createTempFile(target.getParent(), ".nocten-waypoints-", ".tmp");
-		try {
-			try (OutputStream out = Files.newOutputStream(temp)) { data.store(out, "Nocten waypoints (local only, never sent anywhere)"); }
-			Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-		} finally {
-			Files.deleteIfExists(temp);
-		}
+		AtomicFiles.write(file, ".nocten-waypoints-", out -> data.store(out, "Nocten waypoints (local only, never sent anywhere)"));
 	}
 }

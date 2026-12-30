@@ -127,14 +127,6 @@ public final class WidgetOffsets {
         Properties data = new Properties();
         data.setProperty("version", "1");
         offsets.forEach((id, o) -> data.setProperty("widget." + id, o.dx() + "," + o.dy()));
-        Path target = file.toAbsolutePath();
-        Files.createDirectories(target.getParent());
-        Path temp = Files.createTempFile(target.getParent(), ".nocten-", ".tmp");
-        try {
-            try (OutputStream out = Files.newOutputStream(temp)) { data.store(out, "Nocten HUD layout"); }
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        AtomicFiles.write(file, ".nocten-", out -> { data.store(out, "Nocten HUD layout"); });
     }
 }

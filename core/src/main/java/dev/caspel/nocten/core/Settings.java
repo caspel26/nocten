@@ -153,13 +153,22 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         } catch (IllegalArgumentException malformed) {
             throw new IOException("Malformed settings properties", malformed);
         }
+        if (data.isEmpty()) return defaults();
         int version;
-        try {
-            version = Integer.parseInt(data.getProperty("version", "1").strip());
-        } catch (NumberFormatException malformed) {
-            throw new IOException("Malformed settings version", malformed);
+        String declared = data.getProperty("version");
+        if (declared == null) {
+            // No version: a file with profile.* keys is already v2; only a file of bare keys is the old v1 layout.
+            boolean v2 = data.stringPropertyNames().stream().anyMatch(k -> k.startsWith("profile."));
+            version = v2 ? VERSION : 1;
+        } else {
+            try {
+                version = Integer.parseInt(declared.strip());
+            } catch (NumberFormatException malformed) {
+                throw new IOException("Malformed settings version", malformed);
+            }
         }
         if (version == 1) migrateV1(data);
+        else if (version > VERSION) throw new NewerVersionException("Settings file is version " + version + ", this Nocten reads up to " + VERSION);
         else if (version != VERSION) throw new IOException("Unsupported settings version: " + version);
 
         Map<String, Profile> profiles = new HashMap<>();
@@ -167,6 +176,31 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             if (validId(id)) profiles.put(id, readProfile(data, id));
         }
         return new Settings(data.getProperty("activeProfile"), profiles);
+    }
+
+    /** The file was written by a newer Nocten: it is left alone and never overwritten. */
+    public static final class NewerVersionException extends IOException {
+        public NewerVersionException(String message) { super(message); }
+    }
+
+    /**
+     * What {@link #loadGuarded} found. {@code readOnly} means the file must not be saved over (its data could not be
+     * read, or it belongs to a newer Nocten); {@code backup} is the copy made of a damaged file, or null.
+     */
+    public record Loaded(Settings settings, boolean readOnly, Path backup, String error) {}
+
+    /** Like {@link #load}, but a failure keeps the user's file: damaged files are copied to a timestamped backup, newer ones stay read-only. */
+    public static Loaded loadGuarded(Path file) {
+        try {
+            return new Loaded(load(file), false, null, null);
+        } catch (NewerVersionException newer) {
+            return new Loaded(defaults(), true, null, newer.getMessage() + "; settings are not saved to protect that file");
+        } catch (IOException | RuntimeException e) {
+            Path bak = AtomicFiles.backupCopy(file);
+            String why = "Could not read settings, using defaults: " + e.getMessage();
+            return bak != null ? new Loaded(defaults(), false, bak, why + " (old file kept as " + bak.getFileName() + ")")
+                    : new Loaded(defaults(), true, null, why + "; settings are not saved to protect the file");
+        }
     }
 
     private static void migrateV1(Properties data) {
@@ -216,17 +250,7 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty("profiles", String.join(",", profiles.keySet().stream().sorted().toList()));
         profiles.forEach((id, profile) -> writeProfile(data, id, profile));
 
-        Path target = file.toAbsolutePath();
-        Files.createDirectories(target.getParent());
-        Path temp = Files.createTempFile(target.getParent(), ".nocten-", ".tmp");
-        try {
-            try (OutputStream output = Files.newOutputStream(temp)) {
-                data.store(output, "Nocten local settings");
-            }
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        AtomicFiles.write(file, ".nocten-", output -> { data.store(output, "Nocten local settings"); });
     }
 
     private static void writeProfile(Properties data, String id, Profile profile) {

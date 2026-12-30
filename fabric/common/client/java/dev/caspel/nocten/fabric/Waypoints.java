@@ -30,7 +30,8 @@ public final class Waypoints {
 		if (store == null) {
 			WaypointStore.Loaded l = WaypointStore.load(FILE);
 			store = l.store();
-			error = l.backup() != null ? "Waypoints could not be read; the old file was kept as " + l.backup().getFileName()
+			error = store.readOnly() ? "Waypoints could not be read safely; the file is left untouched and changes are not saved."
+				: l.backup() != null ? "Waypoints could not be read; the old file was kept as " + l.backup().getFileName()
 				: l.skipped() > 0 ? l.skipped() + (l.skipped() == 1 ? " damaged waypoint was skipped." : " damaged waypoints were skipped.") : null;
 		}
 		return store;

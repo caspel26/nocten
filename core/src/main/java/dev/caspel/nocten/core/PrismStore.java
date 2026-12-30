@@ -108,7 +108,7 @@ public final class PrismStore {
             String v = p.getProperty("server." + i);
             if (v == null) break;
             int eq = v.lastIndexOf('=');
-            if (eq > 0 && s.presets.containsKey(v.substring(eq + 1))) s.servers.put(v.substring(0, eq), v.substring(eq + 1));
+            if (eq > 0 && s.presets.containsKey(v.substring(eq + 1))) s.servers.put(v.substring(0, eq).toLowerCase(Locale.ROOT), v.substring(eq + 1));
         }
         return s;
     }
@@ -128,15 +128,7 @@ public final class PrismStore {
         }
         int j = 0;
         for (var e : servers.entrySet()) p.setProperty("server." + j++, e.getKey() + "=" + e.getValue());
-        Path target = file.toAbsolutePath();
-        Files.createDirectories(target.getParent());
-        Path temp = Files.createTempFile(target.getParent(), ".nocten-prism-", ".tmp");
-        try {
-            try (OutputStream out = Files.newOutputStream(temp)) { p.store(out, "Nocten Prism presets (local only; your pack list is never edited)"); }
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        AtomicFiles.write(file, ".nocten-prism-", out -> { p.store(out, "Nocten Prism presets (local only; your pack list is never edited)"); });
     }
 
     private static List<String> list(String v) {

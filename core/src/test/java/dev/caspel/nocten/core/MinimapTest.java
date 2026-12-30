@@ -94,7 +94,9 @@ class MinimapTest {
 		assertTrue(Files.exists(l.backup()));
 		assertFalse(Files.exists(file));
 		Files.writeString(file, "version=7\n");
-		assertNotNull(WaypointStore.load(file).backup(), "an unknown version is kept aside, not overwritten");
+		WaypointStore.Loaded newer = WaypointStore.load(file);
+		assertTrue(newer.store().readOnly(), "a newer version is left in place and never overwritten");
+		assertTrue(Files.exists(file));
 		assertEquals(0, WaypointStore.load(temp.resolve("missing")).store().size());
 	}
 

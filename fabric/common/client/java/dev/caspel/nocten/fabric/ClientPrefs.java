@@ -3,7 +3,6 @@ package dev.caspel.nocten.fabric;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
@@ -31,12 +30,22 @@ final class ClientPrefs {
 	/** The Theme editor's recent colours, newest first (RGB). */
 	private static final java.util.List<Integer> recent = new java.util.ArrayList<>();
 
+	/** The file could not be read: it was copied to a timestamped backup and is never written over this session. */
+	private static boolean loadFailed;
+
 	private ClientPrefs() {}
 
 	static void load() {
 		servers.clear();
 		Properties p = new Properties();
-		try (var in = Files.newInputStream(FILE)) { p.load(in); } catch (IOException | IllegalArgumentException e) { return; }
+		loadFailed = false;
+		try (var in = Files.newInputStream(FILE)) { p.load(in); }
+		catch (java.nio.file.NoSuchFileException missing) { return; }
+		catch (IOException | IllegalArgumentException e) {
+			loadFailed = true;
+			dev.caspel.nocten.core.AtomicFiles.backupCopy(FILE);
+			return;
+		}
 		shiftOverride = blank(p.getProperty("shift.override"));
 		pulseSeen = blank(p.getProperty("pulse.seen"));
 		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
@@ -54,7 +63,7 @@ final class ClientPrefs {
 			String v = p.getProperty("server." + i);
 			if (v == null) break;
 			int eq = v.lastIndexOf('=');
-			if (eq > 0) servers.put(v.substring(0, eq), v.substring(eq + 1));
+			if (eq > 0) servers.put(v.substring(0, eq).toLowerCase(java.util.Locale.ROOT), v.substring(eq + 1));
 		}
 	}
 
@@ -99,11 +108,9 @@ final class ClientPrefs {
 		if (!r.isEmpty()) p.setProperty("theme.recent", r.toString());
 		int i = 0;
 		for (var e : servers.entrySet()) p.setProperty("server." + i++, e.getKey() + "=" + e.getValue());
+		if (loadFailed) return; // the unreadable file stays as it is
 		try {
-			Files.createDirectories(FILE.getParent());
-			Path tmp = Files.createTempFile(FILE.getParent(), ".nocten-client-", ".tmp");
-			try (var out = Files.newOutputStream(tmp)) { p.store(out, "Nocten client preferences (local only)"); }
-			Files.move(tmp, FILE, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			dev.caspel.nocten.core.AtomicFiles.write(FILE, ".nocten-client-", out -> p.store(out, "Nocten client preferences (local only)"));
 		} catch (IOException ignored) { /* preferences are a convenience */ }
 	}
 

@@ -20,6 +20,8 @@ public final class NoctenState {
 	private static SlotSwitchController controller;
 	/** One error per concern, so a good save of one file never hides the failure of another. */
 	private static String settingsError, layoutError, seenError;
+	/** The settings file could not be read safely (newer version, or damaged and not backed up): never write over it. */
+	private static boolean settingsReadOnly;
 	private static final Path LAYOUT = FabricLoader.getInstance().getConfigDir().resolve("nocten-layout.properties");
 	private static final Path ECHO = FabricLoader.getInstance().getConfigDir().resolve("nocten-echo.properties");
 	private static final Path ONBOARDED = FabricLoader.getInstance().getConfigDir().resolve("nocten-onboarded");
@@ -33,12 +35,10 @@ public final class NoctenState {
 	private NoctenState() {}
 
 	static void load() {
-		try {
-			settings = Settings.load(FILE);
-		} catch (IOException e) {
-			settingsError = "Could not read settings, using defaults: " + e.getMessage();
-			settings = Settings.defaults();
-		}
+		Settings.Loaded loaded = Settings.loadGuarded(FILE);
+		settings = loaded.settings();
+		settingsReadOnly = loaded.readOnly();
+		settingsError = loaded.error();
 		controller = null;
 		try { offsets = WidgetOffsets.load(LAYOUT); } catch (IOException e) { offsets = new WidgetOffsets(); layoutError = "Could not read layout: " + e.getMessage(); }
 		loadEcho();
@@ -301,6 +301,7 @@ public final class NoctenState {
 	}
 
 	private static void saveSettings() {
+		if (settingsReadOnly) return;
 		try { settings.save(FILE); settingsError = null; } catch (IOException e) { settingsError = "Could not save settings: " + e.getMessage(); }
 	}
 

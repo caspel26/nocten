@@ -50,14 +50,6 @@ public final class SeenStore {
         Properties data = new Properties();
         data.setProperty("version", Integer.toString(VERSION));
         data.setProperty("recent", sb.toString());
-        Path target = file.toAbsolutePath();
-        Files.createDirectories(target.getParent());
-        Path temp = Files.createTempFile(target.getParent(), ".nocten-seen-", ".tmp");
-        try {
-            try (OutputStream out = Files.newOutputStream(temp)) { data.store(out, "Nocten: items whose lore you have already read (content hashes only)"); }
-            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        AtomicFiles.write(file, ".nocten-seen-", out -> { data.store(out, "Nocten: items whose lore you have already read (content hashes only)"); });
     }
 }
