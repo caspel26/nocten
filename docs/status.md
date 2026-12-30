@@ -334,7 +334,7 @@ Captures: `docs/assets/ingame/inventory/`.
 - The creative search text is drawn by the native EditBox in the Minecraft font (kept native on purpose).
 - Creative tooltips use the plain item tooltip on 26.4 (vanilla's creative extras such as the tab names in Search are
   missing there); 26.3 uses the creative screen's own lines.
-- Ghost-recipe tooltips on 26.4 and the vanilla effect boxes beside the card are vanilla-styled.
+- Ghost-recipe tooltips on 26.4 are vanilla-styled.
 - Added later (2026-12-30): a 90 ms **close fade** (glass, text and veil; none with Reduced motion; input is ignored while
   it runs, then the screen's own `onClose` runs). The vanilla item icons themselves do not fade (the item renderer takes
   no alpha), so they stay solid until the screen goes. **Slots other mods add** (menu index above 45) get a small glass
@@ -342,9 +342,23 @@ Captures: `docs/assets/ingame/inventory/`.
   widgets; checked in game with client-side fake slots (hover, draw; not clicked, the server has no such slots).
   **Widgets other mods add** to the screen (anything that is not vanilla's slot groups, recipe book or toggle) are drawn
   at the position they chose, above the card, and receive clicks, drags and releases unmapped (checked with a button).
-  They are not re-laid out, so one placed for vanilla's 176-wide panel may sit over the card; only the survival
-  inventory does this (not creative). **Tooltips** with no room beside the card (recipe book open, narrow windows) now sit
-  centred above the slot (below when there is no room) instead of beside the cursor.
+  They are not re-laid out, so one placed for vanilla's 176-wide panel may sit over the card. **Tooltips** with no room
+  beside the card (recipe book open, narrow windows) now sit centred above the slot (below when there is no room)
+  instead of beside the cursor.
+- Added (2026-12-30, second pass): **creative inventory** now also shows the extras tray (the player tab wraps every
+  slot of the player menu with its menu index, so indices above 45 are other mods' slots) and other mods' widgets
+  (drawn and clicked like in survival; the screen's own search box and, on 26.4, its vanilla tab bars are not counted
+  as foreign). **Status effects** are drawn by Nocten (`InventorySkin.drawEffects`): glass pills right of the card
+  with icon, vanilla's name ("Speed II") and time (`MobEffectUtil.formatDuration`), in vanilla's order, red ring for
+  harmful, accent ring for ambient, red time under 10 s; with little room they shrink to icons, and a cut or icon-only
+  pill shows vanilla's hover tooltip (name and time). Vanilla's `EffectsInInventory` is no longer drawn. The **close
+  fade** now covers the item icons with a veil in the well colour (the card colour on the hotbar and the carried
+  stack): `GuiGraphicsExtractor.item`/`fakeItem` take no alpha on 26.3 or 26.4 (checked with javap), so the icons are
+  veiled, not truly faded; the veil squares are visible against the fading wells for the last 30 ms or so.
+  **Tooltips over a slot** (`InventoryLayout.tooltipOver` with `craftingArea()`) try above, below, right, left and
+  never cover the crafting grid, titles or result when one position is clear (unit test); the recipe book's own
+  hover tooltips are still vanilla's and were not repositioned. `finishClose` only runs the screen's `onClose` if that
+  screen is still the open one.
 - Not implemented: the 120 ms focus/thread crossfade (the connector snaps), long-translation
   title/pill collision beyond moving the pills up.
 - Double-click gather, Q, creative middle-click clone and the creative destroy slot are now exercised by the game test

@@ -144,6 +144,25 @@ class InventoryLayoutTest {
 		assertTrue(q[1] >= 40 + 10); // no room above: below
 	}
 
+	@Test void tooltipOverKeepsClearOfTheCraftingArea() {
+		var l = new InventoryLayout(640, 24);
+		var craft = l.craftingArea();
+		// a slot just under the crafting grid: centred above would sit on the grid, so it goes below
+		double sx = 392, sy = craft.bottom() + 14;
+		double[] plain = InventoryLayout.tooltipOver(640, sx, sy, 130, 80);
+		assertTrue(plain[1] < craft.bottom(), "without the area the tooltip sits above, on the grid");
+		double[] p = InventoryLayout.tooltipOver(640, sx, sy, 130, 80, craft);
+		assertTrue(p[1] >= craft.bottom() || p[1] + 80 <= craft.y() || p[0] >= craft.right() || p[0] + 130 <= craft.x(), "clear of the crafting area");
+		// the same slot against the top of the window: above is impossible, below is clear as well
+		double[] q = InventoryLayout.tooltipOver(640, 20, 30, 130, 80, craft);
+		assertTrue(q[0] >= 6 && q[1] >= 6 && q[0] + 130 <= 634 && q[1] + 80 <= 354);
+		// a slot at the left edge beside the grid: sides are tried when above and below both cover it
+		double[] r = InventoryLayout.tooltipOver(640, 330, 110, 200, 200, craft);
+		assertTrue(r[0] + 200 <= craft.x() || r[0] >= craft.right() || r[1] >= craft.bottom() || r[1] + 200 <= craft.y(), "tall tooltip still clear");
+		// a null area is the plain placement
+		assertEquals(plain[1], InventoryLayout.tooltipOver(640, sx, sy, 130, 80, null)[1], E);
+	}
+
 	@Test void connectorFollowsTheStudyCurveFromTheBottomRow() {
 		var l = new InventoryLayout(640, 24);
 		float[] xs = new float[InventoryLayout.CONNECTOR_POINTS], ys = new float[InventoryLayout.CONNECTOR_POINTS];

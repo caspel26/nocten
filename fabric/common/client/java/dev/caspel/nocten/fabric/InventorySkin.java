@@ -29,6 +29,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.MutableComponent;
@@ -36,6 +37,9 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -68,8 +72,6 @@ final class InventorySkin {
 		int leftPos();
 		int topPos();
 		int imageWidth();
-		/** Draws vanilla's status effects as if the container's left/top were {@code left}/{@code top}; true if shown. */
-		boolean drawEffects(GuiGraphicsExtractor g, int mx, int my, int left, int top);
 		/** Draws the native recipe book (survival only). */
 		void drawBook(GuiGraphicsExtractor g, int mx, int my);
 		/** Draws the recipe ghost items at the vanilla slot positions of the current pose. */
@@ -281,7 +283,7 @@ final class InventorySkin {
 				else if (ix >= 9 && ix <= 35) { k = K_STORAGE; gi = ix - 9; }
 				else if (ix >= 36 && ix <= 44) { k = K_HOTBAR; gi = ix - 36; }
 				else if (ix == 45) k = K_OFFHAND;
-				else if (!creative && ix > 45) { k = K_EXTRA; gi = nExtra++; } // another mod's slot: never lose it
+				else if (ix > 45) { k = K_EXTRA; gi = nExtra++; } // another mod's slot (the creative player tab keeps its menu index): never lose it
 			}
 			kind[i] = k;
 			gidx[i] = gi;
@@ -300,12 +302,13 @@ final class InventorySkin {
 		}
 		extras = nExtra;
 		tray = null;
+		effectsMeasure();
 		if (nExtra > 0) {
 			// left of the card, or right of it when the recipe book (or no room) takes the left
 			boolean book = bookBounds() != null;
 			Box left = lay.extrasTray(nExtra, true, 0);
 			boolean useLeft = !book && left.x() > 4.5 && left.right() <= lay.card().x() - 7;
-			double clear = !useLeft && mc.player != null && !mc.player.getActiveEffects().isEmpty() ? 124 / s : 0;
+			double clear = !useLeft && effOn ? effW + 8 : 0;
 			tray = useLeft ? left : lay.extrasTray(nExtra, false, clear);
 			for (int i = 0; i < n; i++) {
 				if (kind[i] != K_EXTRA) continue;
@@ -724,7 +727,13 @@ final class InventorySkin {
 		return 1 - (float) Ease.outCubic(Ease.progress(Fx.millis() - closeAt, 0, CLOSE_MS));
 	}
 
+	/** Opacity outside the close fade: the item veil is drawn at its own strength, not multiplied by the fade. */
+	private float fadeBase = 1;
+	/** Colour of the veil that stands in for the item fade (items cannot take an alpha): the well, or the card off the wells. */
+	private int veilRgb;
+
 	void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		fadeBase = Fx.opacity;
 		float outer = Fx.fade(closeFactor());
 		try {
 			renderBody(g, mouseX, mouseY);
@@ -733,7 +742,7 @@ final class InventorySkin {
 		}
 		if (closeAt >= 0 && !closeSent && Fx.millis() - closeAt >= CLOSE_MS) {
 			closeSent = true;
-			mc.execute(host::finishClose);
+			mc.execute(() -> { if (mc.gui.screen() == host.screen()) host.finishClose(); }); // not if another screen took over meanwhile
 		}
 	}
 
@@ -807,6 +816,7 @@ final class InventorySkin {
 			Slot sl = menu.slots.get(i);
 			if (!sl.isActive()) continue;
 			ItemStack st = sl.getItem();
+			veilRgb = kind[i] == K_HOTBAR ? pal.card() : pal.well();
 			String countOverride = null;
 			if (dragging && contains(drag.nocten$quickCraftSlots(), sl) && drag.nocten$quickCraftSlots().size() > 1) {
 				if (AbstractContainerMenu.canItemQuickReplace(sl, carried, true) && menu.canDragTo(sl)) {
@@ -853,9 +863,7 @@ final class InventorySkin {
 		}
 
 		// ---- vanilla's status effects, beside the card ----
-		int left = Math.round((float) card.right() * s) + 2 - host.imageWidth();
-		boolean effects = mc.player != null && !mc.player.getActiveEffects().isEmpty()
-			&& host.drawEffects(g, mouseX, mouseY, left, Math.round((float) card.y() * s));
+		boolean effects = drawEffects(g);
 
 		// ---- the recipe book, native, beside (or over) the card ----
 		RecipeBookComponent<?> b = book();
@@ -877,12 +885,14 @@ final class InventorySkin {
 		g.pose().scale(s, s);
 		if (insp >= 0 && carried.isEmpty()) tooltip(g, insp, effects || trayRight(), b != null && b.isVisible(), mouseX, mouseY);
 		else if (creative && hoveredIdx < 0) tabTooltip(g);
+		if (effOn && hoverEff >= 0 && hoveredIdx < 0) effectTip(g);
 		// ---- the carried stack: at the pointer, or above the focused slot with the keyboard ----
 		if (!carried.isEmpty()) {
 			ItemStack show = carried;
 			if (dragging && drag.nocten$quickCraftSlots().size() > 1) show = carried.copyWithCount(drag.nocten$quickCraftingRemainder());
 			float cx = (float) px, cy = (float) py;
 			if (keyboard && focus >= 0 && focus < nav.size()) { cx = nav.x(focus) + 2; cy = nav.y(focus) - 4; }
+			veilRgb = pal.card();
 			if (!show.isEmpty()) item(g, show, cx, cy, false, show.getCount() <= 0 ? ChatFormatting.YELLOW + "0" : null, 0);
 		}
 		g.pose().popMatrix();
@@ -891,11 +901,14 @@ final class InventorySkin {
 	// ---- widgets of other mods (degrade gracefully: native position, drawn above, clickable) ----
 	private GuiEventListener foreignDown;
 
-	private static boolean foreign(GuiEventListener c) {
+	private boolean foreign(GuiEventListener c) {
 		if (!(c instanceof AbstractWidget)) return false;
+		if (creative && c == ((InventoryAccess.Creative) host.screen()).nocten$searchBox()) return false; // Nocten places and draws it itself
 		// vanilla's own children of the inventory: slot groups and widgets, the recipe book toggle, the portrait
 		String n = c.getClass().getName();
-		return !n.startsWith("net.minecraft.client.gui.components.inventory.") && !n.startsWith("net.minecraft.client.gui.screens.");
+		// (and the creative screen's own tab bars and buttons, which 26.4 builds from vanilla Tab components)
+		return !n.startsWith("net.minecraft.client.gui.components.inventory.") && !n.startsWith("net.minecraft.client.gui.screens.")
+			&& !(n.startsWith("net.minecraft.") && n.contains("Tab"));
 	}
 
 	private void drawForeign(GuiGraphicsExtractor g, int mx, int my) {
@@ -992,6 +1005,8 @@ final class InventorySkin {
 		g.pose().scale(0.75f, 0.75f);
 		g.item(icon, 0, 0);
 		g.pose().popMatrix();
+		veilRgb = pal.well();
+		veil(g, (float) lay.recipesIconX(), (float) lay.recipesY(), 12);
 		float k = 0.95f;
 		Ui.text(g, label, (float) lay.recipesLabelX(), (float) lay.recipesY() - 4.6f * k, k, Ui.solid(pal.link()), Ui.STRONG);
 		if (keyboard && focused(navId)) focusRing(g, (float) r.x(), (float) r.y(), (float) r.w(), (float) r.h());
@@ -1068,6 +1083,7 @@ final class InventorySkin {
 			float tx = (float) lay.slotX(Group.TAB, c), ty = (float) lay.slotY(Group.TAB, c);
 			boolean hot = Math.abs(px - tx) <= 11 && Math.abs(py - ty) <= 11;
 			if (hot && Fx.lights()) Fx.glow(g, tx, ty, 28, 28, Ui.alpha(0.3f, pal.glow()));
+			veilRgb = pal.card();
 			item(g, tab.getIconItem(), tx, ty, false, "", 0);
 			if (tab == sel) activeX = tx;
 			if (keyboard && focused(N_TAB - t)) focusRing(g, tx - 10.5f, ty - 10.5f, 21, 21);
@@ -1107,6 +1123,8 @@ final class InventorySkin {
 		g.pose().scale(0.75f, 0.75f);
 		g.item(CHEST, 0, 0);
 		g.pose().popMatrix();
+		veilRgb = pal.well();
+		veil(g, ix0 + 6, (float) ib.cy(), 12);
 		Ui.text(g, "Inventory", ix0 + 14, (float) ib.cy() - 4.6f * 0.92f, 0.92f, Ui.solid(pal.ink()), Ui.STRONG);
 		if (keyboard && focused(N_INVENTORY)) focusRing(g, (float) ib.x(), (float) ib.y(), (float) ib.w(), (float) ib.h());
 	}
@@ -1204,6 +1222,23 @@ final class InventorySkin {
 
 	private int selected() { return mc.player == null ? 0 : mc.player.getInventory().getSelectedSlot(); }
 
+	/**
+	 * While the screen fades out: items are drawn by the game without an alpha (GuiGraphicsExtractor.item and fakeItem take
+	 * none), so a veil in the well's colour fades in over each item instead, a {@code size} gu square centred on it.
+	 */
+	private void veil(GuiGraphicsExtractor g, float cx, float cy, float size) {
+		if (closeAt < 0) return;
+		float a = 1 - closeFactor();
+		if (a <= 0.01f) return;
+		float now = Fx.opacity;
+		Fx.opacity = fadeBase;
+		try {
+			Ui.rect(g, cx - size / 2, cy - size / 2, size, size, Ui.alpha(Math.min(1f, a), veilRgb));
+		} finally {
+			Fx.opacity = now;
+		}
+	}
+
 	/** Item at 16 gu centred on (cx, cy), with vanilla's bar and cooldown, and Nocten's count (Plex 7, keyline). */
 	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed) {
 		// a soft light under uncommon, rare and epic stacks (enchanted ones count as at least rare), in the rarity's own colour
@@ -1218,6 +1253,7 @@ final class InventorySkin {
 		if (fake) g.fakeItem(st, 0, 0, seed); else g.item(st, 0, 0, seed);
 		g.itemDecorations(Ui.f(), st, 0, 0, "");
 		g.pose().popMatrix();
+		veil(g, cx, cy, 16);
 		String n = countOverride != null ? countOverride : st.getCount() > 1 ? Integer.toString(st.getCount()) : null;
 		if (n == null || n.isEmpty()) return;
 		float k = 0.8f, tx = cx + 9.5f - Ui.width(n, Ui.STRONG, k), ty = cy + 6 - 4.2f * k;
@@ -1291,6 +1327,129 @@ final class InventorySkin {
 		return ((hud.base((x * s - hudCx) / hudU) - InventoryLayout.HUD_LIFT) * hudU + hudDy) / s + 0.5;
 	}
 
+
+	// ---- status effects: vanilla's list (its data and hover), drawn as glass pills at the right of the card ----
+	private static final float EFF_H = 22, EFF_GAP = 4, EFF_ICON = 12, EFF_COMPACT = 26, EFF_MIN = 64, EFF_MAX = 150;
+	private final List<MobEffectInstance> effs = new ArrayList<>();
+	private final List<String> effName = new ArrayList<>(), effTime = new ArrayList<>();
+	private final List<Float> effPillW = new ArrayList<>();
+	private boolean effOn, effCompact;
+	private float effW, effX, effY, effStep;
+	private int hoverEff = -1;
+	private float[] effHover = new float[0];
+
+	/** Vanilla's name for an effect: its display name and the level for 2 to 10 ("Speed II"). */
+	private static String effectName(MobEffectInstance e) {
+		MutableComponent n = e.getEffect().value().getDisplayName().copy();
+		if (e.getAmplifier() >= 1 && e.getAmplifier() <= 9) n.append(CommonComponents.SPACE).append(Component.translatable("enchantment.level." + (e.getAmplifier() + 1)));
+		return n.getString();
+	}
+
+	/** Lists the player's effects in vanilla's order with their text, and fits the column right of the card. */
+	private void effectsMeasure() {
+		effs.clear();
+		effName.clear();
+		effTime.clear();
+		effPillW.clear();
+		effOn = false;
+		effW = 0;
+		if (mc.player == null || mc.player.getActiveEffects().isEmpty() || mc.level == null) return;
+		effs.addAll(mc.player.getActiveEffects());
+		java.util.Collections.sort(effs);
+		float tick = mc.level.tickRateManager().tickrate();
+		float k1 = 0.95f, k2 = 0.8f, widest = 0;
+		for (MobEffectInstance e : effs) {
+			String n = effectName(e), t = MobEffectUtil.formatDuration(e, 1f, tick).getString();
+			effName.add(n);
+			effTime.add(t);
+			float w = 5 + EFF_ICON + 5 + Math.max(Ui.width(n, Ui.STRONG, k1), Ui.width(t, Ui.STRONG, k2)) + 8;
+			effPillW.add(Math.clamp(w, EFF_MIN, EFF_MAX));
+			widest = Math.max(widest, effPillW.get(effPillW.size() - 1));
+		}
+		float x0 = (float) lay.card().right() + 8, avail = W - 6 - x0;
+		if (avail < EFF_COMPACT) { effs.clear(); return; } // no room: like vanilla, none
+		effCompact = avail < EFF_MIN;
+		effW = effCompact ? EFF_COMPACT : Math.min(widest, avail);
+		effX = x0;
+		effY = (float) lay.card().y();
+		int n = effs.size();
+		float room = 352 - effY;
+		effStep = n <= 1 ? 0 : Math.min(EFF_H + EFF_GAP, (room - EFF_H) / (n - 1));
+		effOn = true;
+		if (effHover.length < n) effHover = new float[n];
+	}
+
+	private float effPillWidth(int i) { return effCompact ? EFF_COMPACT : Math.min(effPillW.get(i), effW); }
+
+	/** Draws the effect pills; true when they are shown (the item tooltip then keeps to the left). */
+	private boolean drawEffects(GuiGraphicsExtractor g) {
+		hoverEff = -1;
+		if (!effOn) return false;
+		g.nextStratum();
+		g.pose().pushMatrix();
+		g.pose().scale(s, s);
+		float k1 = 0.95f, k2 = 0.8f;
+		boolean hc = Ui.highContrast();
+		for (int i = 0; i < effs.size(); i++) {
+			MobEffectInstance e = effs.get(i);
+			float x = effX, y = effY + i * effStep, w = effPillWidth(i);
+			if (px >= x && px < x + w && py >= y && py < y + EFF_H && !bookCovers()) hoverEff = i;
+			effHover[i] = Ui.reducedMotion() ? (i == hoverEff ? 1 : 0) : approachHover(effHover[i], i == hoverEff ? 1 : 0);
+			boolean harmful = !e.getEffect().value().isBeneficial();
+			Ui.spriteN(g, "inventory_stat", x, y, w, EFF_H, Ui.alpha(hc ? 0xFF : 0xE6, pal.well()));
+			if (effHover[i] > 0.01f) Ui.spriteN(g, "inventory_stat", x, y, w, EFF_H, Ui.alpha(0.16f * effHover[i], Ui.colors().structure()));
+			int ring = harmful ? Ui.alpha(hc ? 0xFF : 0xB0, pal.danger()) : e.isAmbient() ? Ui.alpha(0xC0, Ui.colors().structure()) : Ui.alpha(hc ? 0xFF : 0x90, pal.rim());
+			Ui.spriteN(g, "inventory_stat_ring", x, y, w, EFF_H, ring);
+			float ix = effCompact ? x + (w - EFF_ICON) / 2 : x + 5, iy = y + (EFF_H - EFF_ICON) / 2;
+			g.pose().pushMatrix();
+			g.pose().translate(ix, iy);
+			g.pose().scale(EFF_ICON / 18f, EFF_ICON / 18f);
+			int tint = Fx.apply(0xFFFFFFFF);
+			if ((tint >>> 24) != 0) HudBridge.blit(g, effectSprite(e), 0, 0, 18, 18, tint);
+			g.pose().popMatrix();
+			if (effCompact) continue;
+			float tx = x + 5 + EFF_ICON + 5, room = x + w - 6 - tx;
+			Ui.text(g, clip(effName.get(i), Ui.STRONG, k1, room), tx, y + 4.6f, k1, Ui.solid(pal.ink()), Ui.STRONG);
+			boolean low = !e.isInfiniteDuration() && e.getDuration() <= 200;
+			Ui.text(g, clip(effTime.get(i), Ui.STRONG, k2, room), tx, y + 13.2f, k2, low ? Ui.solid(pal.danger()) : Ui.solid(pal.ink2()), Ui.STRONG);
+		}
+		g.pose().popMatrix();
+		return true;
+	}
+
+	private final java.util.Map<net.minecraft.core.Holder<MobEffect>, Identifier> effSprites = new java.util.HashMap<>();
+
+	private Identifier effectSprite(MobEffectInstance e) {
+		Identifier sp = effSprites.get(e.getEffect());
+		if (sp == null) {
+			Identifier id = Identifier.parse(e.getEffect().getRegisteredName());
+			effSprites.put(e.getEffect(), sp = Identifier.fromNamespaceAndPath(id.getNamespace(), "mob_effect/" + id.getPath()));
+		}
+		return sp;
+	}
+
+	/** {@code text} cut with an ellipsis to fit {@code room} gu at scale {@code k}. */
+	private static String clip(String text, Style face, float k, float room) {
+		if (Ui.width(text, face, k) <= room) return text;
+		String t = text;
+		while (t.length() > 1 && Ui.width(t + "\u2026", face, k) > room) t = t.substring(0, t.length() - 1);
+		return t + "\u2026";
+	}
+
+	/** Vanilla's effect tooltip (name and time): shown when the pill is icon-only or its text is cut. */
+	private void effectTip(GuiGraphicsExtractor g) {
+		int i = hoverEff;
+		if (i < 0 || i >= effs.size()) return;
+		float k1 = 0.95f, k2 = 0.8f, room = effPillWidth(i) - 5 - EFF_ICON - 5 - 6;
+		boolean cut = effCompact || Ui.width(effName.get(i), Ui.STRONG, k1) > room || Ui.width(effTime.get(i), Ui.STRONG, k2) > room;
+		if (!cut) return;
+		float w = Math.max(Ui.width(effName.get(i), Ui.STRONG, k1), Ui.width(effTime.get(i), Ui.STRONG, k2)) + 16, h = 26;
+		float x = Math.clamp((float) px - w - 6, 6, Math.max(6, W - 6 - w)), y = Math.clamp((float) py + 8, 6, 354 - h);
+		Ui.glassShape(g, x, y, w, h, Ui.alpha(Math.max(pal.cardA(), 0xF0), pal.card()), Ui.alpha(0xC8, pal.edge()));
+		Ui.text(g, effName.get(i), x + 8, y + 4.2f, k1, Ui.solid(pal.ink()), Ui.STRONG);
+		Ui.text(g, effTime.get(i), x + 8, y + 14.2f, k2, Ui.solid(pal.ink2()), Ui.STRONG);
+	}
+
 	// ---- the tooltip ----
 	private ItemStack tipStack = ItemStack.EMPTY;
 	private int tipHash;
@@ -1322,7 +1481,7 @@ final class InventorySkin {
 		if (kind[i] == K_HOTBAR) y = Math.min(y, sy[i] - 24 - h);
 		boolean beside = x >= lay.card().right() + 6 || x + w <= lay.card().x() - 6;
 		if (!beside) { // neither side has room (recipe book open, narrow window): over the slot, clear of it
-			double[] p = InventoryLayout.tooltipOver(W, sx[i], sy[i], w, h);
+			double[] p = InventoryLayout.tooltipOver(W, sx[i], sy[i], w, h, creative ? null : lay.craftingArea()); // never over the crafting grid when it can be helped
 			x = (float) p[0];
 			y = (float) p[1];
 		}

@@ -232,12 +232,45 @@ public final class InventoryLayout {
 	 * above it (below it when there is no room above), clamped {@code 6} gu inside. Returns {x, y}.
 	 */
 	public static double[] tooltipOver(double width, double sx, double sy, double w, double h) {
-		double x = Math.clamp(sx - w / 2, 6, Math.max(6, width - 6 - w));
-		double y = sy - 16 - h;
-		if (y < 6) y = sy + 16;
-		y = Math.clamp(y, 6, Math.max(6, H - 6 - h));
-		return new double[] {x, y};
+		return tooltipOver(width, sx, sy, w, h, null);
 	}
+
+	/**
+	 * As {@link #tooltipOver(double, double, double, double, double)}, but never over {@code avoid} (the crafting grid
+	 * and result) when another position is possible: above, below, then right and left of the slot, each clamped inside
+	 * the window and kept clear of the slot itself. When every position covers {@code avoid}, the one covering least wins.
+	 */
+	public static double[] tooltipOver(double width, double sx, double sy, double w, double h, Box avoid) {
+		double cx = Math.clamp(sx - w / 2, 6, Math.max(6, width - 6 - w));
+		double cy = Math.clamp(sy - h / 2, 6, Math.max(6, H - 6 - h));
+		double above = sy - 16 - h, below = sy + 16;
+		double[][] tries = {
+			{cx, above < 6 ? below : above},
+			{cx, above < 6 ? above : below},
+			{sx + 16, cy},
+			{sx - 16 - w, cy},
+		};
+		double[] best = null;
+		double bestCover = Double.MAX_VALUE;
+		for (double[] t : tries) {
+			double x = Math.clamp(t[0], 6, Math.max(6, width - 6 - w)), y = Math.clamp(t[1], 6, Math.max(6, H - 6 - h));
+			double cover = avoid == null ? 0 : overlap(x, y, w, h, avoid);
+			// the slot itself must stay visible: a candidate over it only counts as a last resort
+			double onSlot = overlap(x, y, w, h, new Box(sx - HIT / 2, sy - HIT / 2, HIT, HIT));
+			if (onSlot > 0) cover += 1e6 + onSlot;
+			if (cover < bestCover) { bestCover = cover; best = new double[] {x, y}; }
+			if (cover == 0) break;
+		}
+		return best;
+	}
+
+	private static double overlap(double x, double y, double w, double h, Box b) {
+		double ox = Math.min(x + w, b.right()) - Math.max(x, b.x()), oy = Math.min(y + h, b.bottom()) - Math.max(y, b.y());
+		return ox > 0 && oy > 0 ? ox * oy : 0;
+	}
+
+	/** The crafting area, titles and chevron included, which a tooltip placed over a slot keeps clear of. */
+	public Box craftingArea() { return box(344, 76, 84, 68); }
 
 	/** Top of the tooltip ({@code h} tall) for a slot centred at {@code slotY}: 40 gu above it, clamped 6 gu inside. */
 	public static double tooltipY(double slotY, double h) {

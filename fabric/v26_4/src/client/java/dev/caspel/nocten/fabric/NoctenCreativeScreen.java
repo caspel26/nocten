@@ -7,7 +7,6 @@ import net.minecraft.client.gui.components.inventory.SlotGroup;
 import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
-import net.minecraft.client.gui.screens.inventory.EffectsInInventory;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
@@ -19,7 +18,6 @@ import net.minecraft.world.item.ItemStack;
 /** Minecraft 26.4.x shim of the Nocten creative inventory (see {@link NoctenInventoryScreen}). */
 public class NoctenCreativeScreen extends CreativeModeInventoryScreen implements InventorySkin.Host {
 	final InventorySkin skin = new InventorySkin(this, true);
-	private final EffectsInInventory sideEffects = new EffectsInInventory(this);
 
 	public NoctenCreativeScreen(LocalPlayer player, FeatureFlagSet features, boolean operatorTab) { super(player, features, operatorTab); }
 
@@ -28,26 +26,13 @@ public class NoctenCreativeScreen extends CreativeModeInventoryScreen implements
 	@Override public int topPos() { return topPos; }
 	@Override public int imageWidth() { return imageWidth; }
 
-	@Override
-	public boolean drawEffects(GuiGraphicsExtractor g, int mx, int my, int left, int top) {
-		int ol = leftPos, ot = topPos;
-		leftPos = left;
-		topPos = top;
-		try {
-			if (!sideEffects.canSeeEffects()) return false;
-			sideEffects.extractRenderState(g);
-			return true;
-		} finally {
-			leftPos = ol;
-			topPos = ot;
-		}
-	}
-
 	@Override public void drawBook(GuiGraphicsExtractor g, int mx, int my) { }
 	@Override public void drawGhosts(GuiGraphicsExtractor g) { }
 	@Override public List<Component> tooltip(Slot slot, ItemStack stack) { return getTooltipFromItem(minecraft, stack); }
-	@Override public void finishClose() { super.onClose(); }
+	@Override public void finishClose() { if (minecraft.gui.screen() == this) super.onClose(); }
 	@Override public void onClose() { if (!skin.requestClose()) super.onClose(); }
+	@Override public boolean visible(GuiEventListener w) { return ((net.minecraft.client.gui.components.AbstractWidget) w).isVisible(); }
+	@Override public void drawForeign(GuiGraphicsExtractor g, GuiEventListener w, int mx, int my) { ((net.minecraft.client.gui.components.AbstractWidget) w).extractRenderState(g); }
 	@Override public void hovered(Slot slot) { }
 
 	@Override
