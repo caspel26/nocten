@@ -48,6 +48,7 @@ public final class OnboardingScreen extends Canvas {
 		motionBoxes = new Ui.Rect[2], spacingBoxes = new Ui.Rect[3], dotBoxes = new Ui.Rect[STEPS];
 	private Ui.Rect nexusBox;
 	private boolean finished;
+	private double pickedAt = -1e9;
 
 	public OnboardingScreen() { this(null); }
 
@@ -266,7 +267,7 @@ public final class OnboardingScreen extends Canvas {
 		float p0 = 14;
 		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.BODY, cw - 2 * p0);
 		float bodyH = lines.size() * 10.5f; // at most two lines
-		float h = p0 + 29 + bodyH + new float[] {76, 116, 112}[step] + p0;
+		float h = p0 + 29 + bodyH + new float[] {84, 116, 112}[step] + p0;
 		float a = anim("card" + step, 1, Ui.PANEL_MS, false);
 		float slide = Ui.reducedMotion() ? 0 : (1 - Ui.ease(a)) * 6;
 		Ui.panel(g, x, y + slide, cw, h);
@@ -303,7 +304,7 @@ public final class OnboardingScreen extends Canvas {
 	private void themeStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
 		Themes[] all = Themes.values();
 		int n = all.length;
-		float gap = 5, cwid = (w - gap * (n - 1)) / n, chei = 58;
+		float gap = 5, cwid = (w - gap * (n - 1)) / n, chei = 66;
 		for (int i = 0; i < n; i++) {
 			Themes.Colors tc = all[i].colors();
 			boolean on = i == theme;
@@ -318,13 +319,13 @@ public final class OnboardingScreen extends Canvas {
 			// a miniature HUD: arc thread with the node, four slots, hearts
 			float mid = bx + cwid / 2;
 			Ui.rect(g, bx + 6, by + 6, cwid - 12, 0.7f, Ui.alpha(0x50, tc.structure()));
-			for (int k = 0; k < 5; k++) Ui.diamond(g, bx + 9 + k * (cwid - 18) / 4, by + 15, k == 2 ? 0 : 4, Ui.alpha(0xB0, tc.highlight()));
-			float ly = by + 30;
+			for (int k = 0; k < 5; k++) Ui.diamond(g, bx + 9 + k * (cwid - 18) / 4, by + 17, k == 2 ? 0 : 4, Ui.alpha(0xB0, tc.highlight()));
+			float ly = by + 35;
 			Ui.line(g, bx + 5, ly + 2.2f, mid - 7, ly + 0.2f, 0.9f, Ui.solid(tc.structure()));
 			Ui.line(g, mid + 7, ly + 0.2f, bx + cwid - 5, ly + 2.2f, 0.9f, Ui.alpha(0x90, tc.structure()));
 			Ui.diamond(g, mid, ly - 3.5f, 11, Ui.solid(Ui.mix(tc.structure(), 0xFFFFFF, 0.4f)));
 			Ui.diamond(g, mid, ly - 3.5f, 5.5f, Ui.solid(tc.background()));
-			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 40, 3.6f, Ui.solid(tc.danger()));
+			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 47, 3.6f, Ui.solid(tc.danger()));
 			float nk = Math.min(Ui.SMALL, Ui.SMALL * (cwid - 10) / Ui.width(all[i].displayName(), Ui.TITLE, Ui.SMALL));
 			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
 			if (on) Ui.icon2(g, "check", bx + cwid - 11, by + 4, 7, Ui.solid(tc.selection()));
@@ -533,6 +534,7 @@ public final class OnboardingScreen extends Canvas {
 
 	private void pickTheme(int i) {
 		theme = i;
+		pickedAt = Fx.millis();
 		preview();
 		Fx.sound(Fx.Sound.CLICK);
 		narrate(Themes.values()[theme].displayName());
