@@ -30,14 +30,14 @@ public final class PulseScreen extends Canvas {
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		Ui.veil(g, W, H, (int) (0xA0 * reveal(0, 0, 0, 200)));
+		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * reveal(0, 0, 0, Ui.PANEL_MS)));
 		Map<String, List<String>> log = Pulse.changelog();
-		float left = 39, right = W - 39;
+		float left = 39, right = W - left;
 		float hp = enter(g, reveal(0, 0, 0, 240), 0, 6);
-		float tw = Ui.text(g, "What's new", left, 43, Ui.H1, Ui.WHITE, Ui.TITLE);
+		float tw = Ui.header(g, "What's new", left, 43);
 		float x = left + tw + 10;
-		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.WHITE, Ui.STRONG) + 10;
-		Ui.textRight(g, "Read from the mod, never online", right, 45, 1f, Ui.dim(), Ui.STRONG);
+		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
+		Ui.textRight(g, "Read from the mod, never online", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		leave(g, hp);
 
 		// The thread: one peak per release, oldest on the left; the running release is the tall lit one.
@@ -63,14 +63,7 @@ public final class PulseScreen extends Canvas {
 		}
 		for (int i = 0; i < n; i++) {
 			if (px[i] < edge - 5) continue;
-			if (i == focus) {
-				Ui.diamond(g, px[i], py[i], 12, Ui.alpha(0xA0, c.shadow()));
-				Ui.diamond(g, px[i], py[i], 10, Ui.solid(c.structure()));
-				Ui.diamondRing(g, px[i], py[i], 10, Ui.WHITE);
-			} else {
-				Ui.diamond(g, px[i], py[i], 6, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
-				Ui.diamondRing(g, px[i], py[i], 6, Ui.solid(c.structure()));
-			}
+			Ui.timelineNode(g, px[i], py[i], i == focus);
 			Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 		}
 		if (n == 0) Ui.textCenter(g, "No changelog in this build", (left + right) / 2, base + 9, 1f, Ui.dim(), Ui.STRONG);
@@ -80,12 +73,12 @@ public final class PulseScreen extends Canvas {
 		float fp = enter(g, reveal(2, 240, 0, 260), 0, 6);
 		prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
 		nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
-		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
-		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
+		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? prevBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
+		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? nextBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
 		List<String> lines = n == 0 ? List.of() : log.get(versions.get(focus));
 		if (n > 0) {
 			float fx = left + 40;
-			fx += Ui.text(g, "Nocten " + versions.get(focus), fx, fy - 1.8f, Ui.H1, Ui.WHITE, Ui.TITLE) + 8;
+			fx += Ui.section(g, "Nocten " + versions.get(focus), fx, fy - 1) + Ui.PAD;
 			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
 			if (versions.get(focus).equals(Pulse.release())) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
@@ -102,9 +95,7 @@ public final class PulseScreen extends Canvas {
 			leave(g, lp);
 		}
 		float by = Math.max(ly + 8, fy + 27 + 4 * 18 + 6);
-		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.text(g, "Esc", left + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
-		backBox = new Ui.Rect(left - 2, by - 3, 40, 14);
+		backBox = Ui.backLink(g, left, by, mx, my);
 	}
 
 	@Override

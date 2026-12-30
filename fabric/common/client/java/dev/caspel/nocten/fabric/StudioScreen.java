@@ -159,16 +159,17 @@ public final class StudioScreen extends Canvas {
 			float tx = b[0] + 3, ty = b[1] - 6;
 			for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { ty = b[1] + b[3] - 6; break; }
 			tags.add(new float[] {tx, ty, lw});
-			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
+			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
 			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			leave(g, bp);
 		}
 		// Tool panel, top left inside the safe area.
 		float px = m + 8, py = m + 30, pw = 168, ph = 84;
 		float tp = enter(g, reveal(IDS.size() + 1, 120, 45, 260), -10, 0);
-		Ui.glass(g, px, py, pw, ph);
+		Ui.panel(g, px, py, pw, ph);
 		Ui.icon(g, "studio", px + 9, py + 8, 13, Ui.solid(c.structure()));
-		Ui.text(g, "HUD Studio", px + 27, py + 9, Ui.H2, Ui.WHITE, Ui.TITLE);
+		Ui.section(g, "HUD Studio", px + 27, py + 9);
+		Ui.hairline(g, px + Ui.PAD, py + 22, pw - 2 * Ui.PAD);
 		float nw = Ui.text(g, NAMES[selected], px + 9, py + 27, 1f, Ui.link(), Ui.STRONG);
 		var o = NoctenState.offsets().get(IDS.get(selected));
 		long ox = Math.round(o.dx()), oy = Math.round(o.dy());

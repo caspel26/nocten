@@ -47,20 +47,20 @@ public final class EchoScreen extends Canvas {
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		Ui.veil(g, W, H, (int) (0xA0 * reveal(0, 0, 0, 200)));
+		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * reveal(0, 0, 0, Ui.PANEL_MS)));
 		List<EchoSessions.Session> list = NoctenState.echo();
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
-		float left = 39, right = W - 39;
+		float left = 39, right = W - left;
 		float hp = enter(g, reveal(0, 0, 0, 240), 0, 6);
-		float tw = Ui.text(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43, Ui.H1, Ui.WHITE, Ui.TITLE);
+		float tw = Ui.header(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43);
 		float x = left + tw + 10;
 		if (!list.isEmpty()) {
-			x += Ui.text(g, list.size() + (list.size() == 1 ? " session" : " sessions"), x, 45, 1f, Ui.WHITE, Ui.STRONG) + 10;
-			// "Clear  C", in the same pattern as "Back  Esc"
-			float cw = Ui.text(g, "Clear", x, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-			cw += Ui.text(g, "C", x + cw + 5, 45.6f, Ui.BODY, Ui.link(), Ui.STRONG) + 5;
-			clearBox = new Ui.Rect(x - 3, 41, cw + 6, 14);
+			x += Ui.text(g, list.size() + (list.size() == 1 ? " session" : " sessions"), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
+			float cw = Ui.width("Clear", Ui.STRONG, Ui.BODY);
+			clearBox = new Ui.Rect(x - 3, 41, cw + 11 + Ui.width("C", Ui.STRONG, Ui.BODY), 14);
+			Ui.actionLink(g, "Clear", x, 45.6f, Ui.BODY, clearBox.hit(mx, my));
+			Ui.text(g, "C", x + cw + 5, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		} else clearBox = null;
 		Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		leave(g, hp);
@@ -92,15 +92,7 @@ public final class EchoScreen extends Canvas {
 		}
 		for (int i = 0; i < n; i++) {
 			if (px[i] < edge - 5) continue;
-			boolean on = i == focus;
-			if (on) {
-				Ui.diamond(g, px[i], py[i], 12, Ui.alpha(0xA0, c.shadow()));
-				Ui.diamond(g, px[i], py[i], 10, Ui.solid(c.structure()));
-				Ui.diamondRing(g, px[i], py[i], 10, Ui.WHITE);
-			} else {
-				Ui.diamond(g, px[i], py[i], 6, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
-				Ui.diamondRing(g, px[i], py[i], 6, Ui.solid(c.structure()));
-			}
+			Ui.timelineNode(g, px[i], py[i], i == focus);
 		}
 		Ui.diamond(g, right, base + 0.5f, 3, Ui.solid(c.structure()));
 		Ui.textCenter(g, DAY.format(Instant.ofEpochMilli(t0)), left + 20, base + 9, 1f, Ui.dim(), Ui.STRONG);
@@ -111,15 +103,17 @@ public final class EchoScreen extends Canvas {
 		float fp = enter(g, reveal(2, 240, 0, 260), 0, 6);
 		prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
 		nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
-		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
-		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? Ui.WHITE : Ui.faint(), Ui.STRONG);
+		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? prevBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
+		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? nextBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
 		if (n == 0) Ui.text(g, "Sessions appear here after you leave a world or server.", left + 40, fy, 1f, Ui.WHITE, Ui.STRONG);
 		else {
 			EchoSessions.Session e = list.get(focus);
 			float fx = left + 40;
-			fx += Ui.text(g, e.label(), fx, fy - 1.8f, Ui.H1, Ui.WHITE, Ui.TITLE) + 8;
-			fx += Ui.text(g, duration(e), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
-			Ui.text(g, WHEN.format(Instant.ofEpochMilli(start(e))), fx, fy, 1f, Ui.dim(), Ui.STRONG);
+			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
+			float room = right - fx - Ui.width(d, Ui.STRONG) - Ui.width(when, Ui.STRONG) - 2 * Ui.PAD;
+			fx += Ui.section(g, Ui.fitLabel(e.label(), Ui.TITLE, Ui.H2, room), fx, fy - 1) + Ui.PAD;
+			fx += Ui.text(g, d, fx, fy, 1f, Ui.WHITE, Ui.STRONG) + Ui.PAD;
+			Ui.text(g, when, fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
 		Ui.hairline(g, left, fy + 15, right - left);
 		leave(g, fp);
@@ -131,17 +125,17 @@ public final class EchoScreen extends Canvas {
 			float cx = left + (i % 2) * (colW + 20), cy = fy + 27 + (i / 2) * 18;
 			boolean on = i == focus;
 			float lp = enter(g, reveal(i, 320, 45, 260), 10, 0);
-			Ui.text(g, e.label(), cx, cy, 1f, on ? Ui.WHITE : Ui.alpha(0xF0, 0xFFFFFF), Ui.STRONG);
 			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
+			float room = colW - Ui.width(d, Ui.STRONG) - Ui.width(when, Ui.STRONG) - Ui.GUTTER - Ui.PAD;
+			String label = Ui.fitLabel(e.label(), Ui.STRONG, 1f, room);
+			float labelWidth = Ui.text(g, label, cx, cy, 1f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			Ui.textRight(g, d, cx + colW, cy, 1f, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
 			Ui.textRight(g, when, cx + colW - Ui.width(d, Ui.STRONG) - 12, cy, 1f, Ui.dim(), Ui.STRONG);
-			if (on) Ui.rect(g, cx, cy + 10.4f, Ui.width(e.label(), Ui.STRONG), 1, Ui.solid(c.structure()));
+			if (on) Ui.rect(g, cx, cy + 10.4f, labelWidth, 1, Ui.solid(c.structure()));
 			leave(g, lp);
 		}
 		float by = fy + 27 + 4 * 18 + 6;
-		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.text(g, "Esc", left + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
-		backBox = new Ui.Rect(left - 2, by - 3, 40, 14);
+		backBox = Ui.backLink(g, left, by, mx, my);
 	}
 
 	@Override

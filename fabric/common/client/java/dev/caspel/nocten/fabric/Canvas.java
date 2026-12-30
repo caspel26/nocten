@@ -360,7 +360,7 @@ abstract class Canvas extends NoctenScreen {
 		var lines = Ui.wrap(modalBody, Ui.STRONG, Ui.BODY, w - 24);
 		float h = 40 + lines.size() * 10.5f + 20, y = H / 2 - h / 2 - 30 + (1 - a) * (Ui.reducedMotion() ? 0 : 6);
 		Ui.panel(g, x, y, w, h);
-		Ui.text(g, modalTitle, x + 12, y + 11, Ui.H2, Ui.WHITE, Ui.TITLE);
+		Ui.section(g, modalTitle, x + 12, y + 11);
 		float ty = y + 27;
 		for (String l : lines) { Ui.text(g, l, x + 12, ty, Ui.BODY, Ui.dim(), Ui.STRONG); ty += 10.5f; }
 		float bx = x + w - 12;
@@ -369,8 +369,7 @@ abstract class Canvas extends NoctenScreen {
 			bx -= bw;
 			Ui.Rect r = new Ui.Rect(bx, y + h - 22, bw, 15);
 			boolean on = i == modalFocus || r.hit(mx, my);
-			Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(i == 0 ? 0xF0 : 0x80, i == 0 ? Ui.colors().highlight() : Ui.mix(Ui.colors().background(), Ui.colors().deep(), 0.4f)),
-				Ui.alpha(on ? 0xC0 : 0x40, 0xFFFFFF));
+			Ui.buttonSurface(g, r, i == 0, on);
 			Ui.text(g, modalButtons[i], bx + 7, r.y() + 3.8f, Ui.BODY, i == 0 ? Ui.solid(Ui.colors().background()) : Ui.WHITE, Ui.STRONG);
 			if (i == modalFocus) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
 			modalBoxes.add(0, r);

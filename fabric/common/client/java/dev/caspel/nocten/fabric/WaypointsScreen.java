@@ -49,12 +49,12 @@ public final class WaypointsScreen extends Canvas {
 		Minecraft mc = Minecraft.getInstance();
 		List<Integer> idx = list();
 		selected = Math.clamp(selected, 0, Math.max(0, idx.size() - 1));
-		float left = Math.max(16, W / 2 - COL / 2 - 40), right = left + COL;
-		float tw = Ui.text(g, "Waypoints", left, 30, Ui.H1, Ui.WHITE, Ui.TITLE);
+		float left = Math.max(Ui.MARGIN, W / 2 - COL / 2 - 40), right = left + COL;
+		float tw = Ui.header(g, "Waypoints", left, 30);
 		String sub = idx.isEmpty() ? "None in this world yet" : idx.size() + (idx.size() == 1 ? " waypoint in this world" : " waypoints in this world");
 		Ui.text(g, sub, left + tw + 10, 32.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		Ui.textRight(g, "Kept on this computer only", right, 32.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.hairline(g, left, 48, COL);
+		Ui.hairline(g, left, 46, COL);
 		rows.clear();
 		if (idx.isEmpty()) {
 			String key = NoctenClient.addWaypoint == null || NoctenClient.addWaypoint.isUnbound() ? "the Add a waypoint key"
@@ -72,10 +72,7 @@ public final class WaypointsScreen extends Canvas {
 			double[] sp = spring(bandY, bandV, target, 34, dt);
 			bandY = sp[0];
 			bandV = sp[1];
-			if (Fx.lights()) Fx.glow(g, left + 30, (float) bandY, 120, 32, Ui.alpha(0.16f, c.structure()));
-			Ui.glassShape(g, left, (float) bandY - ROW_H / 2 + 1, COL, ROW_H - 2, Ui.alpha(Ui.highContrast() ? 0.3f : 0.12f, c.selection()),
-				Ui.alpha(Ui.highContrast() ? 0x90 : 0x22, 0xFFFFFF));
-			Ui.rect(g, left, (float) bandY - ROW_H / 2 + 5, 1.6f, ROW_H - 10, Ui.solid(c.structure()));
+			Ui.selectedRow(g, left, (float) bandY, COL, ROW_H);
 		}
 		var p = mc.player;
 		for (int i = scroll; i < Math.min(idx.size(), scroll + visible); i++) {
@@ -87,26 +84,28 @@ public final class WaypointsScreen extends Canvas {
 			Ui.diamond(g, left + 10, cy, 9.4f, Ui.alpha(Ui.shade(0.7f) * a, c.shadow()));
 			Ui.diamond(g, left + 10, cy, 7.4f, Ui.alpha(a, rgb));
 			if (!w.visible()) Ui.diamond(g, left + 10, cy, 4, Ui.alpha(0.9f, c.shadow()));
+			String dist = p == null ? "" : !w.dimension().equals(Waypoints.dimension(mc.level)) ? "other dimension" : MapMath.distance(w.distance(p.getX(), p.getY(), p.getZ()));
 			float nx = left + 20;
 			if (i == renaming) {
 				float fw = 150;
-				Ui.glassShape(g, nx - 3, cy - 7, fw, 14, Ui.alpha(0x90, Ui.mix(c.background(), c.deep(), 0.4f)), Ui.alpha(0xB0, c.selection()));
+				Ui.glassShape(g, nx - 3, cy - 7, fw, 14, Ui.alpha(Ui.highContrast() ? 255 : 0x90, Ui.glassFill()), Ui.focusColor());
 				if (renameAll && !draft.isEmpty()) Ui.rect(g, nx, cy - 5.8f, Ui.width(draft, Ui.STRONG, 1f) + 2, 11.5f, Ui.alpha(0x70, c.structure()));
 				Ui.text(g, draft, nx + 1, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
 				if (!renameAll && (System.currentTimeMillis() / 530) % 2 == 0)
 					Ui.rect(g, nx + 1 + Ui.width(draft.substring(0, Math.clamp(caret, 0, draft.length())), Ui.STRONG, 1f) + 0.3f, cy - 5.6f, 0.8f, 10.5f, Ui.solid(c.structure()));
 			} else {
-				float nw = Ui.text(g, w.name(), nx, cy - 4.6f, 1f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
 				String tag = Waypoints.dimensionName(w.dimension()) + (w.visible() ? "" : " · hidden");
+				float room = right - nx - 2 * Ui.PAD - Ui.width(dist, Ui.STRONG) - Ui.width(tag, Ui.STRONG, Ui.SMALL) - 7;
+				String name = Ui.fitLabel(w.name(), Ui.STRONG, 1f, room);
+				float nw = Ui.text(g, name, nx, cy - 4.6f, 1f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
 				Ui.text(g, tag, nx + nw + 7, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG);
 			}
-			String dist = p == null ? "" : !w.dimension().equals(Waypoints.dimension(mc.level)) ? "other dimension" : MapMath.distance(w.distance(p.getX(), p.getY(), p.getZ()));
 			Ui.textRight(g, dist, right - 8, cy - 4.4f, 1f, on ? Ui.link() : Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
 			Ui.Rect r = new Ui.Rect(left, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
 			rows.add(r);
 			ring(g, "row" + i, r, on && keyboard);
 		}
-		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", left + COL / 2, TOP - 16, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", left + COL / 2, TOP - 17, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		int below = idx.size() - scroll - visible;
 		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", left + COL / 2, TOP + visible * ROW_H - 6, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		// the focused waypoint: where it is, and the other side of a portal
@@ -131,9 +130,7 @@ public final class WaypointsScreen extends Canvas {
 			Ui.keycap(g, kx, ky, "Del", "delete");
 		}
 		float by = ky + 18;
-		float bw = Ui.text(g, "Back", left, by, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.text(g, "Esc", left + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
-		backBox = new Ui.Rect(left - 2, by - 3, 40, 14);
+		backBox = Ui.backLink(g, left, by, mx, my);
 		if (Waypoints.error() != null) {
 			Ui.protect(g, left, by + 16, Ui.width(Waypoints.error(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, Waypoints.error(), left, by + 16, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);

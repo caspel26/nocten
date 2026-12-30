@@ -330,9 +330,11 @@ public final class ThemeScreen extends Canvas {
 		float gap = (w - 14 - total) / (TABS.length - 1), tx = x + 7;
 		for (int i = 0; i < TABS.length; i++) {
 			boolean on = i == tab;
-			float tw = Ui.text(g, TABS[i], tx, y + 8.6f, T, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			if (on) Ui.rect(g, tx, y + 19.6f, tw, 1, Ui.solid(c.structure()));
+			float tw = Ui.width(TABS[i], Ui.STRONG, T);
 			tabBoxes[i] = new Ui.Rect(tx - 3, y + 4, tw + 6, 18);
+			boolean hot = tabBoxes[i].hit(mx, my);
+			Ui.text(g, TABS[i], tx, y + 8.6f, T, on ? Ui.WHITE : hot ? Ui.link() : Ui.dim(), Ui.STRONG);
+			if (on) Ui.rect(g, tx, y + 19.6f, tw, 1, Ui.focusColor());
 			ring(g, "tab" + i, new Ui.Rect(tx - 1, y + 6.5f, tw + 2, 15), zone == TABZ && on);
 			tx += tw + gap;
 		}
@@ -444,7 +446,7 @@ public final class ThemeScreen extends Canvas {
 		float hw = Ui.width(hexEdit != null ? "#BBBBBB" : hex, Ui.STRONG, T);
 		float hx = x + 125.4f - hw;
 		hexBox = new Ui.Rect(hx - 3, y + 4, hw + 10, 16);
-		if (hexEdit != null) Ui.glassShape(g, hx - 3, y + 4, hw + 10, 15, Ui.alpha(0xC0, c.background()), Ui.alpha(0xB0, c.selection()));
+		if (hexEdit != null) Ui.glassShape(g, hx - 3, y + 4, hw + 10, 15, Ui.alpha(Ui.highContrast() ? 255 : 0xC0, c.background()), Ui.focusColor());
 		float tw = Ui.text(g, hex, hx, y + 8, T, Ui.WHITE, Ui.STRONG);
 		if (hexEdit != null && (System.currentTimeMillis() / 530) % 2 == 0) Ui.rect(g, hx + tw + 0.5f, y + 6.6f, 0.8f, 9, Ui.solid(c.structure()));
 		Ui.rect(g, hx - 1, y + 19.2f, hw + 7, 0.7f, Ui.alpha(0x60, 0xFFFFFF));
@@ -638,7 +640,7 @@ public final class ThemeScreen extends Canvas {
 		if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
 		Ui.sprite(g, "glass_ring", Math.round(x) - 1, Math.round(y) - 1, Math.round(w) + 2, Math.round(h) + 2, Ui.WHITE);
 		ThemeStyle.Check k = NoctenState.style().weakestOver(sceneSamples(expanded));
-		Ui.text(g, SCENES[expanded], x, y + h + 6, Ui.H2, Ui.WHITE, Ui.TITLE);
+		Ui.section(g, SCENES[expanded], x, y + h + 6);
 		Ui.textRight(g, "Weakest text: " + k.role() + ", about " + String.format(Locale.ROOT, "%.1f:1", k.ratio()) + (k.passes() ? "" : " (below AA)"),
 			x + w, y + h + 7, Ui.BODY, k.passes() ? Ui.dim() : Ui.solid(c.dangerText()), Ui.STRONG);
 		Ui.textCenter(g, "Click or Esc to close", W / 2, y + h + 22, Ui.SMALL, Ui.faint(), Ui.STRONG);

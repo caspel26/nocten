@@ -71,6 +71,8 @@ final class Ui {
 	/** Type scale in gu: title 11, heading 10, body 8.6, small 7.6. Fonts are authored at 9 to 10 gu. */
 	static final float H1 = 1.22f, H2 = 1.1f, BODY = 0.92f, SMALL = 0.82f;
 
+	static final float GAP = 4, PAD = 2 * GAP, GUTTER = 3 * GAP, MARGIN = 4 * GAP;
+
 	static final int WHITE = 0xFFFFFFFF;
 
 	private static Style font(String name) {
@@ -386,6 +388,64 @@ final class Ui {
 		for (String l : lines) { text(g, l, x + 5, ty, SMALL, alpha(opacity, 0xFFFFFF), STRONG); ty += 8.6f; }
 	}
 
+	// Page titles and subordinate headings share a face, with metadata one step quieter.
+	static float header(GuiGraphicsExtractor g, String title, float x, float y) {
+		return text(g, title, x, y, H1, WHITE, TITLE);
+	}
+
+	static float section(GuiGraphicsExtractor g, String title, float x, float y) {
+		return text(g, title, x, y, H2, WHITE, TITLE);
+	}
+
+	/** Keep the right-hand value clear, even with a long world name or a wider theme font. */
+	static String fitLabel(String label, Style style, float k, float available) {
+		if (width(label, style, k) <= available) return label;
+		if (width("…", style, k) > available) return "";
+		int end = 0, limit = label.length();
+		while (end < limit) {
+			int mid = (end + limit + 1) / 2;
+			if (width(label.substring(0, mid) + "…", style, k) <= available) end = mid;
+			else limit = mid - 1;
+		}
+		if (end > 0 && Character.isHighSurrogate(label.charAt(end - 1))) end--;
+		return label.substring(0, end) + "…";
+	}
+
+	static void selectedRow(GuiGraphicsExtractor g, float x, float cy, float w, float rowHeight) {
+		float y = cy - rowHeight / 2 + 1;
+		if (Fx.lights()) Fx.glow(g, x + 30, cy, 120, rowHeight + 12, alpha(0.16f, colors().structure()));
+		glassShape(g, x, y, w, rowHeight - 2, alpha(highContrast() ? 0.3f : 0.12f, colors().selection()),
+			alpha(highContrast() ? 0x90 : 0x22, 0xFFFFFF));
+		rect(g, x, y + GAP, 1.6f, rowHeight - 10, highContrast() ? WHITE : solid(colors().structure()));
+	}
+
+	static void buttonSurface(GuiGraphicsExtractor g, Rect r, boolean primary, boolean hot) {
+		int fill = primary ? colors().highlight() : glassFill();
+		int edge = hot ? focusColor() : alpha(highContrast() ? 0x90 : 0x50, WHITE);
+		glassShape(g, r.x(), r.y(), r.w(), r.h(), alpha(highContrast() ? 255 : primary ? 240 : 180, fill), edge);
+	}
+
+	static float actionLink(GuiGraphicsExtractor g, String label, float x, float y, float k, boolean hot) {
+		float w = text(g, label, x, y, k, hot ? WHITE : link(), STRONG);
+		if (hot) rect(g, x, y + 10 * k + 1, w, 1, focusColor());
+		return w;
+	}
+
+	static Rect backLink(GuiGraphicsExtractor g, float x, float y, double mx, double my) {
+		Rect box = new Rect(x - 2, y - 3, 40, 14);
+		float w = actionLink(g, "Back", x, y, BODY, box.hit(mx, my));
+		text(g, "Esc", x + w + 5, y, BODY, dim(), STRONG);
+		return box;
+	}
+
+	static void timelineNode(GuiGraphicsExtractor g, float x, float y, boolean selected) {
+		int accent = solid(colors().structure());
+		if (selected) diamond(g, x, y, 12, alpha(0xA0, colors().shadow()));
+		float size = selected ? 10 : 6;
+		diamond(g, x, y, size, selected ? accent : solid(glassFill()));
+		diamondRing(g, x, y, size, selected || highContrast() ? WHITE : accent);
+	}
+
 	// ---- controls ----
 	/** Row marker: a hollow diamond, filled when the row has focus. */
 	static void marker(GuiGraphicsExtractor g, float cx, float cy, boolean focus) {
@@ -486,7 +546,7 @@ final class Ui {
 	/** Keycap: a dark rounded cap with the key in white, then the action in dim text. Returns the end x. */
 	static float keycap(GuiGraphicsExtractor g, float x, float y, String key, String action) {
 		float kw = width(key, STRONG, SMALL) + 6;
-		sprite(g, "pill", Math.round(x), Math.round(y - 2.5f), Math.round(kw), 12, alpha(0xE0, mix(colors().deep(), 0x3A3740, 0.7f)));
+		sprite(g, "pill", Math.round(x), Math.round(y - 2.5f), Math.round(kw), 12, alpha(highContrast() ? 255 : 0xE0, mix(glassFill(), colors().structure(), 0.18f)));
 		text(g, key, x + 3, y, SMALL, WHITE, STRONG);
 		float end = x + kw + 3;
 		if (action != null) end += text(g, action, end, y, SMALL, dim(), STRONG) + 9;
@@ -521,8 +581,8 @@ final class Ui {
 	static Rect[] field(GuiGraphicsExtractor g, float x, float y, float w, float h, String text, String placeholder, boolean focused,
 			int caret, boolean all, float k) {
 		var c = colors();
-		int ring = focused ? alpha(0xB0, c.selection()) : alpha(highContrast() ? 0x90 : 0x40, 0xFFFFFF);
-		glassShape(g, x, y, w, h, alpha(highContrast() ? 0xF0 : focused ? 0x90 : 0x60, mix(c.background(), c.deep(), 0.4f)), ring);
+		int ring = focused ? focusColor() : alpha(highContrast() ? 0x90 : 0x40, 0xFFFFFF);
+		glassShape(g, x, y, w, h, alpha(highContrast() ? 0xFF : focused ? 0x90 : 0x60, mix(c.background(), c.deep(), 0.4f)), ring);
 		float ty = y + h / 2 - 4.6f * k;
 		icon2(g, "search", x + 5, y + h / 2 - 4.5f, 9, focused ? WHITE : dim());
 		float tx = x + 18;

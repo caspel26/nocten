@@ -417,8 +417,7 @@ public final class PrismScreen extends Canvas {
 	/** The dark veil sits under the HUD, so the HUD stays crisp outside it as in ui/07 (audit #02). */
 	@Override
 	protected void backdrop(GuiGraphicsExtractor g) {
-		var c = Ui.colors();
-		Ui.rect(g, 0, 0, W, H, Ui.alpha(Ui.veilAlpha(), Ui.mix(c.background(), c.deep(), 0.25f)));
+		Ui.veil(g, W, H, Ui.veilAlpha());
 	}
 
 	private void afterReload() {
@@ -568,8 +567,7 @@ public final class PrismScreen extends Canvas {
 	}
 
 	private void header(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
-		float k = 1.16f;
-		float tw = Ui.text(g, draft.name(), left, 44, k, Ui.WHITE, Ui.TITLE);
+		float tw = Ui.header(g, draft.name(), left, 43);
 		Ui.caret(g, left + tw + 7, 47.6f, 6, Ui.solid(c.structure()));
 		presetBox = new Ui.Rect(left - 2, 40, tw + 14, 16);
 		ring(g, "preset", presetBox, zone == HEADER && item == 0);
@@ -634,15 +632,15 @@ public final class PrismScreen extends Canvas {
 		else if (changes > 0 || PrismRuntime.needsReload(draft)) {
 			String s = "Apply & reload";
 			float w = Ui.width(s, Ui.STRONG, T) + 14, x = right - w;
-			Ui.glassShape(g, x, uy - 3.5f, w, 14, Ui.alpha(0xF0, c.highlight()), Ui.alpha(0x60, 0xFFFFFF));
-			Ui.text(g, s, x + 7, uy, T, Ui.solid(c.background()), Ui.STRONG);
 			applyBox = new Ui.Rect(x, uy - 3.5f, w, 14);
+			Ui.buttonSurface(g, applyBox, true, applyBox.hit(mx, my));
+			Ui.text(g, s, x + 7, uy, T, Ui.solid(c.background()), Ui.STRONG);
 			ring(g, "apply", applyBox, zone == BAR && item == 3);
 			float ax = x - 10;
 			if (changes > 0) {
 				float dw = Ui.width("Discard", Ui.STRONG, T);
-				Ui.text(g, "Discard", ax - dw, uy, T, Ui.link(), Ui.STRONG);
 				discardBox = new Ui.Rect(ax - dw - 3, uy - 3, dw + 6, 14);
+				Ui.actionLink(g, "Discard", ax - dw, uy, T, discardBox.hit(mx, my));
 				ring(g, "discard", discardBox, zone == BAR && item == 2);
 				ax -= dw + 10;
 			}

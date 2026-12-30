@@ -450,7 +450,7 @@ public final class SettingsScreen extends Canvas {
 	// ---- layout ----
 	/** Horizontal offset of the centred 640-gu composition on wide windows. */
 	private float ox;
-	private static final float NAV = 88, GAP = 12, COL = 290, MARGIN = 16, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
+	private static final float NAV = 88, GAP = Ui.GUTTER, COL = 290, MARGIN = Ui.MARGIN, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
 
 	private float rowsX() { return MARGIN + NAV + GAP; }
 	private float rowsRight() { return rowsX() + COL; }
@@ -554,10 +554,8 @@ public final class SettingsScreen extends Canvas {
 		}
 		float backIn = enter(g, reveal(CATS.length, 40, 25, 220), -10, 0);
 		float by = TOP + 4 + CATS.length * 15.6f + 6;
-		float bw = Ui.text(g, "Back", MARGIN, by, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.text(g, "Esc", MARGIN + bw + 5, by, Ui.BODY, Ui.link(), Ui.STRONG);
-		backBox = new Ui.Rect(MARGIN - 2, by - 3, 40, 14);
-		ring(g, "back", new Ui.Rect(MARGIN - 1, by - 2, bw + 22, 12), zone == BACK);
+		backBox = Ui.backLink(g, MARGIN, by, mx, my);
+		ring(g, "back", new Ui.Rect(MARGIN - 1, by - 2, Ui.width("Back", Ui.STRONG, Ui.BODY) + 22, 12), zone == BACK);
 		leave(g, backIn);
 		// Rows.
 		hover();
@@ -578,11 +576,8 @@ public final class SettingsScreen extends Canvas {
 			if (bandY < 0) bandY = target;
 			double[] sp = spring(bandY, bandV, target, 34, dt);
 			bandY = sp[0]; bandV = sp[1];
-			float by0 = (float) bandY - ROW_H / 2 + 1, ba = reveal(0, 60, 0, 240);
-			float bp = Fx.fade(ba);
-			if (Fx.lights()) Fx.glow(g, rowsX + 30, (float) bandY, 120, 34, Ui.alpha(0.16f, c.structure()));
-			Ui.glassShape(g, rowsX, by0, COL, ROW_H - 2, Ui.alpha(Ui.highContrast() ? 0.3f : 0.12f, c.selection()), Ui.alpha(Ui.highContrast() ? 0x90 : 0x22, 0xFFFFFF));
-			Ui.rect(g, rowsX, by0 + 4, 1.6f, ROW_H - 10, Ui.solid(c.structure()));
+			float bp = Fx.fade(reveal(0, 60, 0, 240));
+			Ui.selectedRow(g, rowsX, (float) bandY, COL, ROW_H);
 			Fx.restore(bp);
 		}
 		if (selected != heard) { if (heard >= 0) Fx.sound(Fx.Sound.HOVER); heard = selected; }
@@ -662,11 +657,9 @@ public final class SettingsScreen extends Canvas {
 			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
-				// one line: the value, then the default only when it differs ("Now: Off · default On")
-				float vw = Ui.text(g, "Now: ", helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
-				vw += Ui.text(g, v + scopeNote(), helpX + vw, y + 4, Ui.BODY, Ui.WHITE, Ui.STRONG);
-				if (r.def() != null) Ui.text(g, r.def().equals(v) ? " · default" : " · default " + r.def(), helpX + vw, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
-			} else if (r.def() != null) Ui.text(g, "Default: " + r.def(), helpX, y + 4, Ui.BODY, Ui.dim(), Ui.STRONG);
+				String defaults = r.def() == null ? "" : r.def().equals(v) ? " · default" : " · default " + r.def();
+				Ui.paragraph(g, "Now: " + v + scopeNote() + defaults, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
+			} else if (r.def() != null) Ui.paragraph(g, "Default: " + r.def(), helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
 			Fx.restore(sp);
 		}

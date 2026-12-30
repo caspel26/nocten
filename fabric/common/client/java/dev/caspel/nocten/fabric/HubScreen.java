@@ -192,7 +192,7 @@ public final class HubScreen extends Canvas {
 		float in = (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, Canvas.BLUR_MS));
 		float prev = Fx.fade(exiting ? 1 : in);
 		try {
-			int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.highContrast() ? 0xE6 : 0xA8;
+			int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.veilAlpha();
 			Ui.rect(g, 0, 0, 120, H, Ui.alpha(a, veil));
 			Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
 			Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
@@ -275,7 +275,7 @@ public final class HubScreen extends Canvas {
 			float prev = Fx.fade(in);
 			float dx = (travel ? (1 - in) * -14 : 0) + slide;
 			if (it.kind() == Kind.END && i > 0) // a restrained separator before leaving the world
-				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - 14.5f, 150, Ui.highContrast() ? 1 : 0.6f, Ui.alpha(Ui.highContrast() ? 0x90 : 0x38, 0xFFFFFF));
+				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - 14.5f, 150, Ui.highContrast() ? 1 : 0.6f, Ui.separator());
 			// hierarchy (audit #36): inactive entries at 82%, the focused one white and indented 3 gu over 140 ms
 			float lit = anim("lit" + i, on ? 1 : 0, 140, true);
 			if (it.kind() != Kind.SMALL) {

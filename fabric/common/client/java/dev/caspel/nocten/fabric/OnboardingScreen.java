@@ -467,8 +467,8 @@ public final class OnboardingScreen extends Canvas {
 		// Back on the left, progress in the middle, Use defaults, Skip and Next on the right.
 		backBox = null;
 		if (step > 0) {
-			Ui.text(g, "← Back", x, y + 3, Ui.BODY, Ui.dim(), Ui.STRONG);
 			backBox = new Ui.Rect(x - 2, y, 36, 15);
+			Ui.actionLink(g, "← Back", x, y + 3.8f, Ui.BODY, backBox.hit(mx, my));
 		}
 		float tl = x + 52, tw = 46;
 		Ui.line(g, tl - 6, y + 7.5f, tl + tw + 6, y + 7.5f, 0.8f, Ui.alpha(0xB0, c.structure()));
@@ -482,18 +482,18 @@ public final class OnboardingScreen extends Canvas {
 		}
 		String next = step == STEPS - 1 ? "Finish" : "Next";
 		float lw = Ui.width(next, Ui.TITLE, Ui.BODY), bw = lw + 40, bx = x + w - bw;
-		Ui.glassShape(g, bx, y, bw, 15, Ui.alpha(0xF0, c.highlight()), Ui.alpha(0x60, 0xFFFFFF));
+		nextBox = new Ui.Rect(bx, y, bw, 15);
+		Ui.buttonSurface(g, nextBox, true, nextBox.hit(mx, my));
 		Ui.text(g, next, bx + 7, y + 3.8f, Ui.BODY, Ui.solid(c.background()), Ui.TITLE);
 		Ui.text(g, "Enter", bx + bw - 26, y + 4.6f, Ui.SMALL, Ui.alpha(0xB0, c.background()), Ui.STRONG);
-		nextBox = new Ui.Rect(bx, y, bw, 15);
 		float sw = Ui.width("Skip", Ui.STRONG, Ui.BODY);
 		float sx = bx - 10 - sw;
-		Ui.text(g, "Skip", sx, y + 3.8f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		skipBox = new Ui.Rect(sx - 3, y, sw + 6, 15);
+		Ui.actionLink(g, "Skip", sx, y + 3.8f, Ui.BODY, skipBox.hit(mx, my));
 		float dw = Ui.width("Use defaults", Ui.STRONG, Ui.BODY);
 		float dx = sx - 10 - dw;
-		Ui.text(g, "Use defaults", dx, y + 3.8f, Ui.BODY, Ui.link(), Ui.STRONG);
 		defaultsBox = new Ui.Rect(dx - 3, y, dw + 6, 15);
+		Ui.actionLink(g, "Use defaults", dx, y + 3.8f, Ui.BODY, defaultsBox.hit(mx, my));
 	}
 
 	/** Slot switches made from this screen (keys, wheel) count for step 2. */

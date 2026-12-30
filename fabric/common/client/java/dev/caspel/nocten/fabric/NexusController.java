@@ -163,15 +163,22 @@ final class NexusController {
 		int command = cmd(cursor);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		float w = 231 + 2 * (float) lay.spread(), h = labels ? 56 : 38, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
-		Ui.glass(g, x, y, w, h, 0xE0);
+		float w = 231 + 2 * (float) lay.spread(), inner = w - 2 * Ui.PAD;
+		String keys = slotKeys() + " · ← → · " + keyName(NoctenClient.openNexus) + " close";
+		// Grow upward when help and the player's bindings need separate lines. Keep slot labels anchored.
+		var help = Ui.wrap(HELP[command], Ui.STRONG, Ui.BODY, inner);
+		boolean stack = help.size() > 1 || Ui.width(HELP[command], Ui.STRONG, Ui.BODY)
+			+ Ui.PAD + Ui.width(keys, Ui.STRONG, Ui.SMALL) > inner;
+		float extra = (help.size() - 1 + (stack ? 1 : 0)) * Ui.GUTTER;
+		float h = (labels ? 56 : 38) + extra, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
+		Ui.panel(g, x, y, w, h);
 		if (labels) { // every command's name, over its own slot (first uses, or always: Settings > Nexus)
 			float cxg = (float) (cx / u);
-			Ui.rect(g, x + 8, y + 35, w - 16, 0.6f, Ui.alpha(0x30, 0xFFFFFF));
+			Ui.hairline(g, x + Ui.PAD, y + extra + 35, inner);
 			for (int s = 1; s <= 9; s++) {
 				int cs = cmd(s - 1);
 				boolean on = s - 1 == cursor;
-				float lx = cxg + (float) lay.slotX(s), ly = y + 38.5f + (s % 2 == 0 ? 8 : 0);
+				float lx = cxg + (float) lay.slotX(s), ly = y + extra + 38.5f + (s % 2 == 0 ? 8 : 0);
 				Ui.textCenter(g, NAMES[cs], lx, ly, 0.62f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			}
 		}
@@ -179,13 +186,13 @@ final class NexusController {
 		Ui.diamond(g, x + 12, y + 11.5f, 8, Ui.solid(c.structure()));
 		Ui.diamond(g, x + 12, y + 11.5f, 5.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
 		Ui.diamond(g, x + 12, y + 11.5f, 2.6f, Ui.solid(c.structure()));
-		float tw = Ui.text(g, label, x + 22, y + 5.8f, Ui.H2, Ui.WHITE, Ui.TITLE);
+		float tw = Ui.section(g, label, x + 22, y + 5.8f);
 		if (value != null) Ui.text(g, value, x + 22 + tw + 5, y + 7.2f, Ui.BODY, Ui.link(), Ui.STRONG);
 		float kw = Ui.keycapsWidth("Enter", "open");
 		Ui.keycap(g, x + w - 8 - kw, y + 7.2f, "Enter", "open");
-		Ui.text(g, HELP[command], x + 8, y + 23.5f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		String keys = slotKeys() + " · ← → · " + keyName(NoctenClient.openNexus) + " close";
-		Ui.textRight(g, keys, x + w - 8, y + 23.5f, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		for (int i = 0; i < help.size(); i++)
+			Ui.text(g, help.get(i), x + Ui.PAD, y + 23.5f + i * Ui.GUTTER, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.textRight(g, keys, x + w - Ui.PAD, y + 23.5f + extra, Ui.SMALL, Ui.dim(), Ui.STRONG);
 		// the stem points at the command under the cursor, like the pennant's stem over its slot
 		Ui.rect(g, (float) (cx / u + lay.slotX(cursor + 1)) - 6.5f, y + h - 1.3f, 13, 1.3f, Ui.solid(c.structure()));
 		g.pose().popMatrix();
