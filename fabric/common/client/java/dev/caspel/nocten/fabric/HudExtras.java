@@ -32,7 +32,7 @@ final class HudExtras {
 	private static final int HAND = 4;
 	private static final Crest[] crests = {new Crest(), new Crest(), new Crest(), new Crest(), new Crest()};
 
-	// Keep the socket in the layout until its tip has folded back into the thread.
+	// Keep the socket in the layout until the frame has faded away.
 	private static final class Crest {
 		Object item;
 		boolean visible;
@@ -55,6 +55,7 @@ final class HudExtras {
 	private static long equipUntil;
 	private static String lastBiome;
 	private static long biomeUntil;
+	private static Ui.Rect biomeBounds;
 	private static String biomeName = "";
 
 	private HudExtras() {}
@@ -77,6 +78,7 @@ final class HudExtras {
 		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
+		handBounds = armorBounds = null;
 		var gear = lay.gear(g.guiWidth() / u);
 		if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
 			at(g, "offhand", u, () -> gearRow(g, mc, p, gear, c, cx, u, 0, now));
@@ -84,6 +86,7 @@ final class HudExtras {
 			int mask = equipment(p, f, now);
 			if (mask != 0) at(g, "equipment", u, () -> gearRow(g, mc, p, gear, c, cx, u, mask, now));
 		}
+		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.readout(g, p, lay, cx, u);
 		if (f.effects()) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, true));
 		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
 		g.pose().popMatrix();
@@ -96,6 +99,7 @@ final class HudExtras {
 			at(g, "minimap", u, () -> Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt));
 		}
 		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
+		biomeBounds = null;
 		if (f.biomeTitle()) at(g, "biome", u, () -> biome(g, mc, p, c, cx, u, now));
 		if (f.performance() && chrome) performance(g, mc, p, u);
 		if (chrome && map.worldMarkers()) waypointMarkers(g, mc, p, c, u, now);
@@ -151,19 +155,39 @@ final class HudExtras {
 		for (int i = 0; p != null && i < ARMOR.length; i++)
 			if ((mask & (1 << i)) != 0 && warning(p.getItemBySlot(ARMOR[i]))) labels = true;
 		double first = mask == 0 ? row.offhandX() : row.equipmentX(Integer.bitCount(mask));
-		int top = labels ? 23 : 11;
+		int top = labels ? 21 : 11;
 		return new GearBox(first - Gear.RADIUS * row.scale(), row.y() - top * row.scale(), width, top + 17);
+	}
+
+	// Same gu space as the live pennant, including independently moved Studio widgets.
+	private static Ui.Rect handBounds, armorBounds;
+
+	static float clearGear(float x, float width, float bottom, float height) {
+		bottom = above(handBounds, x, width, bottom, height);
+		bottom = above(armorBounds, x, width, bottom, height);
+		return above(handBounds, x, width, bottom, height);
+	}
+
+	private static float above(Ui.Rect box, float x, float width, float bottom, float height) {
+		if (box == null || x + width + 4 <= box.x() || x >= box.x() + box.w() + 4
+				|| bottom - height >= box.y() + box.h() + 4) return bottom;
+		return Math.min(bottom, box.y() - 6);
 	}
 
 	private static void gearRow(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout.Gear row, Themes.Colors c,
 			int cx, double u, int mask, long now) {
 		var box = gearBox(row, p, mask);
+		var offset = NoctenState.offsets().get(mask == 0 ? "offhand" : "equipment");
+		var bounds = new Ui.Rect((float) (cx / u + box.x() + offset.dx()), (float) (box.y() + offset.dy()),
+				(float) (box.width() * row.scale()), (float) (box.height() * row.scale()));
+		if (mask == 0) handBounds = bounds; else armorBounds = bounds;
 		g.pose().pushMatrix();
 		double pixels = mc.getWindow().getGuiScale();
-		g.pose().translate(cx + (float) (Math.round(box.x() * u * pixels) / pixels),
+		g.pose().translate(cx + (float) (Math.round(row.offhandX() * u * pixels) / pixels),
 				(float) (Math.round(row.y() * u * pixels) / pixels));
 		float scale = (float) (u * row.scale());
 		g.pose().scale(scale, scale);
+		g.pose().translate((float) ((box.x() - row.offhandX()) / row.scale()), 0);
 		int fill = Ui.alpha(Ui.highContrast() ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
 		int step = Gear.STEP;
 		int slots = mask == 0 ? 1 << HAND : mask;
@@ -178,14 +202,22 @@ final class HudExtras {
 			if (left < min) { min = left; weakest = i; }
 		}
 		if (mask != 0 && open > 0) {
-			Ui.rect(g, Gear.RADIUS, 13.5f, (box.width() - 2 * Gear.RADIUS) * open, 1, Ui.link());
+			Ui.rect(g, Gear.RADIUS, 13.75f, (box.width() - 2 * Gear.RADIUS) * open, 0.5f, threadInk(Ui.link()));
+			// Bridge the default gap only while both Studio widgets share the same offset.
+			if (handBounds != null && offset.equals(NoctenState.offsets().get("offhand"))) {
+				float last = box.width() - Gear.RADIUS;
+				int link = threadInk(Ui.link());
+				Ui.rect(g, last, 13.75f, (step / 2f - 2) * open, 0.5f, link);
+				Ui.rect(g, last + step / 2f + 2, 13.75f, (step / 2f - 2) * open, 0.5f, link);
+			}
 			g.pose().pushMatrix();
 			g.pose().translate(Gear.RADIUS, 14);
-			g.pose().scale(open, open);
+			float opacity = Fx.fade(open);
 			crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
 			HudBridge.blit(g, ARMOUR_ICON, -4, -22, 8, 8, Ui.WHITE);
 			String value = Integer.toString(p.getArmorValue());
 			Ui.textCenter(g, value, 0, -14, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+			Fx.restore(opacity);
 			g.pose().popMatrix();
 		}
 		int x = Gear.RADIUS + (mask == 0 ? 0 : step);
@@ -195,23 +227,28 @@ final class HudExtras {
 			float amount = crests[i].amount(now);
 			if (amount > 0) {
 				g.pose().pushMatrix();
-				g.pose().translate(x, 14);
-				g.pose().scale(amount, amount);
-				g.pose().translate(0, -14);
+				g.pose().translate(x, 0);
+				float opacity = Fx.fade(amount);
 				crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
-				NoctenHud.item(g, mc, st, -8, -9, 1, true);
+				NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
 				if (warning(st)) {
 					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
-					float k = Math.min(0.86f, 19 / Ui.width(label, Ui.STRONG));
-					Ui.text(g, label, -Ui.width(label, Ui.STRONG, k) / 2, -23, k,
-							Ui.solid(wearColor(c, Durability.level(remaining(st)))), Ui.STRONG, true);
+					float k = Math.min(0.8f, 16 / Ui.width(label, Ui.STRONG));
+					int level = Durability.level(remaining(st));
+					int ink = Ui.alpha(Ui.highContrast() || level == Durability.CRIT ? 255 : 217, wearColor(c, level));
+					Ui.glassShape(g, -10, -21, 20, 10, fill, threadInk(Ui.link()));
+					Ui.text(g, label, -Ui.width(label, Ui.STRONG, k) / 2, -20, k,
+							ink, Ui.STRONG);
 				}
+				Fx.restore(opacity);
 				g.pose().popMatrix();
 			}
 			x += step;
 		}
 		g.pose().popMatrix();
 	}
+
+	static int threadInk(int edge) { return Ui.highContrast() ? Ui.solid(edge) : Ui.alpha(150, edge); }
 
 	// Shared shield silhouette. The two sloping edges form a single gauge, drained from the right.
 	static void crest(GuiGraphicsExtractor g, ItemStack st, float x, float y, boolean hud, int fill, int edge,
@@ -228,32 +265,26 @@ final class HudExtras {
 		double left = remaining(st);
 		int level = Durability.level(left);
 		int ink = Ui.solid(wearColor(Ui.colors(), level));
-		int track = Ui.solid(Ui.mix(fill, edge, Ui.highContrast() ? 0.44f : 0.32f));
+		boolean gauge = !st.isEmpty() && st.isDamageableItem();
+		int gaugeInk = level == Durability.OK && !Ui.highContrast() ? Ui.alpha(140, Ui.mix(ink, edge, 0.4f)) : ink;
+		int track = !gauge ? edge : Ui.solid(Ui.mix(fill, edge, Ui.highContrast() ? 0.44f : 0.32f));
 		for (int side = -1; side <= 1; side += 2) {
 			float end = x + side * r;
 			Ui.bar(g, end - side * 2, y - 9.5f, end, y - 7.5f, 1, edge);
 			Ui.rect(g, end - 0.5f, y - 8, 1, 13, edge);
-			Ui.bar(g, end, y + 5, x, y + 9, 2, track);
-			if (st.isEmpty() || !st.isDamageableItem()) continue;
+			Ui.bar(g, end, y + 5, x, y + 9, 1, track);
+			if (!gauge) continue;
 			float t = (float) Math.clamp(2 * left - (side > 0 ? 1 : 0), 0, 1);
-			if (side < 0) {
-				t = Math.max(0.14f, t);
-				Ui.bar(g, end, y + 5, end + r * t, y + 5 + 4 * t, 2, ink);
-			}
-			else Ui.bar(g, x, y + 9, x + r * t, y + 9 - 4 * t, 2, ink);
+			if (t * r < 1) continue;
+			if (side < 0) Ui.bar(g, end, y + 5, end + r * t, y + 5 + 4 * t, 1, gaugeInk);
+			else Ui.bar(g, x, y + 9, x + r * t, y + 9 - 4 * t, 1, gaugeInk);
 		}
 		if (!st.isEmpty() && st.getRarity() != net.minecraft.world.item.Rarity.COMMON) {
 			var color = net.minecraft.network.chat.Style.EMPTY.withColor(st.getRarity().color()).getColor();
 			if (color != null) Ui.diamond(g, x, y - 9, 4, Ui.solid(color.getValue()));
 		}
-		if (hud) Ui.rect(g, x - 0.5f, y + 9, 1, 5, edge);
-		float size = marked || level == Durability.CRIT ? 6 : 4;
-		if (level != Durability.OK && Fx.travel() && Fx.lights())
-			size -= (float) Durability.pulse(level, now / 1000.0, false);
-		if (!hud) size *= 2f / 3f;
-		Ui.diamond(g, x, node, size, Ui.solid(fill));
-		if (st.isEmpty()) Ui.diamondRing(g, x, node, size, edge);
-		else Ui.diamond(g, x, node, size - 1, ink);
+		if (hud) Ui.rect(g, x - 0.25f, y + 9, 0.5f, 5, threadInk(edge));
+		Ui.diamond(g, x, node, 4, marked || level != Durability.OK ? ink : Ui.solid(edge));
 	}
 
 	/** The longest duration seen for each active effect, so a pill's ring can show how much is left. */
@@ -317,7 +348,7 @@ final class HudExtras {
 	private static void pill(GuiGraphicsExtractor g, MobEffectInstance e, float x, float y, float w, float h, String t, float tw, String num,
 			double ring, boolean shortLeft, Themes.Colors c, double breath) {
 		boolean hc = Ui.highContrast();
-		int fill = Ui.alpha(hc ? 0xF0 : Ui.tinted(0xC4), Ui.mix(c.background(), c.deep(), 0.4f));
+		int fill = Ui.alpha(hc ? 255 : Math.max(184, Ui.tinted(0xC4)), Ui.mix(c.background(), c.deep(), 0.4f));
 		int edge = Ui.alpha(hc ? 0x90 : Ui.edge(0x1C), 0xFFFFFF);
 		if (shortLeft && Fx.lights() && breath > 0) Fx.glow(g, x + w / 2, y + h / 2, w + 18, h + 14, Ui.alpha((float) (0.28 * breath), c.danger()));
 		Ui.spriteN(g, "pill", x, y, w, h, fill);
@@ -418,13 +449,23 @@ final class HudExtras {
 		if (now >= biomeUntil) return;
 		long age = biomeUntil - now;
 		float a = Math.min(1f, Math.min((4000 - age) / 300f, age / 600f));
-		float k = 2.2f;
-		NoctenHud.text(g, biomeName, cx / u - Ui.width(biomeName, Ui.NAMES, k) / 2, 46, k, Ui.alpha(a, 0xFFFFFF), u, Ui.NAMES);
+		float mid = (float) (cx / u), k = Math.min(1.6f, 136 / Math.max(1, Ui.width(biomeName, Ui.STRONG)));
+		float half = Ui.width(biomeName, Ui.STRONG, k) / 2;
+		var offset = NoctenState.offsets().get("biome");
+		biomeBounds = new Ui.Rect(mid - half - 3 + (float) offset.dx(), 44 + (float) offset.dy(), 2 * half + 6, 24);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		Ui.textCenter(g, biomeName, mid, 46, k, Ui.alpha(a, Ui.WHITE), Ui.STRONG);
+		Ui.diamond(g, mid, 64, 3, Ui.alpha(a, c.selection()));
+		for (int side = -1; side <= 1; side += 2)
+			for (int i = 0; i < 12; i++)
+				Ui.rect(g, mid + side * (4 + i) - 0.5f, 63.75f, 1, 0.5f, Ui.alpha(a * (12 - i) / 16, c.structure()));
+		g.pose().popMatrix();
 	}
 
 	private static void criticalNumber(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {
 		String hpText = Integer.toString((int) Math.ceil(p.getHealth()));
-		NoctenHud.text(g, hpText, cx / u + lay.heartsLeft() - 1 - Ui.width(hpText, Ui.NAMES, 1.7f), lay.rowY(lay.slotX(1)) - 7, 1.7f, 0xFF000000 | c.dangerText(), u, Ui.NAMES);
+		NoctenHud.text(g, hpText, cx / u + lay.heartsLeft() - 1 - Ui.width(hpText, Ui.STRONG, 1.16f), lay.rowY(lay.slotX(1)) - 5, 1.16f, Ui.solid(c.dangerText()), u);
 	}
 
 	/**
@@ -555,6 +596,7 @@ final class HudExtras {
 	// ---- markers on the compass strip: waypoints of this dimension, and the session death marker ----
 	private static final int MARKS = Waypoints.MAX + 1;
 	private static final double[] markX = new double[MARKS], markDist = new double[MARKS];
+	private static final int[] markCount = new int[MARKS];
 	private static final int[] markRgb = new int[MARKS];
 	private static final float[] markAlpha = new float[MARKS];
 	private static final String[] markName = new String[MARKS];
@@ -586,7 +628,14 @@ final class HudExtras {
 
 	private static void mark(double cxg, double yaw, double span, double px, double bearing, double dist, float fade, int rgb, String name) {
 		double d = HitFeedback.wrap(bearing - yaw);
-		markX[marks] = cxg + Math.clamp(d, -(span - 4), span - 4) * px;
+		double x = cxg + Math.clamp(d, -(span - 4), span - 4) * px;
+		for (int i = 0; i < marks; i++) {
+			if (Math.abs(x - markX[i]) >= 6) continue;
+			markCount[i]++;
+			return;
+		}
+		markCount[marks] = 1;
+		markX[marks] = x;
 		markIn[marks] = Math.abs(d) < span - 4;
 		markDist[marks] = dist;
 		markRgb[marks] = rgb;
@@ -607,6 +656,10 @@ final class HudExtras {
 		g.pose().scale((float) u, (float) u);
 		for (int m = marks - 1; m >= 0; m--) {
 			float a = markAlpha[m];
+			if (markCount[m] > 1) {
+				Ui.diamondRing(g, (float) markX[m], 10.5f, 7, Ui.alpha(a, markRgb[m]));
+				Ui.textCenter(g, Integer.toString(markCount[m]), (float) markX[m], 17, 0.62f, Ui.alpha(a, Ui.WHITE), Ui.STRONG);
+			}
 			Ui.diamond(g, (float) markX[m], 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
 			Ui.diamond(g, (float) markX[m], 13.5f, m == focus ? 6.8f : 6.2f, Ui.alpha(a, markRgb[m]));
 		}
@@ -682,6 +735,8 @@ final class HudExtras {
 			Ui.diamondRing(g, x, y, size, Ui.alpha(a, rgb));
 			Ui.diamond(g, x, y, size * 0.42f, Ui.alpha(a, rgb));
 			if (!wpShow[i]) continue;
+			if (biomeBounds != null && wpLx[i] < biomeBounds.x() + biomeBounds.w() && wpLx[i] + wpLw[i] > biomeBounds.x()
+					&& wpLy[i] < biomeBounds.y() + biomeBounds.h() && wpLy[i] + 8 > biomeBounds.y()) continue;
 			String d = wpDistance(i, Waypoints.nearDist[i]);
 			float tx = wpLx[i], ty = wpLy[i];
 			if (wpOn[i]) {

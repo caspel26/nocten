@@ -79,8 +79,14 @@ public final class LoreModel {
     private final List<Line> lines;
     private final long contentHash;
     private final long characters;
+    private final Line firstEnchantment;
+    private final int enchantments;
 
     public LoreModel(Segment name, List<Line> lines) {
+        this(name, lines, List.of());
+    }
+
+    private LoreModel(Segment name, List<Line> lines, List<String> enchantmentNames) {
         this.name = Objects.requireNonNull(name);
         this.lines = List.copyOf(lines);
         long hash = hashSegment(0xcbf29ce484222325L, name);
@@ -93,12 +99,40 @@ public final class LoreModel {
                 count += characters(segment);
             }
         }
-        contentHash = hash;
+        // Match only visible, localized enchantments. Hidden components must stay hidden.
+        var remaining = new ArrayList<>(enchantmentNames);
+        Line first = null;
+        for (Line line : this.lines) {
+            if (remaining.isEmpty()) break;
+            StringBuilder text = new StringBuilder();
+            for (Segment segment : line.segments()) text.append(segment.text());
+            if (remaining.remove(text.toString().strip()) && first == null) first = line;
+        }
+        firstEnchantment = first;
+        enchantments = enchantmentNames.size() - remaining.size();
+        contentHash = mix(hash, enchantments);
         characters = count;
     }
 
     public static LoreModel parse(Segment name, List<? extends List<Segment>> lines) {
         return new LoreModel(name, lines.stream().map(Line::new).toList());
+    }
+
+    public static LoreModel parse(Segment name, List<? extends List<Segment>> lines, List<String> enchantmentNames) {
+        return new LoreModel(name, lines.stream().map(Line::new).toList(), enchantmentNames);
+    }
+
+    /** Only annotate the actual enchantment summary, never a changed stat or an attribute header. */
+    public int moreEnchantments(List<Row> rows) {
+        return !rows.isEmpty() && rows.getFirst().line() == firstEnchantment ? enchantments - 1 : 0;
+    }
+
+    private static boolean heading(Line line) {
+        for (int i = line.segments().size() - 1; i >= 0; i--) {
+            String text = line.segments().get(i).text().stripTrailing();
+            if (!text.isEmpty()) return text.endsWith(":") || text.endsWith("：");
+        }
+        return true;
     }
 
     private static int characters(Segment segment) {
@@ -138,9 +172,14 @@ public final class LoreModel {
         List<Row> rows = new ArrayList<>();
         int hidden = 0;
         for (Line line : lines) {
-            if (compact && line.blank()) continue;
+            if (compact && heading(line)) continue;
             if (compact && rows.size() == 2) hidden++;
             else rows.add(new Row(line, mode == Mode.STRUCTURED && line.keyValue()));
+        }
+        if (compact && firstEnchantment != null && !rows.isEmpty() && rows.getFirst().line() != firstEnchantment) {
+            rows.remove(new Row(firstEnchantment, false));
+            rows.addFirst(new Row(firstEnchantment, false));
+            if (rows.size() > 2) rows.removeLast();
         }
         Hint hint = hidden > 0 ? Hint.ALT : Hint.NONE;
         double lineHeight = original ? 10 : 10.2;

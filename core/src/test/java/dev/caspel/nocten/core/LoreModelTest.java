@@ -30,6 +30,33 @@ class LoreModelTest {
         assertNotEquals(lore.contentHash(), LoreModel.parse(lore.name(), lines).contentHash());
     }
 
+    @Test void compactSummaryCountsOnlyVisibleEnchantmentsAndSkipsHeaders() {
+        var lines = List.of(List.of(segment("When in Main Hand: ")), List.of(segment("+2 Damage")),
+                List.of(segment("Sharpness V")), List.of(segment("Mending")), List.of(segment("Unbreaking III")));
+        var plain = LoreModel.parse(segment("Axe"), lines);
+        var stats = plain.view(1, COMPACT, false, false, false, 0).rows();
+        assertEquals(plain.lines().get(1), stats.getFirst().line());
+        assertEquals(0, plain.moreEnchantments(stats));
+        var sword = LoreModel.parse(segment("Sword"), lines, List.of("Sharpness V", "Mending", "Unbreaking III", "Hidden"));
+        var summary = sword.view(1, COMPACT, false, false, false, 0).rows();
+        assertEquals(sword.lines().get(2), summary.getFirst().line());
+        assertEquals(2, sword.moreEnchantments(summary));
+        assertEquals(0, sword.moreEnchantments(List.of()));
+        assertEquals(sword.lines().getFirst(), sword.view(1, EXPANDED, false, false, false, 0).rows().getFirst().line());
+    }
+
+    @Test void sixEnchantmentsGiveFiveMoreEvenWithTooltipMetadata() {
+        var names = List.of("Sharpness V", "Looting III", "Unbreaking III", "Mending", "Fire Aspect II", "Knockback II");
+        var lines = new ArrayList<List<LoreModel.Segment>>();
+        for (String name : names) lines.add(List.of(segment(name)));
+        lines.add(List.of());
+        lines.add(List.of(segment("When in Main Hand:")));
+        lines.add(List.of(segment("+7 Attack Damage")));
+        var sword = LoreModel.parse(segment("Sword"), lines, names);
+        assertEquals(5, sword.moreEnchantments(sword.view(5, COMPACT, false, false, false, 0).rows()));
+        assertEquals(0, sword.moreEnchantments(sword.view(5, COMPACT, true, false, false, 0).rows()));
+    }
+
     @Test void modesAndScrollRespectTheHeightBudget() {
         var lore = LoreModel.parse(segment("Item"), Collections.nCopies(19, List.of(segment("Line"))));
         var compact = lore.view(5, COMPACT, false, false, false, 0);

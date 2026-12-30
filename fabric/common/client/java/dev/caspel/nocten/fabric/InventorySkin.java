@@ -851,7 +851,10 @@ final class InventorySkin {
 			}
 			boolean gear = kind[i] == K_ARMOUR || kind[i] == K_OFFHAND;
 			if (gear) gearPose(g, i);
-			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256, zoom, lift, gear);
+			ItemOverlay.Shape shape = gear ? ItemOverlay.Shape.CREST : ItemOverlay.Shape.WELL;
+			if (kind[i] == K_HOTBAR) shape = ItemOverlay.Shape.hotbar(gidx[i] == selected(),
+					NoctenState.style().shape().slot() == dev.caspel.nocten.core.ThemeStyle.Node.SQUARE);
+			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256, zoom, lift, shape);
 			if (gear) g.pose().popMatrix();
 		}
 		if (!creative) ghosts(g);
@@ -1254,7 +1257,7 @@ final class InventorySkin {
 			int edge = invalid ? pal.danger() : focus ? pal.focus() : visited ? c.structure() : pal.wellRim();
 			int fill = Ui.mix(pal.light() ? c.deep() : pal.well(), pal.link(), hot * 0.22f + flash * 0.25f);
 			if (kind[i] == K_ARMOUR && gidx[i] > 0)
-				Ui.rect(g, sx[i] - 0.5f, sy[i] - 14, 1, 2, Ui.solid(pal.link()));
+				Ui.rect(g, sx[i] - 0.25f, sy[i] - 14, 0.5f, 4, HudExtras.threadInk(pal.link()));
 			HudExtras.crest(g, sl.getItem(), sx[i], sy[i], false, Ui.solid(fill), Ui.solid(edge), focus || flash > 0.4f, now);
 			if (focus || visited) Ui.diamond(g, sx[i] - 9, sy[i], focus && keyboard ? 6 : 4, Ui.solid(edge));
 			if (invalid) Ui.spriteF(g, "inventory_invalid", sx[i] - 4, sy[i] - 4, 8, 8, Ui.solid(pal.danger()));
@@ -1328,13 +1331,13 @@ final class InventorySkin {
 		}
 	}
 
-	/** Item at 16 gu centred on (cx, cy), with vanilla's bar and cooldown, and Nocten's count (Plex 7, keyline). */
+	/** Item at 16 gu centred on (cx, cy), with durability bar and cooldown veil, and Nocten's count (Plex 7, keyline). */
 	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed, float zoom, float lift) {
-		item(g, st, cx, cy, fake, countOverride, seed, zoom, lift, false);
+		item(g, st, cx, cy, fake, countOverride, seed, zoom, lift, ItemOverlay.Shape.WELL);
 	}
 
 	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride,
-			int seed, float zoom, float lift, boolean crest) {
+			int seed, float zoom, float lift, ItemOverlay.Shape shape) {
 		// a soft light under uncommon, rare and epic stacks (enchanted ones count as at least rare), in the rarity's own colour
 		var rarity = st.getRarity();
 		if (Fx.lights() && rarity != net.minecraft.world.item.Rarity.COMMON && !fake) {
@@ -1347,11 +1350,7 @@ final class InventorySkin {
 		g.pose().translate(cx - 8 * zoom, cy - lift - 8 * zoom);
 		g.pose().scale(zoom, zoom);
 		if (fake) g.fakeItem(st, 0, 0, seed); else g.item(st, 0, 0, seed);
-		if (!crest || !st.isDamageableItem()) g.itemDecorations(Ui.f(), st, 0, 0, "");
-		else if (mc.player != null) {
-			float cooldown = mc.player.getCooldowns().getCooldownPercent(st, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
-			if (cooldown > 0) g.fill(0, (int) Math.floor(16 * (1 - cooldown)), 16, 16, 0x7FFFFFFF);
-		}
+		ItemOverlay.draw(g, mc, st, shape, pal);
 		g.pose().popMatrix();
 		veil(g, cx, cy - lift, 16 * zoom);
 		String n = countOverride != null ? countOverride : st.getCount() > 1 ? Integer.toString(st.getCount()) : null;

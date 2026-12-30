@@ -492,11 +492,11 @@ final class Ui {
 	private static Rect toggleAt(GuiGraphicsExtractor g, float right, float cy, float t, float kt) {
 		var c = colors();
 		float w = 24, h = 10, x = right - w, y = cy - h / 2;
-		int off = alpha(highContrast() ? 0x60 : 0x2E, 0xFFFFFF);
+		int off = alpha(0, 0xFFFFFF);
 		int on = alpha(0xA6, c.structure());
 		int fill = t <= 0 ? off : t >= 1 ? on : (Math.round(((off >>> 24) * (1 - t)) + ((on >>> 24) * t)) << 24) | mix(0xFFFFFF, c.structure(), t);
 		spriteN(g, "track", x, y, w, h, fill);
-		spriteN(g, "track_ring", x, y, w, h, alpha(t >= 0.5f ? 0x50 : highContrast() ? 0xC0 : 0x80, 0xFFFFFF));
+		spriteN(g, "track_ring", x, y, w, h, alpha(t >= 0.5f ? 0x50 : highContrast() ? 0xFF : 0xB3, 0xFFFFFF));
 		float kx = x + 5 + 14 * kt;
 		knob(g, kx, cy, 8, t >= 0.5f);
 		return new Rect(x - 4, cy - 8, w + 8, 16);

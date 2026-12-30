@@ -76,7 +76,7 @@ public final class StudioScreen extends Canvas {
 			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
 			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
 			case "minimap" -> new int[] {w - (int) ((8 + Minimap.D) * u), (int) (Minimap.defaultTop() * u), (int) (Minimap.D * u), (int) (Minimap.D * u)};
-			default -> new int[] {cx - (int) (70 * u), (int) (58 * u), (int) (140 * u), (int) (28 * u)};
+			default -> new int[] {cx - (int) (70 * u), (int) (44 * u), (int) (140 * u), (int) (24 * u)};
 		};
 	}
 

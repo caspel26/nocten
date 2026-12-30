@@ -227,7 +227,7 @@ public final class SettingsScreen extends Canvas {
 		studioLink("Move HUD widgets", "Drag the compass, effects, equipment, offhand and biome title where you want them.");
 		for (int i = 0; i < all.size(); i++) {
 			String k = ALIASES.get(all.get(i).label());
-			if (k != null) all.set(i, all.get(i).withKeywords(k));
+			if (k != null && !serverAddresses.containsKey(all.get(i))) all.set(i, all.get(i).withKeywords(k));
 		}
 		refresh();
 	}
@@ -281,6 +281,10 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	/** Server: one row per saved server (and the current one), each with Automatic or a fixed profile. */
+	private final Map<Row, String> serverAddresses = new java.util.IdentityHashMap<>();
+
+	private boolean serverPage() { return query.isBlank() && CATS[cat].equals("Server"); }
+
 	private void servers() {
 		Minecraft mc = Minecraft.getInstance();
 		Map<String, String> list = new LinkedHashMap<>();
@@ -296,8 +300,7 @@ public final class SettingsScreen extends Canvas {
 		opts[0] = "Automatic";
 		for (int i = 0; i < ids.size(); i++) opts[i + 1] = cap(ids.get(i));
 		if (list.isEmpty()) {
-			all.add(new Row("Server", "No servers yet", () -> "Servers you add in Multiplayer appear here. Each one can keep a profile, "
-				+ "for example Combat on a PvP server. Stored on this computer only.", null, Type.NOTE, null, null, null, () -> "", null, null, d -> {}, null));
+			all.add(new Row("Server", "No servers yet", () -> "Join a server to give it its own profile. Saved multiplayer servers also appear here.", null, Type.NOTE, null, null, null, () -> "", null, null, d -> {}, null));
 			return;
 		}
 		for (var e : list.entrySet()) {
@@ -307,8 +310,13 @@ public final class SettingsScreen extends Canvas {
 				String pr = ClientPrefs.serverProfile(addr);
 				return pr == null ? 0 : Math.max(0, ids.indexOf(pr) + 1);
 			};
-			all.add(new Row("Server", e.getValue(), () -> addr + (current ? ", connected now" : "") + ". Automatic lets Shift choose; "
-				+ "a profile here is kept while you play on this server.", "Automatic", Type.CHOICE, null, null, null,
+			boolean uniqueName = java.util.Collections.frequency(list.values(), e.getValue()) == 1;
+			String last = NoctenState.echo().stream().filter(session -> session.label().equals(addr)
+					|| (uniqueName && !session.label().equals("Singleplayer") && session.label().equals(e.getValue())))
+					.findFirst().map(session -> "Last played " + java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
+							.withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(session.endedAt())) + ". ").orElse("");
+			all.add(new Row("Server", e.getValue(), () -> (current ? "Connected now. " : last)
+				+ "Automatic lets Shift choose. Pick a profile to keep it on " + addr + ".", null, Type.CHOICE, null, null, null,
 				() -> opts[chosen.getAsInt()], opts, chosen,
 				d -> {
 					String was = ClientPrefs.serverProfile(addr);
@@ -316,6 +324,7 @@ public final class SettingsScreen extends Canvas {
 					ClientPrefs.serverProfile(addr, to == 0 ? null : ids.get(to - 1));
 					record(() -> ClientPrefs.serverProfile(addr, was), e.getValue() + ": " + opts[to]);
 				}, null));
+			serverAddresses.put(all.getLast(), addr);
 		}
 	}
 
@@ -437,6 +446,7 @@ public final class SettingsScreen extends Canvas {
 
 	private void refresh() {
 		String q = query.toLowerCase(Locale.ROOT).strip();
+		if (serverPage() && zone == SCOPE) zone = CATEGORIES;
 		shown = all.stream().filter(r -> q.isEmpty() ? !r.searchOnly() && r.cat().equals(CATS[cat]) : matches(r, q)).toList();
 		selected = Math.clamp(selected, 0, Math.max(0, shown.size() - 1));
 		scroll = 0;
@@ -530,11 +540,16 @@ public final class SettingsScreen extends Canvas {
 		ring(g, "search", searchBox, zone == SEARCH);
 		Ui.hairline(g, MARGIN, 31, W - 2 * MARGIN);
 		// Change for: a real dropdown.
-		String tl = targetLabel();
-		float pw = Ui.width(tl, Ui.STRONG, Ui.BODY) + 9;
-		Ui.text(g, "Applies to", W - MARGIN - pw - 6 - Ui.width("Applies to", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		profileBox = Ui.dropdown(g, W - MARGIN - pw, 13.6f, tl, Ui.BODY);
-		ring(g, "scope", profileBox, zone == SCOPE);
+		if (serverPage()) {
+			profileBox = null;
+			Ui.textRight(g, "Per server", W - MARGIN, 13.6f, Ui.BODY, Ui.link(), Ui.STRONG);
+		} else {
+			String tl = targetLabel();
+			float pw = Ui.width(tl, Ui.STRONG, Ui.BODY) + 9;
+			Ui.text(g, "Applies to", W - MARGIN - pw - 6 - Ui.width("Applies to", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+			profileBox = Ui.dropdown(g, W - MARGIN - pw, 13.6f, tl, Ui.BODY);
+			ring(g, "scope", profileBox, zone == SCOPE);
+		}
 		leave(g, hp);
 		// Categories; while searching they show how many results each has.
 		String q = query.toLowerCase(Locale.ROOT).strip();
@@ -577,7 +592,7 @@ public final class SettingsScreen extends Canvas {
 			double[] sp = spring(bandY, bandV, target, 34, dt);
 			bandY = sp[0]; bandV = sp[1];
 			float bp = Fx.fade(reveal(0, 60, 0, 240));
-			Ui.selectedRow(g, rowsX, (float) bandY, COL, ROW_H);
+			if (!serverPage()) Ui.selectedRow(g, rowsX, (float) bandY, COL, ROW_H);
 			Fx.restore(bp);
 		}
 		if (selected != heard) { if (heard >= 0) Fx.sound(Fx.Sound.HOVER); heard = selected; }
@@ -597,7 +612,13 @@ public final class SettingsScreen extends Canvas {
 			Ui.diamondRing(g, rowsX + 8, cy, 6, on ? Ui.WHITE : Ui.alpha(0x78, 0xFFFFFF));
 			float lx = rowsX + 16;
 			if (!q.isEmpty()) lx += Ui.text(g, r.cat() + " ›", lx, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG) + 4;
-			Ui.text(g, r.label(), lx, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
+			String address = serverAddresses.get(r);
+			if (address != null) {
+				float room = right - lx - 6;
+				for (String opt : r.opts()) room -= Ui.width(opt, Ui.STRONG, Ui.BODY) + 7;
+				Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1, room), lx, cy - 9, 1, Ui.WHITE, Ui.STRONG);
+				Ui.text(g, Ui.fitLabel(address, Ui.STRONG, Ui.SMALL, room), lx, cy + 1, Ui.SMALL, Ui.dim(), Ui.STRONG);
+			} else Ui.text(g, r.label(), lx, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
 			rowBoxes.add(rowRect);
 			Ui.Rect box = null;
 			Ui.Rect[] opts = null;
@@ -611,7 +632,7 @@ public final class SettingsScreen extends Canvas {
 					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					box = Ui.slider(g, right - 34 - 70, cy, 70, r.t().getAsDouble(), on);
 				}
-				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f, r.opts(), r.chosen().getAsInt(), 1f);
+				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f, r.opts(), r.chosen().getAsInt(), address == null ? 1f : Ui.BODY);
 				case CYCLE -> {
 					String v = r.value().get();
 					float vw = Ui.width(v, Ui.STRONG);
@@ -658,7 +679,7 @@ public final class SettingsScreen extends Canvas {
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
 				String defaults = r.def() == null ? "" : r.def().equals(v) ? " · default" : " · default " + r.def();
-				Ui.paragraph(g, "Now: " + v + scopeNote() + defaults, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
+				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : "Now: " + v + scopeNote() + defaults, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
 			} else if (r.def() != null) Ui.paragraph(g, "Default: " + r.def(), helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
 			Fx.restore(sp);
@@ -783,7 +804,7 @@ public final class SettingsScreen extends Canvas {
 			onClose();
 			return true;
 		}
-		if (key == 258) { zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); if (zone == ROWS && shown.isEmpty()) zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); return true; }
+		if (key == 258) { zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); if ((zone == SCOPE && serverPage()) || (zone == ROWS && shown.isEmpty())) zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); return true; }
 		if (key == 266 || key == 267) { setCategory(cat + (key == 267 ? 1 : -1)); return true; }
 		if (zone == SEARCH) {
 			if (searchKey(key, mods)) return true;

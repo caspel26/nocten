@@ -310,7 +310,7 @@ public final class ThemeScreen extends Canvas {
 		float np = enter(g, reveal(2, 180, 0, 280), 0, 8);
 		thumbnails(g, c);
 		leave(g, np);
-		NoctenHud.previewPennant(g, W / 2f, W);
+		if (!picker) NoctenHud.previewPennant(g, W / 2f, W);
 		if (picker) picker(g, c);
 		menu(g, c);
 		if (expanded >= 0) expandedScene(g, c);
@@ -618,8 +618,8 @@ public final class ThemeScreen extends Canvas {
 				if (v.visible()) {
 					HotbarLayout lay = NoctenHud.layout(360, W, NoctenState.settings().active());
 					double base = lay.pennantBase(sel + 1, p.getAbsorptionAmount() > 0, false, false);
-					int hidden = v.hiddenLines() + Math.max(0, v.rows().size() - 1);
-					NoctenHud.drawPennant(g, v.name(), v.rows(), false, hidden, v.originalFont(), (float) (W / 2 + lay.slotX(sel + 1)), (float) (base - 5), W, NoctenState.colors());
+					int hidden = m.moreEnchantments(v.rows());
+					NoctenHud.drawPennant(g, v.name(), v.rows(), false, hidden, v.originalFont(), (float) (W / 2 + lay.slotX(sel + 1)), (float) (base - 5), W, NoctenState.colors(), false);
 				}
 			}
 		}

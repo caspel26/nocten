@@ -13,7 +13,7 @@ import net.minecraft.world.entity.player.Player;
  * the approved prototype on the row 35.5 gu above the thread, hearts from x = -92 and food from x = 20 with a step of 8,
  * a 1 gu dark drop shadow, lost hearts held solid white for 140 ms then drained as a translucent ghost over 380 ms
  * (audit #16/#17, core HitFeedback), absorption one row (8 gu) higher,
- * more than 20 HP compacted to ten hearts with "hp / max" on the left, and a shake at 4 HP or less. Poison, wither and
+ * more than 20 HP compacted to ten hearts with "hp / max" above the hearts, and a shake at 4 HP or less. Poison, wither and
  * frost swap or tint the heart sprite; the Hunger effect uses the pale food sprite. The armour points row is not drawn:
  * the prototype shows armour only as the critical piece on the left (HudExtras), see docs/status.md.
  */
@@ -76,14 +76,6 @@ final class StatusRows {
 				double x = lay.heartX(i);
 				sprite(g, a >= 1 ? "heart_gold" : "heart_gold_half", cx, x, lay.rowY(x) - 8, u, Ui.WHITE, true);
 			}
-			if (abs > 20) {
-				String n = "+" + fmt(abs);
-				NoctenHud.text(g, n, cx / u + lay.heartsLeft() - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(lay.slotX(1)) - 8 - 3.6, 0.86f, Ui.solid(0xFFD86B), u);
-			}
-		}
-		if (compact && !HudExtras.critical(p)) {
-			String n = fmt(shownHp) + " / " + fmt(max);
-			NoctenHud.text(g, n, cx / u + lay.heartsLeft() - Ui.width(n, Ui.STRONG, 0.86f), lay.rowY(lay.slotX(1)) - 3.6, 0.86f, Ui.WHITE, u);
 		}
 		// Food, emptied from the left like vanilla. A ridden animal shows its own health instead (vanilla row, lifted).
 		if (!(p.getVehicle() instanceof LivingEntity)) {
@@ -94,6 +86,18 @@ final class StatusRows {
 				sprite(g, v >= 1 ? f[0] : v >= 0.5 ? f[1] : "food_empty", cx, x, lay.rowY(x), u, Ui.WHITE, true);
 			}
 		}
+	}
+
+	/** Above the hearts, composed after gear even if a Studio offset puts a crest here. */
+	static void readout(GuiGraphicsExtractor g, Player p, HotbarLayout lay, int cx, double u) {
+		float abs = p.getAbsorptionAmount();
+		String hp = p.getMaxHealth() > 20 && !HudExtras.critical(p) ? fmt(shownHp) + " / " + fmt(p.getMaxHealth()) : "";
+		String gold = abs > 20 ? "+" + fmt(abs) : "";
+		if (hp.isEmpty() && gold.isEmpty()) return;
+		float k = Math.min(0.86f, 76 / Math.max(1, Ui.width(hp, Ui.STRONG) + Ui.width(gold, Ui.STRONG)));
+		double y = lay.heartY(0) - (abs > 0 ? 22 : 14);
+		if (!hp.isEmpty()) NoctenHud.text(g, hp, cx / u + lay.heartX(0) - 4, y, k, Ui.WHITE, u);
+		if (!gold.isEmpty()) NoctenHud.text(g, gold, cx / u + lay.heartX(9) + 4 - Ui.width(gold, Ui.STRONG, k), y, k, Ui.solid(0xFFD86B), u);
 	}
 
 	private static String fmt(float v) {

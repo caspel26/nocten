@@ -261,7 +261,7 @@ final class NoctenHud {
 		lap(2);
 		if (animate && lights) comet(g, lay, cxg, c, nodeX, gap);
 		levelSweep(g, lay, cxg, c, now, travel);
-		if (xp > 0 && Math.abs(xpEnd - nodeX) > 13) Ui.diamond(g, cxg + xpEnd, (float) lay.base(xpEnd), 3.2f, Ui.WHITE);
+		if (xp > 0 && Math.abs(xpEnd - nodeX) > 13) Ui.diamond(g, cxg + xpEnd, (float) lay.base(xpEnd), 2, Ui.alpha(Ui.highContrast() ? 255 : 170, Ui.WHITE));
 		float nx = cxg + (float) nodeX, ny = (float) (lay.base(nodeX) - 14.5 - 1.35 * lift);
 		// The node's light: a soft halo in the selection colour, stronger with Strong selection.
 		if (lights) {
@@ -317,7 +317,7 @@ final class NoctenHud {
 			double fit = grow * (1 - .10 * under + accent);
 			float ix = cx + (float) ((lay.slotX(s) + (active ? 0 : push) - 8 * fit) * u);
 			float iy = (float) ((lay.slotY(s) - rise - 8 * fit) * u);
-			if (!inv) item(g, mc, st, ix, iy, u * fit);
+			if (!inv) item(g, mc, st, ix, iy, u * fit, ItemOverlay.Shape.hotbar(active, square));
 		}
 		if (inv) {
 			g.pose().popMatrix();
@@ -332,7 +332,7 @@ final class NoctenHud {
 			float pop = travel && lp < 1 ? (float) (1 + 0.32 * Ease.swell(Math.min(1, lp * levelUp.durationMs() / 420.0))) : 1f;
 			if (lp < 1) col = Ui.mix(col, 0xFFFFFF, (float) (1 - lp));
 			float k = 1.02f * pop, lw = Ui.width(lv, Ui.STRONG, k);
-			text(g, lv, cx / u - lw / 2, lay.levelY() - 3.4 - (pop - 1) * 4.5, k, Ui.solid(col), u);
+			text(g, lv, cx / u - lw / 2, lay.levelY() - 5.4 - (pop - 1) * 4.5, k, Ui.solid(col), u);
 		}
 		g.pose().popMatrix();
 		lap(3);
@@ -537,22 +537,14 @@ final class NoctenHud {
 		for (int i = 1; i < n - 1; i++) Ui.diamond(g, KX[i], KY[i], th * 1.15f, stroke);
 	}
 
-	/** Item at 16 gu with Nocten's count (Plex, bottom right) and vanilla's durability bar and cooldown. */
-	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, float x, float y, double u) {
-		item(g, mc, st, x, y, u, false);
-	}
-
-	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, float x, float y, double u, boolean customGauge) {
+	/** Item at 16 gu with Nocten's count (Plex, bottom right) and durability bar and cooldown veil. */
+	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, float x, float y, double u, ItemOverlay.Shape shape) {
 		if (st.isEmpty() || hideItems) return;
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale((float) u, (float) u);
 		g.item(st, 0, 0);
-		if (!customGauge) g.itemDecorations(mc.font, st, 0, 0, "");
-		else if (mc.player != null) {
-			float cooldown = mc.player.getCooldowns().getCooldownPercent(st, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
-			if (cooldown > 0) g.fill(0, (int) Math.floor(16 * (1 - cooldown)), 16, 16, 0x7FFFFFFF);
-		}
+		ItemOverlay.draw(g, mc, st, shape, null);
 		g.pose().popMatrix();
 		if (st.getCount() > 1) {
 			String n = Integer.toString(st.getCount());
@@ -635,7 +627,14 @@ final class NoctenHud {
 		List<Component> tip = st.getTooltipLines(Item.TooltipContext.of(mc.level), p, TooltipFlag.NORMAL);
 		List<List<LoreModel.Segment>> lines = new ArrayList<>();
 		for (int i = 1; i < tip.size(); i++) lines.add(segments(tip.get(i)));
-		return LoreModel.parse(merge(segments(tip.get(0))), lines);
+		List<String> enchants = new ArrayList<>();
+		for (var type : List.of(net.minecraft.core.component.DataComponents.ENCHANTMENTS,
+				net.minecraft.core.component.DataComponents.STORED_ENCHANTMENTS)) {
+			var values = st.get(type);
+			if (values != null) for (var key : values.keySet())
+				enchants.add(net.minecraft.world.item.enchantment.Enchantment.getFullname(key, values.getLevel(key)).getString());
+		}
+		return LoreModel.parse(merge(segments(tip.get(0))), lines, enchants);
 	}
 
 	private static LoreModel.Segment merge(List<LoreModel.Segment> segs) {
@@ -710,11 +709,11 @@ final class NoctenHud {
 			if (rows.isEmpty()) linesSince = -1; else if (linesSince < 0) linesSince = now;
 			lName = v.name(); lRows = rows; lExpanded = alt || prof.loreMode() != LoreModel.Mode.COMPACT;
 			// while the lines are still on their way (the 110 ms dwell) the count waits with them
-			lHidden = rows.isEmpty() && !ctl.nameOnly() ? 0 : v.hiddenLines() + (lExpanded ? 0 : Math.max(0, rows.size() - 1));
+			lHidden = rows.isEmpty() && !ctl.nameOnly() ? 0 : lExpanded ? v.hiddenLines() : item.moreEnchantments(rows);
 			lOriginal = v.originalFont();
 			double offset = travel ? Math.clamp(lay.fromNominal(ctl.nodeX()) - lay.slotX(slot), -12, 12) : 0;
 			lSlotCx = (float) (cx / u + lay.slotX(slot) + offset * .5);
-			lBottom = (float) (base - 5);
+			lBottom = (float) (base - 5 - (mc.player.getMaxHealth() > 20 || mc.player.getAbsorptionAmount() > 20 ? 10 : 0));
 			pennantShown = (float) Math.min(1, pennantShown + dt * 1000 / (travel ? 135 : 90));
 			if (fresh) pennantW = -1;
 		} else {
@@ -739,7 +738,7 @@ final class NoctenHud {
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
 		try {
-			drawPennant(g, lName, lRows, lExpanded, lHidden, lOriginal, lSlotCx, lBottom, screenW, c);
+			drawPennant(g, lName, lRows, lExpanded, lHidden, lOriginal, lSlotCx, lBottom, screenW, c, true);
 		} finally {
 			g.pose().popMatrix();
 			if (snap) pennantW = lastNaturalW; // first frame: the natural width becomes the start
@@ -787,7 +786,7 @@ final class NoctenHud {
 			List.of(new LoreModel.Segment("Unbreaking III", 0xAAAAAA, false, false))));
 		LoreModel.View v = m.view(5, LoreModel.Mode.EXPANDED, false, true, false, 0);
 		if (!v.visible()) return;
-		drawPennant(g, v.name(), v.rows(), true, v.hiddenLines(), false, cxGu, 296, screenW, NoctenState.colors());
+		drawPennant(g, v.name(), v.rows(), true, v.hiddenLines(), false, cxGu, 296, screenW, NoctenState.colors(), false);
 	}
 
 	/**
@@ -797,14 +796,14 @@ final class NoctenHud {
 	 * on each side: the name and lines that would not fit end with "…" (core TextFit).
 	 */
 	static void drawPennant(GuiGraphicsExtractor g, LoreModel.Segment name, List<LoreModel.Row> rows, boolean expanded, int hidden,
-			boolean original, float slotCx, float bottom, float screenW, Themes.Colors c) {
+			boolean original, float slotCx, float bottom, float screenW, Themes.Colors c, boolean live) {
 		Style face = original ? Style.EMPTY : Ui.STRONG;
 		Style nameFace = original ? Style.EMPTY : Ui.ITEM;
 		String title = original || Ui.ITEM == Ui.NAMES ? name.text() : name.text().toUpperCase(java.util.Locale.ROOT);
 		int nameRgb = Ui.solid(lift(name.color(), c));
 		float nk = original ? 1f : 1.05f, lk = original ? 1f : 0.92f;
 		float maxW = Math.max(40, screenW - 8);
-		String more = hidden > 0 ? "+" + hidden : null;
+		String more = hidden > 0 ? "+" + hidden + " more" : null;
 		float moreW = more == null ? 0 : Ui.width(more, face, lk);
 		int glass = Ui.alpha(Ui.highContrast() ? 255 : Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
 		int ring = Ui.alpha(Ui.edge(0x18), 0xFFFFFF);
@@ -827,7 +826,9 @@ final class NoctenHud {
 			lastNaturalW = w;
 			float bw = animW > 0 ? Math.min(animW, maxW) : w;
 			boolean grow = bw < w - 0.05f;
-			float h = 15, x = (float) HotbarLayout.clampSpan(slotCx, bw, screenW, 4), y = bottom - h;
+			float h = 15, x = (float) HotbarLayout.clampSpan(slotCx, bw, screenW, 4);
+			if (live) bottom = HudExtras.clearGear(x, bw, bottom, h);
+			float y = bottom - h;
 			float prev = unfurl(g, slotCx, x, y, bw, bottom);
 			Ui.glassShape(g, x, y, bw, h, glass, ring);
 			if (grow) Fx.clip(g, x, y, x + bw - 3, bottom);
@@ -841,7 +842,7 @@ final class NoctenHud {
 				tx += 13;
 				tx += drawLine(g, first, tx, y + 4.2f, lk, face, c);
 			}
-			if (more != null) Ui.text(g, more, tx + 8, y + 4.2f, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
+			if (more != null) Ui.text(g, more, tx + 8, y + 4.2f, lk, Ui.dim(), face);
 			Fx.restore(rp);
 			sweep(g, x, y, bw, h);
 			if (grow) Fx.unclip(g);
@@ -863,12 +864,14 @@ final class NoctenHud {
 		}
 		w = Math.min(w + 16, maxW);
 		lastNaturalW = w;
-		float h = 8 + 11 + 2 + bodyH + 5, x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4), y = bottom - h;
+		float h = 8 + 11 + 2 + bodyH + 5, x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4);
+		if (live) bottom = HudExtras.clearGear(x, w, bottom, h);
+		float y = bottom - h;
 		float prev = unfurl(g, slotCx, x, y, w, bottom);
 		Ui.glassShape(g, x, y, w, h, glass, ring);
 		Ui.diamond(g, x + 10, y + 12, 4.4f, nameRgb);
 		Ui.text(g, title, x + 16, y + 7, nk * 1.08f, nameRgb, nameFace);
-		if (more != null) Ui.textRight(g, more, x + w - 8, y + 8, lk, Ui.alpha(0xC0, 0xFFFFFF), face);
+		if (more != null) Ui.textRight(g, more, x + w - 8, y + 8, lk, Ui.dim(), face);
 		sweep(g, x, y, w, 20);
 		float ty = y + 21;
 		for (int i = 0; i < rows.size(); i++) {
@@ -889,7 +892,7 @@ final class NoctenHud {
 	/** The short stem under the slot, kept on the pennant's bottom edge. */
 	private static void stem(GuiGraphicsExtractor g, float slotCx, float x, float w, float bottom, int rgb) {
 		float sx = w > 16 ? Math.max(x + 8, Math.min(x + w - 8, slotCx)) : x + w / 2;
-		Ui.rect(g, sx - 6.5f, bottom - 1.3f, 13, 1.3f, rgb);
+		Ui.diamond(g, sx, bottom, 3, rgb);
 	}
 
 	/** The style a lore segment is drawn in (see {@link #drawLine}). */

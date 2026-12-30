@@ -347,14 +347,14 @@ public final class OnboardingScreen extends Canvas {
 		for (int i = 0; i < n; i++) {
 			Themes.Colors tc = all[i].colors();
 			boolean on = i == theme;
-			float lift = anim("theme" + i, on ? 1 : 0, Ui.TOGGLE_MS * 2, true) * 3.5f;
+			boolean paper = all[i] == Themes.PAPER;
 			float in = (float) Ease.outCubic(Ease.progress(introT(), introLength() - 120 + i * 55, 320));
-			float bx = x + i * (cwid + gap), by = y + 2 - lift + (Fx.travel() ? (1 - in) * 10 : 0);
+			float bx = x + i * (cwid + gap), by = y + 2 + (Fx.travel() ? (1 - in) * 10 : 0);
 			float pf = Fx.fade(in);
-			Ui.Rect r = new Ui.Rect(bx, y + 2 - 3.5f, cwid, chei + 3.5f);
+			Ui.Rect r = new Ui.Rect(bx, y + 2, cwid, chei);
 			if (on && Fx.lights()) Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.7f, Ui.alpha(0.35f, tc.selection()));
-			int bg = Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f); // tinted by the thread, so Orchard and Paper read apart from Lilac
-			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.alpha(Ui.highContrast() ? 0xFF : on ? 0xF0 : 0x38, on || Ui.highContrast() ? 0xFFFFFF : tc.structure()));
+			int bg = paper ? 0xF7F4ED : Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f); // tinted by the thread, so Orchard and Paper read apart from Lilac
+			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.alpha(Ui.highContrast() ? 0xFF : on ? 0xF0 : 0x38, paper ? 0x241F31 : on || Ui.highContrast() ? 0xFFFFFF : tc.structure()));
 			// a miniature HUD: arc thread with the node, four slots, hearts
 			float mid = bx + cwid / 2;
 			Ui.rect(g, bx + 6, by + 6, cwid - 12, 0.7f, Ui.alpha(0x50, tc.structure()));
@@ -366,8 +366,8 @@ public final class OnboardingScreen extends Canvas {
 			Ui.diamond(g, mid, ly - 3.5f, 5.5f, Ui.solid(tc.background()));
 			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 47, 3.6f, Ui.solid(tc.danger()));
 			float nk = Math.min(Ui.SMALL, Ui.SMALL * (cwid - 10) / Ui.width(all[i].displayName(), Ui.TITLE, Ui.SMALL));
-			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
-			if (on) Ui.icon2(g, "check", bx + cwid - 11, by + 4, 7, Ui.solid(tc.selection()));
+			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(paper ? 0x241F31 : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
+			if (on) Ui.icon2(g, "check", bx + cwid - 11, by + 4, 7, Ui.solid(paper ? 0x241F31 : tc.selection()));
 			Fx.restore(pf);
 			themeBoxes[i] = r;
 			ring(g, "theme" + i, r, on && focusRow == 0);

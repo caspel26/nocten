@@ -100,10 +100,10 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public double levelBaselineY() { return levelY() + 3.6; }
     /** Index zero is nearest the offhand. The points crest follows the last visible piece. */
     public record Gear(double offhandX, double y, double scale) {
-        public static final int RADIUS = 10, STEP = 26, HAND_STEP = 34;
-        static final int WIDTH = 2 * RADIUS + HAND_STEP + 4 * STEP;
+        public static final int RADIUS = 10, STEP = 26;
+        static final int WIDTH = 2 * RADIUS + 5 * STEP;
 
-        public double equipmentX(int index) { return offhandX - (HAND_STEP + STEP * index) * scale; }
+        public double equipmentX(int index) { return offhandX - STEP * (index + 1) * scale; }
     }
 
     public Gear gear(double widthGu) {
@@ -116,7 +116,7 @@ public record HotbarLayout(int height, double curvature, double pitch) {
             fit = Math.clamp(2 * room / Gear.WIDTH, 0.01, 1);
             return new Gear(-room + (Gear.WIDTH - Gear.RADIUS) * fit, 248, fit);
         }
-        // The thread is highest at its ends. Clear even the largest node (17 gu below centre).
+        // The thread is highest at its ends. Clear even the node margin (17 gu below centre).
         return new Gear(right - Gear.RADIUS * fit, base(-threadExtent()) - 22, fit);
     }
 

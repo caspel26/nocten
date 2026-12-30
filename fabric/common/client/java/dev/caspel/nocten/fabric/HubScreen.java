@@ -17,7 +17,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
  * only the rail side; the world turns sharp again towards the right (SharpWorld).
  * In game it replaces the vanilla pause menu with exactly the entries of ui/02: Back to game, Nexus, HUD Studio,
  * Theme, Settings, Shift, Pulse, Prism, then Options / Advancements / Statistics / Social / Other mods, then Disconnect.
- * Every other vanilla button (Other players, Friends, Give Feedback, Report Bugs, World Options, server links, custom
+ * Every other vanilla button (Other players, Friends, Give Feedback, Report Bugs, server links, custom
  * server dialogs, buttons added by other mods) stays reachable inside Social or Other mods, which open the same rail
  * with those buttons; they are pressed on our behalf, so vanilla behaviour is unchanged.
  * Opened with N or from the title screen it is the Hub: the Nocten modules, Echo included.
@@ -59,7 +59,7 @@ public final class HubScreen extends Canvas {
 		java.util.Map.entry("Echo", "Your recent sessions, kept on this computer."),
 		java.util.Map.entry("Waypoints", "Places you marked in this world, and your last death."),
 		java.util.Map.entry("Social", "Friends, other players, LAN and reporting."),
-		java.util.Map.entry("Other mods", "World options, feedback and buttons from other mods."));
+		java.util.Map.entry("Other mods", "Feedback and buttons from other mods."));
 	private double lastMx = -1, lastMy = -1;
 
 	public HubScreen(Screen parent) {
@@ -110,13 +110,13 @@ public final class HubScreen extends Canvas {
 		// ui/02's small row, then the two groups that hold every other vanilla (and modded) pause button.
 		AbstractButton end = null;
 		List<AbstractButton> social = new ArrayList<>(), other = new ArrayList<>();
-		for (String key : List.of("menu.options", "gui.advancements", "gui.stats")) {
+		for (String key : List.of("menu.options", "gui.advancements", "gui.stats", "options.worldOptions.button")) {
 			AbstractButton b = find(vb, key);
 			if (b != null) items.add(new Item(label(b), () -> null, Kind.SMALL, () -> HudBridge.press(b), b.active));
 		}
 		for (AbstractButton b : vb) {
 			String key = key(b);
-			if (List.of("menu.returnToGame", "menu.options", "gui.advancements", "gui.stats").contains(key)) continue;
+			if (List.of("menu.returnToGame", "menu.options", "gui.advancements", "gui.stats", "options.worldOptions.button").contains(key)) continue;
 			if ("menu.disconnect".equals(key) || "menu.returnToMenu".equals(key)) { end = b; continue; }
 			if (label(b).isEmpty() && !(b instanceof net.minecraft.client.gui.components.FriendsButton)) continue;
 			if (SOCIAL.contains(key) || b instanceof net.minecraft.client.gui.components.FriendsButton) social.add(b); else other.add(b);
@@ -137,17 +137,27 @@ public final class HubScreen extends Canvas {
 		if ("Other mods".equals(group)) {
 			Screen mods = ModList.screen(this);
 			int n = net.fabricmc.loader.api.FabricLoader.getInstance().getAllMods().size();
-			items.add(new Item("Mod list", () -> n + " loaded", Kind.MAIN, () -> { if (mods != null) open(mods); }, mods != null));
+			items.add(new Item("Mod list", () -> mods == null ? n + " loaded · Needs Mod Menu" : n + " loaded", Kind.MAIN, () -> { if (mods != null) open(mods); }, mods != null));
 		}
 		for (AbstractButton b : groupButtons) {
 			String l = b instanceof net.minecraft.client.gui.components.FriendsButton ? "Friends" : label(b);
-			items.add(new Item(l, () -> null, Kind.MAIN, () -> HudBridge.press(b), b.active));
+			String reason = b.active ? null : "Other players".equals(l) && Minecraft.getInstance().getSingleplayerServer() != null
+					? "Singleplayer" : "Unavailable";
+			items.add(new Item(l, () -> reason, Kind.MAIN, () -> HudBridge.press(b), b.active));
 		}
 		selected = Math.min(selected, items.size() - 1);
 	}
 
 	private static String label(AbstractButton b) {
-		return b.getMessage().getString().replace("...", "").replace("…", "").trim();
+		String text = b.getMessage().getString().replace("...", "").replace("…", "").trim();
+		return switch (text) {
+			case "World Options" -> "World options";
+			case "Other Players" -> "Other players";
+			case "Give Feedback" -> "Give feedback";
+			case "Report Bugs" -> "Report bugs";
+			case "Server Links" -> "Server links";
+			default -> text;
+		};
 	}
 
 	private static String key(AbstractButton b) {
@@ -245,7 +255,10 @@ public final class HubScreen extends Canvas {
 			Ui.lockup(g, TEXT_X + (travel ? (1 - a) * -10 : 0), 10, 14);
 			Fx.restore(prev);
 		}
-		if (group != null) Ui.text(g, group, TEXT_X, 14, Ui.BODY, Ui.dim(), Ui.STRONG);
+		if (group != null) {
+			Ui.diamond(g, RAIL_X, 19, 5, Ui.link());
+			Ui.header(g, group, TEXT_X, 13);
+		}
 		if (inWorld() && group == null) status(g, part(1));
 		if (!exiting) hover();
 		float target = rows.get(selected);
@@ -276,15 +289,16 @@ public final class HubScreen extends Canvas {
 			float dx = (travel ? (1 - in) * -14 : 0) + slide;
 			if (it.kind() == Kind.END && i > 0) // a restrained separator before leaving the world
 				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - 14.5f, 150, Ui.highContrast() ? 1 : 0.6f, Ui.separator());
-			// hierarchy (audit #36): inactive entries at 82%, the focused one white and indented 3 gu over 140 ms
+			// hierarchy (audit #36): inactive entries at 82%, the focused one white over 140 ms
 			float lit = anim("lit" + i, on ? 1 : 0, 140, true);
 			if (it.kind() != Kind.SMALL) {
-				float x = TEXT_X + 3 * lit + dx;
+				float x = TEXT_X + dx;
 				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
+				if (it.label().equals("Mod list")) col = Ui.WHITE;
 				float k = it.kind() == Kind.END ? Ui.H1 : MAIN_K;
 				float w = Ui.text(g, it.label(), x, cy - 6.2f * k / Ui.H1, k, col, Ui.TITLE);
 				String hint = it.hint().get();
-				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : Ui.dim(), Ui.STRONG);
+				if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
 				// the focused entry's underline grows from the left in the structure colour
 				float ul = anim("ul" + i, on ? 1 : 0, 160, true);
 				if (ul > 0.01f) Ui.rect(g, x, cy + 7.6f, w * (float) Ease.outCubic(ul), 1, Ui.alpha(0.9f * ul, c.structure()));

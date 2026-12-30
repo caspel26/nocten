@@ -227,7 +227,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * The vanilla buttons the rail reaches: Options, Advancements, Statistics, and Open to LAN (26.3 and 26.4 moved it into
-	 * World Options, which the rail lists under Other mods), each and back to the rail.
+	 * World options on the main rail), each and back to the rail.
 	 */
 	private static void railVanilla(ClientGameTestContext context) {
 		String[][] entries = {{"Options", "OptionsScreen"}, {"Advancements", "AdvancementsScreen"}, {"Statistics", "StatsScreen"}};
@@ -245,11 +245,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			check(screen(context, dev.caspel.nocten.fabric.HubScreen.class) != null, "Esc in " + e[1] + " returns to the rail, got " + screenName(context));
 		}
 		var hub = screen(context, dev.caspel.nocten.fabric.HubScreen.class);
-		click(context, context.computeOnClient(c -> hub.point("Other mods")));
-		context.waitTicks(4);
-		var other = screen(context, dev.caspel.nocten.fabric.HubScreen.class);
-		float[] lan = context.computeOnClient(c -> other.point("World Options"));
-		check(lan != null, "Other mods holds World Options (Open to LAN), got " + context.computeOnClient(c -> other.labels()));
+		float[] lan = context.computeOnClient(c -> hub.point("World options"));
+		check(lan != null, "Rail holds World options, got " + context.computeOnClient(c -> hub.labels()));
 		click(context, lan);
 		context.waitTicks(4);
 		check(screenName(context).equals("WorldOptionsScreen"), "World Options opens, got " + screenName(context));
@@ -1072,6 +1069,21 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		give(sp, 2, "minecraft:iron_pickaxe");
 		context.waitTicks(4);
 		context.takeScreenshot("signal-durability-fresh");
+
+		// 2b. Item cooldown: the selected diamond sword and the bow on the thread, 6 s of cooldown, then its end
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(3));
+		context.waitTicks(10);
+		sp.getServer().runOnServer(srv -> {
+			var pl = srv.getPlayerList().getPlayers().get(0);
+			pl.getCooldowns().addCooldown(pl.getInventory().getItem(3), 120);
+			pl.getCooldowns().addCooldown(pl.getInventory().getItem(1), 120);
+		});
+		context.waitTicks(30);
+		context.takeScreenshot("signal-cooldown-early");
+		context.waitTicks(50);
+		context.takeScreenshot("signal-cooldown-late");
+		context.waitTicks(50);
+		context.takeScreenshot("signal-cooldown-end");
 
 		// 3. Rare item glint: selecting the enchanted diamond sword (it is enchanted) sends a sparkle over the diamond, then across the pennant.
 		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(3));

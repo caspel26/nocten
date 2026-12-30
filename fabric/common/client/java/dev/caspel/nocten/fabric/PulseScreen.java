@@ -43,46 +43,51 @@ public final class PulseScreen extends Canvas {
 		// The thread: one peak per release, oldest on the left; the running release is the tall lit one.
 		float base = 123, top = 64;
 		int n = versions.size();
-		float[] px = new float[n], py = new float[n];
-		for (int i = 0; i < n; i++) {
-			px[i] = n == 1 ? (left + right) / 2 : right - 40 - (right - left - 80) * i / (float) (n - 1);
-			boolean running = versions.get(i).equals(Pulse.release());
-			py[i] = running ? top : base - (base - top) * 0.55f;
-		}
-		// the thread draws itself from the right (newest) to the left, the peaks light as it passes
-		float drawn = reveal(1, 60, 0, Fx.travel() ? 700 : 1);
-		float edge = right - (right - left) * drawn;
-		for (float sx = Math.max(left, edge); sx <= right; sx += 0.5f) {
-			float y = base;
+		if (n >= 3) {
+			float[] px = new float[n], py = new float[n];
 			for (int i = 0; i < n; i++) {
-				float d = (sx - px[i]) / 9f;
-				y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
+				px[i] = n == 1 ? (left + right) / 2 : right - 40 - (right - left - 80) * i / (float) (n - 1);
+				boolean running = versions.get(i).equals(Pulse.release());
+				py[i] = running ? top : base - (base - top) * 0.55f;
 			}
-			Ui.rect(g, sx, y - 0.6f, 0.5f, 2.2f, Ui.alpha(0x40, c.shadow()));
-			Ui.rect(g, sx, y, 0.5f, 1, Ui.solid(c.structure()));
-		}
-		for (int i = 0; i < n; i++) {
-			if (px[i] < edge - 5) continue;
-			Ui.timelineNode(g, px[i], py[i], i == focus);
-			Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-		}
+			// the thread draws itself from the right (newest) to the left, the peaks light as it passes
+			float drawn = reveal(1, 60, 0, Fx.travel() ? 700 : 1);
+			float edge = right - (right - left) * drawn;
+			for (float sx = Math.max(left, edge); sx <= right; sx += 0.5f) {
+				float y = base;
+				for (int i = 0; i < n; i++) {
+					float d = (sx - px[i]) / 9f;
+					y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
+				}
+				Ui.rect(g, sx, y - 0.6f, 0.5f, 2.2f, Ui.alpha(0x40, c.shadow()));
+				Ui.rect(g, sx, y, 0.5f, 1, Ui.solid(c.structure()));
+			}
+			for (int i = 0; i < n; i++) {
+				if (px[i] < edge - 5) continue;
+				Ui.timelineNode(g, px[i], py[i], i == focus);
+				Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			}
+		} else base = 46;
 		if (n == 0) Ui.textCenter(g, "No changelog in this build", (left + right) / 2, base + 9, 1f, Ui.dim(), Ui.STRONG);
 
 		// The focused release.
 		float fy = base + 27;
 		float fp = enter(g, reveal(2, 240, 0, 260), 0, 6);
-		prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
-		nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
-		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? prevBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
-		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? nextBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
+		if (n > 1) {
+			prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
+			nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
+			Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? prevBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
+			Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? nextBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
+		}
 		List<String> lines = n == 0 ? List.of() : log.get(versions.get(focus));
 		if (n > 0) {
-			float fx = left + 40;
+			float fx = n == 1 ? left + 8 : left + 40;
+			if (n == 1) Ui.glassShape(g, left, fy - 5, 177, 19, Ui.alpha(190, Ui.glassFill()), Ui.separator());
 			fx += Ui.section(g, "Nocten " + versions.get(focus), fx, fy - 1) + Ui.PAD;
 			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
 			if (versions.get(focus).equals(Pulse.release())) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
-		Ui.hairline(g, left, fy + 15, right - left);
+		Ui.hairline(g, left, fy + 17, n < 3 ? 177 : right - left);
 		leave(g, fp);
 
 		float ly = fy + 27;

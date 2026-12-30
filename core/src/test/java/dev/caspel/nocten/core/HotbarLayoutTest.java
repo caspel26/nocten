@@ -96,15 +96,15 @@ class HotbarLayoutTest {
             var gear = hud.gear(640);
             assertEquals(hud.slotX(1) - 20, gear.offhandX() + 10);
             assertEquals(hud.base(-hud.threadExtent()) - 22, gear.y());
-            assertEquals(14, gear.offhandX() - 10 - (gear.equipmentX(0) + 10));
+            assertEquals(6, gear.offhandX() - 10 - (gear.equipmentX(0) + 10));
             assertTrue(hud.heartsLeft() < hud.heartX(0));
             assertTrue(hud.foodRight() > hud.foodX(9) + 9);
             assertEquals(hud.slotY(1), hud.slotY(9), 1e-9);
         }
         var compact = new HotbarLayout(720, 1);
         assertEquals(-126, compact.gear(640).offhandX());
-        assertEquals(-160, compact.gear(640).equipmentX(0));
-        assertEquals(-238, compact.gear(640).equipmentX(3));
+        assertEquals(-152, compact.gear(640).equipmentX(0));
+        assertEquals(-230, compact.gear(640).equipmentX(3));
         assertEquals(-100, compact.heartsLeft());
         assertEquals(104, compact.foodRight());
     }
@@ -131,6 +131,7 @@ class HotbarLayoutTest {
             var hud = HotbarLayout.fitted(360, 1.6, HotbarLayout.Spacing.AIRY, w);
             var row = hud.gear(w);
             assertTrue(row.equipmentX(4) - 10 * row.scale() >= 6 - w / 2.0 - 1e-9);
+            assertEquals(26 * row.scale(), row.offhandX() - row.equipmentX(0), 1e-9);
             assertTrue(row.offhandX() + 10 * row.scale() <= w / 2.0 - 6 + 1e-9);
             assertTrue(row.y() < 260 || row.offhandX() + 10 * row.scale() <= hud.slotX(1) - 20 + 1e-9);
         }

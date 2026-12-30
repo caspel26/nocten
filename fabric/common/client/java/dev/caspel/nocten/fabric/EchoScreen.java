@@ -10,7 +10,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Echo in the layout of ui/06-pulse.png: your recent play sessions as peaks on a thread (taller = longer), the
+ * Echo in the layout of ui/06-pulse.png: your recent play sessions on a thread, the
  * focused one described underneath, and the list below. Stored in config/nocten-echo.properties, never sent anywhere.
  * Left/Right move along the thread; C (or Clear) clears the history, with Undo.
  */
@@ -19,14 +19,16 @@ public final class EchoScreen extends Canvas {
 	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
 	private static final int SHOWN = 12;
 	private int focus;
-	private Ui.Rect clearBox, backBox, prevBox, nextBox;
+	private Ui.Rect clearBox, backBox;
+	private final Ui.Rect[] rows = new Ui.Rect[SHOWN];
+	private final float[] nodes = new float[SHOWN];
 
 	public EchoScreen() { this(null); }
 
 	public EchoScreen(Screen parent) { super("Nocten Echo", parent); }
 
 	private static long start(EchoSessions.Session e) { return e.startedAt(); }
-	private static long end(EchoSessions.Session e) { return e.endedAt(); }
+	private static final float AXIS = 79;
 
 	private static String duration(EchoSessions.Session e) {
 		long min = Math.max(0, e.durationMs() / 60000);
@@ -52,6 +54,7 @@ public final class EchoScreen extends Canvas {
 		int n = Math.min(SHOWN, list.size());
 		focus = Math.clamp(focus, 0, Math.max(0, n - 1));
 		float left = 39, right = W - left;
+		Ui.panel(g, left - 14, 29, right - left + 28, 298);
 		float hp = enter(g, reveal(0, 0, 0, 240), 0, 6);
 		float tw = Ui.header(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43);
 		float x = left + tw + 10;
@@ -62,80 +65,52 @@ public final class EchoScreen extends Canvas {
 			Ui.actionLink(g, "Clear", x, 45.6f, Ui.BODY, clearBox.hit(mx, my));
 			Ui.text(g, "C", x + cw + 5, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		} else clearBox = null;
-		Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+		if (W > 470) Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		leave(g, hp);
 
-		// The thread with one peak per session, oldest on the left.
-		float base = 123, top = 60;
 		long now = System.currentTimeMillis();
-		long t0 = n == 0 ? now - 3600_000L : start(list.get(n - 1)) - 600_000L, span = Math.max(1, now - t0);
-		long longest = 1;
-		for (int i = 0; i < n; i++) longest = Math.max(longest, end(list.get(i)) - start(list.get(i)));
-		float[] px = new float[n], py = new float[n];
+		long age = n == 0 ? 0 : Math.max(0, now - start(list.get(n - 1)));
+		long span = Math.max(3600_000L, age + age / 10);
+		long from = now - span, longest = 1;
+		float width = right - left;
+		Ui.rect(g, left, AXIS - 0.25f, width, 0.5f, HudExtras.threadInk(Ui.link()));
+		// Reserve a node diameter for near-simultaneous joins, keeping the newest at its true time.
+		float step = Math.min(13, width / SHOWN);
 		for (int i = 0; i < n; i++) {
-			EchoSessions.Session e = list.get(i);
-			px[i] = left + (right - left) * (float) ((start(e) + end(e)) / 2 - t0) / span;
-			py[i] = base - (base - top) * (0.35f + 0.65f * (float) (end(e) - start(e)) / longest);
+			var e = list.get(i);
+			longest = Math.max(longest, e.durationMs());
+			float x0 = left + width * ((start(e) - from) / (float) span);
+			nodes[i] = Math.clamp(x0, left + step * (n - i - 1), i == 0 ? right : nodes[i - 1] - step);
+			Ui.timelineNode(g, nodes[i], AXIS, i == focus);
 		}
-		int steps = Math.round(right - left);
-		float drawn = reveal(1, 60, 0, Fx.travel() ? 700 : 1); // the thread draws itself from the newest session back
-		float edge = right - (right - left) * drawn;
-		for (int s = 0; s <= steps; s++) {
-			float sx = left + s, y = base;
-			if (sx < edge) continue;
-			for (int i = 0; i < n; i++) {
-				float d = (sx - px[i]) / 9f;
-				y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
-			}
-			Ui.rect(g, sx, y - 0.6f, 1, 2.2f, Ui.alpha(0x40, c.shadow()));
-			Ui.rect(g, sx, y, 1, 1, Ui.solid(c.structure()));
-		}
+		Ui.text(g, (span < 86400000L ? WHEN : DAY).format(Instant.ofEpochMilli(from)), left, 89, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.textRight(g, "Now", right, 89, Ui.BODY, Ui.dim(), Ui.STRONG);
+		if (n == 0) Ui.paragraph(g, "Sessions appear here after you leave a world or server.", left, 118, 1, width, 12, Ui.WHITE, Ui.STRONG);
+		boolean wide = width >= 360;
+		float bar = wide ? Math.min(86, width * 0.16f) : 0;
+		float durationEnd = right - (wide ? bar + 12 : 0);
+		float dateEnd = durationEnd - 72;
 		for (int i = 0; i < n; i++) {
-			if (px[i] < edge - 5) continue;
-			Ui.timelineNode(g, px[i], py[i], i == focus);
-		}
-		Ui.diamond(g, right, base + 0.5f, 3, Ui.solid(c.structure()));
-		Ui.textCenter(g, DAY.format(Instant.ofEpochMilli(t0)), left + 20, base + 9, 1f, Ui.dim(), Ui.STRONG);
-		Ui.textRight(g, "Now", right, base + 9, 1f, Ui.dim(), Ui.STRONG);
-
-		// The focused session.
-		float fy = base + 27;
-		float fp = enter(g, reveal(2, 240, 0, 260), 0, 6);
-		prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
-		nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
-		Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? prevBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
-		Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? nextBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
-		if (n == 0) Ui.text(g, "Sessions appear here after you leave a world or server.", left + 40, fy, 1f, Ui.WHITE, Ui.STRONG);
-		else {
-			EchoSessions.Session e = list.get(focus);
-			float fx = left + 40;
-			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
-			float room = right - fx - Ui.width(d, Ui.STRONG) - Ui.width(when, Ui.STRONG) - 2 * Ui.PAD;
-			fx += Ui.section(g, Ui.fitLabel(e.label(), Ui.TITLE, Ui.H2, room), fx, fy - 1) + Ui.PAD;
-			fx += Ui.text(g, d, fx, fy, 1f, Ui.WHITE, Ui.STRONG) + Ui.PAD;
-			Ui.text(g, when, fx, fy, 1f, Ui.dim(), Ui.STRONG);
-		}
-		Ui.hairline(g, left, fy + 15, right - left);
-		leave(g, fp);
-
-		// The list, two columns.
-		float colW = (right - left - 20) / 2;
-		for (int i = 0; i < Math.min(n, 8); i++) {
-			EchoSessions.Session e = list.get(i);
-			float cx = left + (i % 2) * (colW + 20), cy = fy + 27 + (i / 2) * 18;
+			var e = list.get(i);
+			float cy = 115 + i * 16;
 			boolean on = i == focus;
-			float lp = enter(g, reveal(i, 320, 45, 260), 10, 0);
-			String d = duration(e), when = WHEN.format(Instant.ofEpochMilli(start(e)));
-			float room = colW - Ui.width(d, Ui.STRONG) - Ui.width(when, Ui.STRONG) - Ui.GUTTER - Ui.PAD;
-			String label = Ui.fitLabel(e.label(), Ui.STRONG, 1f, room);
-			float labelWidth = Ui.text(g, label, cx, cy, 1f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			Ui.textRight(g, d, cx + colW, cy, 1f, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
-			Ui.textRight(g, when, cx + colW - Ui.width(d, Ui.STRONG) - 12, cy, 1f, Ui.dim(), Ui.STRONG);
-			if (on) Ui.rect(g, cx, cy + 10.4f, labelWidth, 1, Ui.solid(c.structure()));
-			leave(g, lp);
+			rows[i] = new Ui.Rect(left - 5, cy - 8, width + 10, 16);
+			if (on || rows[i].hit(mx, my)) Ui.glassShape(g, left - 5, cy - 7, width + 10, 14,
+					Ui.alpha(on ? 44 : 22, c.structure()), 0);
+			boolean local = "Singleplayer".equals(e.label());
+			float nameEnd = dateEnd - (wide ? 137 : 73);
+			Ui.text(g, Ui.fitLabel(local && wide ? "Local world" : e.label(), Ui.STRONG, Ui.BODY, nameEnd - left),
+					left, cy - 4, Ui.BODY, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			if (wide) {
+				Ui.glassShape(g, nameEnd + 5, cy - 5.5f, 53, 11, Ui.alpha(140, c.deep()), 0);
+				Ui.textCenter(g, local ? "Singleplayer" : "Server", nameEnd + 31.5f, cy - 3.3f, Ui.SMALL, Ui.link(), Ui.STRONG);
+				Ui.rect(g, right - bar, cy - 1, bar, 2, Ui.alpha(42, c.structure()));
+				Ui.rect(g, right - bar, cy - 1, Math.max(1, bar * e.durationMs() / longest), 2, on ? Ui.WHITE : Ui.link());
+			}
+			Ui.textRight(g, WHEN.format(Instant.ofEpochMilli(start(e))), dateEnd, cy - 4, Ui.BODY, Ui.dim(), Ui.STRONG);
+			Ui.textRight(g, duration(e), durationEnd, cy - 4, Ui.BODY, on ? Ui.link() : Ui.WHITE, Ui.STRONG);
 		}
-		float by = fy + 27 + 4 * 18 + 6;
-		backBox = Ui.backLink(g, left, by, mx, my);
+		backBox = Ui.backLink(g, left, 308, mx, my);
 	}
 
 	@Override
@@ -144,8 +119,8 @@ public final class EchoScreen extends Canvas {
 		switch (key) {
 			case 67 -> clear();
 			case 90 -> { if (ctrl(mods)) undoToast(); else return false; }
-			case 263 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
-			case 262 -> focus = Math.max(0, focus - 1);
+			case 263, 264 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
+			case 262, 265 -> focus = Math.max(0, focus - 1);
 			default -> { return false; }
 		}
 		return true;
@@ -156,8 +131,12 @@ public final class EchoScreen extends Canvas {
 		int n = Math.min(SHOWN, NoctenState.echo().size());
 		if (clearBox != null && clearBox.hit(x, y)) { clear(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
-		if (prevBox != null && prevBox.hit(x, y)) { focus = Math.min(Math.max(0, n - 1), focus + 1); return true; }
-		if (nextBox != null && nextBox.hit(x, y)) { focus = Math.max(0, focus - 1); return true; }
+		for (int i = 0; i < n; i++) {
+			if (rows[i] != null && (rows[i].hit(x, y) || Math.abs(y - AXIS) <= 7 && Math.abs(x - nodes[i]) <= 6)) {
+				focus = i;
+				return true;
+			}
+		}
 		return false;
 	}
 }
