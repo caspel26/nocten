@@ -87,6 +87,10 @@ Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) wit
     <td width="50%"><a href="docs/assets/ingame/nexus.jpg"><img src="docs/assets/ingame/nexus.jpg" alt="Nexus" width="100%"></a><br><strong>Nexus</strong> · Choose a command from the hotbar</td>
     <td width="50%"><a href="docs/assets/ingame/studio.jpg"><img src="docs/assets/ingame/studio.jpg" alt="HUD Studio" width="100%"></a><br><strong>HUD Studio</strong> · Position widgets over the world</td>
   </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/inventory/inventory.jpg"><img src="docs/assets/ingame/inventory/inventory.jpg" alt="Inventory" width="100%"></a><br><strong>Inventory</strong> · Your player under a night sky, every vanilla click intact</td>
+    <td width="50%"><a href="docs/assets/ingame/minimap/waypoints.jpg"><img src="docs/assets/ingame/minimap/waypoints.jpg" alt="Minimap and waypoints" width="100%"></a><br><strong>Minimap</strong> · Loaded ground and local waypoints</td>
+  </tr>
 </table>
 
 <details>

@@ -1,7 +1,11 @@
 # Next
-Env: `export JAVA_HOME=~/.local/jdk/jdk-25.0.5.1+2; export PATH=$JAVA_HOME/bin:$PATH`
-1. Run `./gradlew :fabric-26.4:runClientGameTest -Pnocten.eula=true`, look at the real screenshots, fix the HUD.
-2. Wire Fabric HUD to core (HotbarLayout, SlotSwitchController, LoreModel, Settings, Themes).
-3. Fabric screens: settings, Studio, Theme, Nexus, Prism, Echo; keybinds.
-4. labymod/: separate LabyGradle build (see docs/compatibility.md).
-5. PoCs from product/TECH_NOTES.md in disabled-by-default branches.
+
+Open work, most valuable first. Nothing here is claimed as done; see docs/status.md for what is verified.
+
+1. **Staggered entrance** on Theme, Prism and HUD Studio (Pulse, Echo and the introduction already have it).
+2. **Hotbar thread anti-aliasing**: the thread and node edges are still drawn from quads.
+3. **Minimap**: relief shading, overlapping waypoint labels, waypoints of other dimensions, Overworld caves.
+4. **Inventory**: tooltips while the recipe book is open, slots added by other mods, widgets of other mods on the vanilla screen, fade-out on close.
+5. **Signals test**: one check was loosened after two unexplained timeouts; find the cause and restore the precise assertion.
+6. **LabyMod**: only the 26.3 dev client was looked at (docs/labymod.md); the packaged addon in a normal launcher profile is unverified.
+7. **Sounds were never listened to; GPU time was never measured** (CPU profile only, see docs/status.md).
