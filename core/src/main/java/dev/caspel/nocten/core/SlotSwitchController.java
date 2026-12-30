@@ -7,7 +7,10 @@ public final class SlotSwitchController {
     public static final int DWELL_MS = 110;
     public static final int UPDATE_MS = 1500;
     private final LoreModel[] slots = new LoreModel[HotbarLayout.SLOT_COUNT];
-    private final Spring node;
+    // Exact underdamped response up to the first crest, then a single quiet return.
+    private static final double CREST = .115, END = .26;
+    private double position, target, distance, decay, overshoot;
+    private double elapsed = END;
     private final LoreModel.DurationPolicy duration;
     private final SeenItems seen;
     private int selected;
@@ -23,7 +26,7 @@ public final class SlotSwitchController {
 
     public SlotSwitchController(int initialSlot, LoreModel.DurationPolicy duration, SeenItems seen,
                                 boolean reducedMotion) {
-        node = new Spring(HotbarLayout.nominalX(initialSlot), 30);
+        position = target = HotbarLayout.nominalX(initialSlot);
         selected = initialSlot;
         this.duration = Objects.requireNonNull(duration);
         this.seen = Objects.requireNonNull(seen);
@@ -32,9 +35,9 @@ public final class SlotSwitchController {
 
     public LoreModel item(int slot) { return slots[HotbarLayout.index(slot)]; }
     public int selectedSlot() { return selected; }
-    public double nodeX() { return node.x; }
-    public double nodeTargetX() { return node.to; }
-    public double arrivalSeatOpacity() { return Math.abs(node.x - node.to) > 2 ? .60 : 0; }
+    public double nodeX() { return position; }
+    public double nodeTargetX() { return target; }
+    public double arrivalSeatOpacity() { return Math.abs(position - target) > 2 ? .60 : 0; }
 
     /** Replaces a slot's contents, starting a fresh preview if it is selected. Null denotes an empty slot. */
     public void setItem(int slot, LoreModel item, long nowMs) {
@@ -46,9 +49,20 @@ public final class SlotSwitchController {
 
     public void select(int slot, long nowMs) {
         LoreModel item = item(slot);
-        selected = slot;
-        node.to = HotbarLayout.nominalX(slot);
-        if (reducedMotion) settle();
+        if (selected != slot) {
+            selected = slot;
+            target = HotbarLayout.nominalX(slot);
+            distance = target - position;
+            elapsed = 0;
+            if (reducedMotion || Math.abs(distance) < .01) settle();
+            else {
+                // At t = CREST the velocity is zero and the error fraction is exp(-decay).
+                // Limit the throw even on a wrap from slot nine to one.
+                double fraction = Math.min(.055, 1.6 / Math.abs(distance));
+                decay = -Math.log(fraction);
+                overshoot = distance * fraction;
+            }
+        }
         begin(item, nowMs);
     }
 
@@ -110,14 +124,31 @@ public final class SlotSwitchController {
 
     public void step(double seconds) {
         if (!Double.isFinite(seconds) || seconds < 0) throw new IllegalArgumentException("Invalid time step");
-        if (!reducedMotion && (node.x != node.to || node.v != 0)) {
-            node.step(Math.min(seconds, 10));
-            if (Math.abs(node.x - node.to) < .002 && Math.abs(node.v) < .04) settle();
+        if (elapsed >= END) return;
+        elapsed += seconds;
+        if (elapsed < CREST) {
+            double t = elapsed / CREST;
+            double wave = Math.cos(Math.PI * t) + decay / Math.PI * Math.sin(Math.PI * t);
+            position = target - distance * Math.exp(-decay * t) * wave;
+        } else {
+            position = target + overshoot * (1 - Ease.inOutSine((elapsed - CREST) / .095));
+            if (elapsed >= END) settle();
         }
     }
 
+    /** One light accent near contact. Retargeting cancels the previous landing. */
+    public double arrival() {
+        return elapsed < CREST ? Ease.inOutSine((elapsed - .075) / .04)
+                : 1 - Ease.inOutSine((elapsed - CREST) / (END - CREST));
+    }
+
+    /** The destination dips while the knot starts moving, then rises with it. */
+    public double lift() {
+        return Ease.inOutSine((elapsed - .025) / .085) - .42 * Ease.swell(elapsed / .055);
+    }
+
     private void settle() {
-        node.x = node.to;
-        node.v = 0;
+        position = target;
+        elapsed = END;
     }
 }

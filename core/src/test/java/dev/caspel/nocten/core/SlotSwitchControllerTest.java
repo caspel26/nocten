@@ -32,14 +32,17 @@ class SlotSwitchControllerTest {
         assertNull(controller.visibleItem(4950));
     }
 
-    @Test void nodeFollowsCriticalSpringAndReducedMotionSettlesImmediately() {
+    @Test void nodeOvershootsOnceAndReducedMotionSettlesImmediately() {
         var controller = new SlotSwitchController();
         controller.select(9, 0);
         assertEquals(0, controller.nodeX());
         assertEquals(.6, controller.arrivalSeatOpacity());
-        controller.step(.1);
-        assertEquals(96 * (1 - 4 * Math.exp(-3)), controller.nodeX(), 1e-10);
+        controller.step(.115);
+        assertEquals(97.6, controller.nodeX(), 1e-10);
+        assertTrue(controller.arrival() > 0);
         controller.setReducedMotion(true);
+        assertEquals(0, controller.arrival());
+        assertEquals(1, controller.lift());
         assertEquals(96, controller.nodeX());
         controller.setItem(1, item("a"), 200);
         controller.select(1, 200);
@@ -47,6 +50,25 @@ class SlotSwitchControllerTest {
         assertTrue(controller.linesReady(200));
         controller.select(2, 201);
         assertNull(controller.visibleItem(201));
+    }
+
+    @Test void reversalStartsHereAndCancelsThePreviousLanding() {
+        var controller = new SlotSwitchController();
+        controller.select(6, 0);
+        controller.step(.02);
+        assertTrue(controller.lift() < 0);
+        assertTrue(controller.nodeX() > 0);
+        controller.step(.095);
+        double crest = controller.nodeX();
+        assertEquals(25.32, crest, 1e-9);
+        controller.select(1, 115);
+        assertEquals(crest, controller.nodeX());
+        assertEquals(0, controller.arrival());
+        controller.step(.016);
+        assertTrue(controller.nodeX() < crest);
+        controller.step(.3);
+        assertEquals(-96, controller.nodeX());
+        assertEquals(0, controller.arrival());
     }
 
     @Test void updatedItemShowsOneChangedLineFor1500MsAndSelectionCancelsIt() {

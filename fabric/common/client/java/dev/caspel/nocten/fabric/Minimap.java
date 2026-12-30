@@ -27,6 +27,8 @@ final class Minimap {
 	static final float D = (float) MapMath.SIZE;
 	/** Top pills drawn this frame (HudExtras.effects), so the map sits under them. */
 	static int topPills;
+	private static double heading = Double.NaN;
+	private static long lastDraw;
 	private static float top = -1;
 	/** Where the map was drawn last (gu, before the Studio offset): Studio's box and the waypoint prompt use it. */
 	static float lastX = -1, lastY = 8;
@@ -57,6 +59,9 @@ final class Minimap {
 		double px = cam.position().x, pz = cam.position().z, yaw = cam.yRot();
 		if (mc.options.getCameraType() != net.minecraft.client.CameraType.FIRST_PERSON) { px = p.getX(); pz = p.getZ(); yaw = p.getYRot(); }
 		boolean north = m.northUp();
+		heading = Fx.travel() && now - lastDraw < 150 ? MapMath.heading(heading, yaw, dt) : yaw;
+		lastDraw = now;
+		yaw = heading; // one bearing for the ground, graduations and every marker
 		double bpg = MapMath.blocksPerGu(m.zoom());
 		if (shownZoom != m.zoom()) { if (shownZoom >= 0) zoomAt = now; shownZoom = m.zoom(); }
 
@@ -65,38 +70,55 @@ final class Minimap {
 		// depth: a soft shadow, a faint light in the theme colour, then the glass
 		Ui.spriteF(g, sq ? "map_square_shadow" : "map_shadow", x - 9, y - 8, D + 18, D + 18, Ui.alpha(Ui.shade(0.62f), c.shadow())); // round when the map is round
 		if (Fx.lights()) Fx.glow(g, cx, cy, D * 1.45f, D * 1.45f, Ui.alpha(0.09f, c.structure()));
-		int fill = Ui.alpha(hc ? 0xF2 : Math.max(0x90, Ui.tinted(0xCC)), Ui.mix(c.background(), c.deep(), 0.5f));
+		int fill = Ui.alpha(hc ? 0xFF : Math.max(0x90, Ui.tinted(0xCC)), Ui.mix(c.background(), c.deep(), 0.5f));
 		Ui.spriteF(g, sq ? "map_square" : "map_disc", x, y, D, D, fill);
 		// the ground, tinted a touch toward the theme so it belongs to the glass
-		int tint = hc ? Ui.WHITE : Ui.solid(Ui.mix(0xFFFFFF, c.selection(), 0.18f));
+		int tint = hc ? Ui.WHITE : Ui.solid(Ui.mix(0xFFFFFF, c.selection(), 0.10f));
 		double ppg = u * mc.getWindow().getGuiScale();
 		MapTerrain.draw(g, x + 1.4f, y + 1.4f, D - 2.8f, ppg, px, pz, yaw, north, sq, bpg, tint, frame);
 		// the ring: thin, in the theme's structure colour (white and doubled with High contrast)
-		int ring = hc ? Ui.WHITE : Ui.alpha(0.92f, c.structure());
+		int ring = hc ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), c.selection(), 0.24f));
+		Ui.spriteF(g, sq ? "map_square_ring" : "map_ring", x - 0.65f, y - 0.65f, D + 1.3f, D + 1.3f, Ui.solid(c.deep()));
 		Ui.spriteF(g, sq ? "map_square_ring" : "map_ring", x, y, D, D, ring);
 		if (hc) Ui.spriteF(g, sq ? "map_square_ring" : "map_ring", x + 0.7f, y + 0.7f, D - 1.4f, D - 1.4f, ring);
-		else Ui.spriteF(g, sq ? "map_square_ring" : "map_ring", x - 0.8f, y - 0.8f, D + 1.6f, D + 1.6f, Ui.alpha(Ui.shade(0.35f), c.shadow()));
+		ticks(g, c, cx, cy, R, yaw, north, sq, hc);
 
 		if (m.radar()) radar(g, mc, p, c, cx, cy, R, px, pz, yaw, north, bpg, sq);
 		waypoints(g, p, mc, c, cx, cy, R, px, pz, yaw, north, bpg, sq, frame);
 		northMarker(g, c, cx, cy, R, yaw, north, sq);
 		player(g, c, cx, cy, yaw, north);
-		boolean label = zoomLabel(g, c, cx, y + D + 3, now);
-		netherHint(g, mc, p, cx, y + D + (label ? 15 : 4));
+		boolean label = zoomLabel(g, c, cx, y + D + 8, now);
+		netherHint(g, mc, p, cx, y + D + (label ? 20 : 8));
 		g.pose().popMatrix();
 	}
 
-	/** North: a diamond in the theme's highlight on the ring, with a small N just inside. */
+	/** Fifteen-degree divisions rotate with the ground. Leave the north division to its node. */
+	private static void ticks(GuiGraphicsExtractor g, Themes.Colors c, float cx, float cy, float r,
+			double yaw, boolean north, boolean sq, boolean hc) {
+		double rotation = MapMath.rotation(yaw, north);
+		for (int i = 1; i < 24; i++) {
+			double angle = rotation + i * Math.PI / 12;
+			float dx = (float) Math.sin(angle), dy = (float) -Math.cos(angle);
+			MapMath.clampToEdge(dx * D, dy * D, r - 1.6, sq, Q);
+			float x = cx + (float) Q[0], y = cy + (float) Q[1];
+			boolean major = i % 6 == 0;
+			float len = major ? 3.5f : i % 3 == 0 ? 2.4f : 1.5f;
+			float width = major || hc ? 0.85f : 0.55f;
+			float endX = x - dx * len, endY = y - dy * len;
+			Ui.bar(g, x, y, endX - dx * 0.35f, endY - dy * 0.35f, width + 0.7f, Ui.alpha(hc ? 255 : 146, c.deep()));
+			Ui.bar(g, x, y, endX, endY, width, hc ? Ui.WHITE : Ui.alpha(major ? 245 : 170, 0xFFFFFF));
+		}
+	}
+
+	/** Keep the letter upright in the node so it never needs a patch over the terrain. */
 	private static void northMarker(GuiGraphicsExtractor g, Themes.Colors c, float cx, float cy, float R, double yaw, boolean north, boolean sq) {
 		MapMath.toMap(0, -1000, yaw, north, 1, P);
 		MapMath.clampToEdge(P[0], P[1], R - 0.6, sq, Q);
 		float nx = cx + (float) Q[0], ny = cy + (float) Q[1];
-		Ui.diamond(g, nx, ny, 9.2f, Ui.alpha(Ui.shade(0.8f), c.shadow()));
-		Ui.diamond(g, nx, ny, 7f, Ui.solid(c.highlight()));
-		Ui.diamond(g, nx, ny, 2.4f, Ui.solid(Ui.mix(c.highlight(), 0xFFFFFF, 0.7f)));
-		MapMath.clampToEdge(P[0], P[1], R - 8.6, sq, Q);
-		float k = 0.66f, w = Ui.width("N", Ui.STRONG, k);
-		Ui.text(g, "N", cx + (float) Q[0] - w / 2, cy + (float) Q[1] - 3.2f, k, Ui.alpha(0.92f, 0xFFFFFF), Ui.STRONG, true);
+		int ink = Ui.highContrast() ? 0xFF000000 : Ui.solid(Ui.mix(c.deep(), 0, 0.45f));
+		Ui.diamond(g, nx, ny, 14, ink);
+		Ui.diamond(g, nx, ny, 12.2f, Ui.highContrast() ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.48f)));
+		Ui.textCenter(g, "N", nx, ny - 2.8f, 0.61f, ink, Ui.STRONG);
 	}
 
 	/** The player: a small white arrowhead with a dark keyline, pointing the way the player looks. */
@@ -106,8 +128,10 @@ final class Minimap {
 		g.pose().pushMatrix();
 		g.pose().translate(cx, cy);
 		g.pose().rotate(angle);
-		Ui.spriteF(g, "map_arrow", -5.4f, -5.6f, 10.8f, 10.8f, Ui.alpha(Ui.shade(0.85f), c.shadow()));
-		Ui.spriteF(g, "map_arrow", -4.2f, -4.4f, 8.4f, 8.4f, Ui.WHITE);
+		int ink = Ui.highContrast() ? 0xFF000000 : Ui.solid(Ui.mix(c.deep(), 0, 0.55f));
+		Ui.spriteF(g, "map_arrow", -6.8f, -7.8f, 13.6f, 15, ink);
+		Ui.spriteF(g, "map_arrow", -5f, -5.7f, 10, 11.4f, Ui.WHITE);
+		if (!Ui.highContrast()) Ui.spriteF(g, "map_arrow", -3.2f, -2.4f, 6.4f, 7.3f, Ui.solid(c.structure()));
 		g.pose().popMatrix();
 	}
 
@@ -116,24 +140,28 @@ final class Minimap {
 		Waypoints.gather(p, mc.level, frame);
 		for (int i = Waypoints.nearCount - 1; i >= 0; i--) { // nearest drawn last, on top
 			Waypoint w = Waypoints.near[i];
-			MapMath.toMap(w.x() + 0.5 - px, w.z() + 0.5 - pz, yaw, north, bpg, P);
-			boolean out = MapMath.clampToEdge(P[0], P[1], R - 4.2, sq, Q);
+			double dx = w.x() + 0.5 - px, dz = w.z() + 0.5 - pz;
+			MapMath.toMap(dx, dz, yaw, north, bpg, P);
+			// Reserve extra space only near the north node, independent of camera rotation.
+			double inset = 6.5 + (dz < 0 ? 5 * Ui.ease((float) (1 - Math.abs(dx / dz) * 3)) : 0);
+			boolean out = MapMath.clampToEdge(P[0], P[1], R - inset, sq, Q);
 			int rgb = colour(w, c);
 			float wx = cx + (float) Q[0], wy = cy + (float) Q[1];
+			int ink = Ui.highContrast() ? 0xFF000000 : Ui.solid(Ui.mix(c.deep(), 0, 0.45f));
 			if (out) {
-				// a short tick across the ring, pointing the way to the waypoint, and the diamond held just inside
-				double len = Math.max(1e-6, Math.hypot(P[0], P[1]));
+				// Stop short of the rim so a due-north waypoint can share a bearing with the N.
+				double len = Math.hypot(P[0], P[1]);
 				float ux = (float) (P[0] / len), uy = (float) (P[1] / len);
-				MapMath.clampToEdge(P[0], P[1], R - 0.6, sq, Q);
+				MapMath.clampToEdge(P[0], P[1], R - 2, sq, Q);
 				float ex = cx + (float) Q[0], ey = cy + (float) Q[1];
-				Ui.line(g, ex - ux * 2.6f, ey - uy * 2.6f, ex + ux * 2.2f, ey + uy * 2.2f, 1.3f, Ui.alpha(0.95f, rgb));
-				Ui.diamond(g, wx, wy, 6.6f, Ui.alpha(Ui.shade(0.75f), c.shadow()));
-				Ui.diamond(g, wx, wy, 4.6f, Ui.alpha(0.9f, rgb));
-			} else {
-				Ui.diamond(g, wx, wy, 8.2f, Ui.alpha(Ui.shade(0.8f), c.shadow()));
-				Ui.diamond(g, wx, wy, 6.2f, Ui.solid(rgb));
-				if (w.death()) Ui.diamond(g, wx, wy, 2.2f, Ui.alpha(0.9f, c.shadow()));
+				Ui.bar(g, wx, wy, ex, ey, 1.65f, ink);
+				Ui.bar(g, wx, wy, ex - ux * 0.4f, ey - uy * 0.4f, 0.8f, Ui.solid(rgb));
 			}
+			float size = out ? 5.2f : 6.6f;
+			Ui.diamond(g, wx, wy, size + 2.2f, ink);
+			Ui.diamond(g, wx, wy, size, Ui.solid(rgb));
+			if (w.death() || out) Ui.diamond(g, wx, wy, w.death() ? 3.4f : 2.2f, ink);
+			if (w.death()) Ui.diamond(g, wx, wy, 1.5f, Ui.WHITE);
 		}
 	}
 
@@ -154,8 +182,8 @@ final class Minimap {
 			int rgb = e instanceof Player ? c.selection() : e instanceof Enemy ? MapShade.CORAL : 0xD8D4E2;
 			float a = Math.abs(e.getY() - p.getY()) > 12 ? 0.5f : 1f, s = e instanceof Player ? 3.6f : 3f;
 			float ex = cx + (float) P[0], ey = cy + (float) P[1];
-			Ui.spriteF(g, "map_disc", ex - (s + 1.4f) / 2, ey - (s + 1.4f) / 2, s + 1.4f, s + 1.4f, Ui.alpha(Ui.shade(0.7f) * a, c.shadow()));
-			Ui.spriteF(g, "map_disc", ex - s / 2, ey - s / 2, s, s, Ui.alpha((e instanceof Enemy || e instanceof Player ? 1f : 0.75f) * a, rgb));
+			Ui.spriteF(g, "map_disc", ex - (s + 1.4f) / 2, ey - (s + 1.4f) / 2, s + 1.4f, s + 1.4f, Ui.highContrast() ? 0xFF000000 : Ui.alpha(Ui.shade(0.7f) * a, c.shadow()));
+			Ui.spriteF(g, "map_disc", ex - s / 2, ey - s / 2, s, s, Ui.highContrast() ? Ui.solid(rgb) : Ui.alpha((e instanceof Enemy || e instanceof Player ? 1f : 0.75f) * a, rgb));
 		}
 	}
 
@@ -166,8 +194,8 @@ final class Minimap {
 		float a = (float) Math.min(1, Math.min(age / 120.0, (1400 - age) / 300.0));
 		String t = shownZoom + "×";
 		float k = 0.8f, w = Ui.width(t, Ui.STRONG, k) + 8;
-		float prev = Fx.fade(a);
-		Ui.spriteN(g, "pill", cx - w / 2, y - 1, w, 9.4f, Ui.alpha(0xE0, Ui.mix(c.background(), c.deep(), 0.4f)));
+		float prev = Fx.fade(Ui.highContrast() ? 1f : a);
+		Ui.spriteN(g, "pill", cx - w / 2, y - 1, w, 9.4f, Ui.alpha(Ui.highContrast() ? 255 : 0xE0, Ui.mix(c.background(), c.deep(), 0.4f)));
 		Ui.text(g, t, cx - w / 2 + 4, y + 0.9f, k, Ui.WHITE, Ui.STRONG);
 		Fx.restore(prev);
 		return true;
@@ -177,13 +205,13 @@ final class Minimap {
 	private static void netherHint(GuiGraphicsExtractor g, Minecraft mc, Player p, float cx, float y) {
 		if (MapTerrain.cave()) {
 			float k = 0.72f;
-			Ui.text(g, "Underground", cx - Ui.width("Underground", Ui.STRONG, k) / 2, y, k, Ui.alpha(0.9f, 0xFFFFFF), Ui.STRONG, true);
+			Ui.text(g, "Underground", cx - Ui.width("Underground", Ui.STRONG, k) / 2, y, k, Ui.WHITE, Ui.STRONG, true);
 			return;
 		}
 		if (!"minecraft:the_nether".equals(Waypoints.dimension(mc.level))) return;
 		String t = hint(p.getBlockX(), p.getBlockZ());
 		float k = 0.72f;
-		Ui.text(g, t, cx - Ui.width(t, Ui.STRONG, k) / 2, y, k, Ui.alpha(0.9f, 0xFFFFFF), Ui.STRONG, true);
+		Ui.text(g, t, cx - Ui.width(t, Ui.STRONG, k) / 2, y, k, Ui.WHITE, Ui.STRONG, true);
 	}
 
 	private static int hintX = Integer.MIN_VALUE, hintZ;

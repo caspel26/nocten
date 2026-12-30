@@ -150,7 +150,7 @@ final class MapTerrain {
 			BlockState h = ch.getBlockState(pos.set(x, head, z));
 			if (!h.isAir() && !ch.getBlockState(pos.set(x, head - 1, z)).isAir()) {
 				MapColor wc = h.getMapColor(lv, pos.set(x, head, z));
-				cache.put(x, z, wc == MapColor.NONE ? 0 : 0xFF000000 | MapShade.tone(MapShade.scale(wc.col, 0.38)), head + 8);
+				cache.put(x, z, 0xFF000000 | MapShade.caveWall(wc.col), head + 8);
 				return;
 			}
 			y = head;
@@ -191,7 +191,7 @@ final class MapTerrain {
 		rgb = MapShade.grain(MapShade.relief4(rgb, y, cache.height(x, z - 1, y), cache.height(x, z + 1, y),
 			cache.height(x - 1, z, y), cache.height(x + 1, z, y)), x, z);
 		if (theEnd) rgb = endEdge(x, z, y, rgb);
-		if (cave) rgb = MapShade.levelTint(rgb, y - ceilingY);
+		if (cave) rgb = MapShade.caveFloor(rgb, y + 1 - ceilingY);
 		rgb = MapShade.tone(rgb);
 		cache.put(x, z, 0xFF000000 | rgb, y);
 	}
@@ -249,6 +249,7 @@ final class MapTerrain {
 		if (failed && retries < 3 && System.currentTimeMillis() - failedAt > 10_000) { failed = false; retries++; close(); } // a transient GPU error must not cost the texture for the whole session
 		if (!failed && !ensure(want, square)) { failed = true; failedAt = System.currentTimeMillis(); }
 		if (failed) { grid(g, x, y, size, px, pz, yaw, northUp, square, blocksPerGu, tint); return; }
+		if (northUp) yaw = 180; // only the player arrow turns
 		double bpp = blocksPerGu * size / n;
 		boolean changed = px != lastX || pz != lastZ || yaw != lastYaw || bpp != lastBpp || northUp != lastNorth || cache.version() != lastVersion;
 		if (changed && frame != paintedFrame) {

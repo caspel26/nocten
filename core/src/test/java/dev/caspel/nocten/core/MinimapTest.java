@@ -16,6 +16,30 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Minimap and waypoints: store, parsing, keys, conversion, shading, scan order, projection, cache and raster cost. */
 class MinimapTest {
+	@Test void headingCrossesNorthByTheShortRoute() {
+		double angle = MapMath.heading(179, -179, 0.02);
+		assertTrue(angle < -179 && angle > -181);
+		assertEquals(MapMath.heading(179, -179, 0.04), MapMath.heading(angle, -179, 0.02), 1e-8);
+		assertEquals(120, MapMath.heading(0, 120, 0.02), 1e-8);
+		assertEquals(25, MapMath.heading(Double.NaN, 25, 0.02), 1e-8);
+	}
+
+	@Test void caveFloorStandsOutAgainstEvenPaleWalls() {
+		int floor = MapShade.tone(MapShade.caveFloor(0x252525, 0));
+		assertTrue(MapShade.luma(floor) > MapShade.luma(MapShade.caveWall(0xFFFFFF)) + 45);
+		assertTrue(MapShade.luma(floor) > MapShade.luma(MapShade.tone(MapShade.caveFloor(0x252525, -4))));
+	}
+
+	@Test void vignetteLeavesCentreClearAndFallsOffAtBothRims() {
+		int[] mask = new int[10000];
+		for (boolean square : new boolean[]{false, true}) {
+			MapRaster.mask(100, square, mask);
+			assertEquals(255, mask[5010]);
+			assertTrue(mask[5001] < 140 && mask[5001] > 100);
+			for (int i = 1; i <= 10; i++) assertTrue(mask[5000 + i] >= mask[4999 + i]);
+		}
+	}
+
 	@TempDir Path temp;
 
 	// ---- waypoint store ----
@@ -182,7 +206,9 @@ class MinimapTest {
 		assertArrayEquals(new double[] {3, 4}, o, 1e-9);
 		assertTrue(MapMath.clampToEdge(20, -10, 5, true, o));
 		assertArrayEquals(new double[] {5, -2.5}, o, 1e-9);
-		assertFalse(MapMath.clampToEdge(5, 5, 5, true, o), "a square's corner is inside");
+		assertTrue(MapMath.clampToEdge(5, 5, 5, true, o));
+		assertEquals(3 + Math.sqrt(2), o[0], 1e-8);
+		assertEquals(o[0], o[1], 1e-8);
 	}
 
 	@Test void netherConversionRoundsLikePortals() {

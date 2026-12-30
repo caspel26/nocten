@@ -30,7 +30,7 @@ public final class MapShade {
 	public static int relief4(int rgb, int h, int hN, int hS, int hW, int hE) {
 		double d = (hS - hN) * 0.5 * 0.6 + (hE - hW) * 0.5 * 0.4;
 		d += (h - hN) * 0.25 + (h - hW) * 0.15; // keep a little of the one-sided edge so ridges still have a lit side
-		double k = Math.clamp(1 + Math.clamp(d, -3.5, 3.5) * 0.085, 0.7, 1.26);
+		double k = Math.clamp(1 + Math.clamp(d, -3.5, 3.5) * 0.135, 0.7, 1.26);
 		return scale(rgb, k);
 	}
 
@@ -46,20 +46,20 @@ public final class MapShade {
 	}
 
 	/**
-	 * Calms a terrain colour: 12% less saturated, a little deeper overall (so pale plains grass does not glare against the
+	 * Calms a terrain colour: 8% less saturated, a little deeper overall (so pale plains grass does not glare against the
 	 * dark glass), and its darkest tones lifted a touch so caves are not black holes.
 	 */
 	public static int tone(int rgb) {
 		int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
 		double l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-		double s = 0.88;
+		double s = 0.92;
 		r = lift(l + (r - l) * s);
 		g = lift(l + (g - l) * s);
 		b = lift(l + (b - l) * s);
 		return (r << 16) | (g << 8) | b;
 	}
 
-	private static int lift(double v) { return (int) Math.round(Math.clamp(12 + v * 0.8, 0, 255)); }
+	private static int lift(double v) { return (int) Math.round(Math.clamp(12 + v * 0.88, 0, 255)); }
 
 	/**
 	 * A faint, fixed per-block grain (about 3%), so a field of one block type reads as ground rather than a flat fill.
@@ -83,6 +83,17 @@ public final class MapShade {
 		if (d == 0) return rgb;
 		if (d > 0) return mix(scale(rgb, 1 + 0.045 * d), 0xFFE2B0, 0.03 * d);
 		return mix(scale(rgb, 1 + 0.1 * d), 0x1A2A5A, -0.05 * d);
+	}
+
+	/** Separate cool rock from traversable floors even in pale stone or dark deepslate. */
+	public static int caveWall(int rgb) {
+		return mix(scale(rgb, 0.18), 0x202035, 0.65);
+	}
+
+	public static int caveFloor(int rgb, int dy) {
+		double lift = Math.max(0, 105 - luma(rgb));
+		int base = mix(rgb, 0xE2DFEF, lift / 225);
+		return levelTint(base, dy);
 	}
 
 	/** Multiplies a colour's channels by {@code k}, clamped. */

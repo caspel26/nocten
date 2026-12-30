@@ -145,6 +145,7 @@ final class NoctenHud {
 		if (p.hurtTime > 0) combatUntil = now + 5000;
 		boolean combat = now < combatUntil || Settings.COMBAT.equals(NoctenState.settings().activeProfile());
 		SlotSwitchController ctl = NoctenState.controller(sel);
+		ctl.setReducedMotion(!Fx.travel() || prof.reducedMotion());
 		double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) / 1000.0, 0, 0.1);
 		lastFrame = now;
 		frameDt = dt;
@@ -204,7 +205,8 @@ final class NoctenHud {
 		boolean inv = InventorySkin.owning();
 		if (inv) dy -= (float) (dev.caspel.nocten.core.InventoryLayout.HUD_LIFT * u);
 		sync(mc, p, ctl, sel, now);
-		ctl.step(dt * style.motion().scale()); // critically damped: a stiffer spring is the same curve, faster
+		double motionDt = dt * style.motion().scale();
+		ctl.step(motionDt);
 
 		g.pose().pushMatrix();
 		// a hit makes the thread (and what hangs on it) shiver for 200 ms; not with Reduced motion
@@ -219,8 +221,15 @@ final class NoctenHud {
 		float xp = p.experienceProgress, xe = (float) lay.xpExtent(), xpEnd = -xe + 2 * xe * xp;
 		boolean square = style.shape().slot() == ThemeStyle.Node.SQUARE;
 		boolean lights = Fx.lights(), travel = Fx.travel() && !prof.reducedMotion();
-		trail.follow(nodeX, travel ? dt * style.motion().scale() : 0);
-		if (!travel) trail.jump(nodeX);
+		boolean animate = travel && !NexusController.open();
+		float arrival = animate ? (float) ctl.arrival() : 0;
+		float lift = animate ? (float) ctl.lift() : 0;
+		if (animate && lights) {
+			// A reversal must not leave the comet in front of the knot.
+			if (sel != trailSlot && (nodeX - trail.tail()) * (lay.slotX(sel + 1) - nodeX) < 0) trail.jump(nodeX);
+			trail.follow(nodeX, motionDt);
+		} else trail.jump(nodeX);
+		trailSlot = sel;
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
 		float cxg = (float) (cx / u);
@@ -250,13 +259,16 @@ final class NoctenHud {
 			else Ui.bar(g, cxg + ax, ya, cxg + bx, yb, wt, alpha((red ? 1f : 0.62f) * fade, red ? c.danger() : 0xFFFFFF));
 		}
 		lap(2);
-		comet(g, lay, cxg, c, nodeX, lights);
+		if (animate && lights) comet(g, lay, cxg, c, nodeX, gap);
 		levelSweep(g, lay, cxg, c, now, travel);
 		if (xp > 0 && Math.abs(xpEnd - nodeX) > 13) Ui.diamond(g, cxg + xpEnd, (float) lay.base(xpEnd), 3.2f, Ui.WHITE);
-		float nx = cxg + (float) nodeX, ny = (float) (lay.base(nodeX) - 14.5);
+		float nx = cxg + (float) nodeX, ny = (float) (lay.base(nodeX) - 14.5 - 1.35 * lift);
 		// The node's light: a soft halo in the selection colour, stronger with Strong selection.
-		if (lights) Fx.glowDiamond(g, nx, ny, 62, alpha(strong ? 0.30f : 0.20f, c.selection()));
-		pulseRing(g, nx, ny, c, now, travel);
+		if (lights) {
+			Fx.glowDiamond(g, nx, ny, 54 + 12 * arrival, alpha((strong ? .30f : .18f) + .32f * arrival, c.selection()));
+			if (arrival > 0) Fx.glow(g, nx, ny - 11, 34, 13, alpha(.42f * arrival, c.selection()));
+		}
+		int stroke = lights ? Ui.solid(Ui.mix(c.selection(), Ui.WHITE, .52f * arrival)) : Ui.WHITE;
 		// Shape > Slot: the diamond of the design, or the same node turned into a square.
 		if (square) {
 			g.pose().pushMatrix();
@@ -265,19 +277,19 @@ final class NoctenHud {
 			g.pose().scale(0.9f, 0.9f);
 			g.pose().translate(-nx, -ny);
 		}
-		Ui.diamond(g, nx, ny, strong ? 35 : 33.4f, alpha(Ui.shade(0.45f), c.shadow()));
-		Ui.diamond(g, nx, ny, 30, alpha(Math.min(1f, 0.84f * (float) style.material().tintScale()), c.deep()));
-		if (strong) Ui.diamond(g, nx, ny, 30, alpha(0.22f, c.selection()));
+		Ui.diamond(g, nx, ny, strong ? 35 : 33.4f, alpha(lights ? Ui.shade(0.45f) : 1f, c.shadow()));
+		Ui.diamond(g, nx, ny, 30, alpha(lights ? Math.min(1f, 0.84f * (float) style.material().tintScale()) : 1f, c.deep()));
+		if (lights && (strong || arrival > 0)) Ui.diamond(g, nx, ny, 30, alpha((strong ? .22f : 0) + .12f * arrival, c.selection()));
 		if (square) {
-			if (strong) Ui.diamondRing(g, nx, ny, 32, Ui.solid(c.selection()));
-			Ui.diamondRing(g, nx, ny, 30, Ui.solid(c.selection()));
+			if (strong) Ui.diamondRing(g, nx, ny, 32, stroke);
+			Ui.diamondRing(g, nx, ny, 30, stroke);
 			g.pose().popMatrix();
-		} else knot(g, lay, cxg, (float) nodeX, ny, c, wt, strong);
+		} else knot(g, lay, cxg, (float) nodeX, ny, c, wt, strong, stroke);
 		if (!NexusController.open()) {
 			ItemStack held = p.getInventory().getItem(sel);
 			if (Durability.shown(held.isDamageableItem(), held.getDamageValue(), held.getMaxDamage()))
 				durabilityRing(g, nx, ny, Durability.left(held.getDamageValue(), held.getMaxDamage()), c, now, prof.reducedMotion(), square);
-			rareSweep(g, nx, ny, now);
+			if (animate && lights) rareSweep(g, nx, ny, now);
 		}
 		g.pose().popMatrix();
 
@@ -286,7 +298,7 @@ final class NoctenHud {
 			ItemStack st = p.getInventory().getItem(s - 1);
 			if (nexus) { NexusController.slotIcon(g, s, cx + lay.slotX(s) * u, lay.slotY(s) * u, u, c); continue; }
 			float breathe = (float) Ease.swell(breaths[s - 1].progress(now));
-			if (breathe > 0 && lights) {
+			if (travel && breathe > 0 && lights) {
 				g.pose().pushMatrix();
 				g.pose().scale((float) u, (float) u);
 				Fx.glow(g, cxg + (float) lay.slotX(s), (float) lay.slotY(s), 30, 30, alpha(0.45f * breathe, c.structure()));
@@ -294,13 +306,17 @@ final class NoctenHud {
 			}
 			double grow = travel ? 1 + 0.14 * breathe : 1;
 			// Fit: an icon's corners (a sword's tip and hilt, a bow's ends) reach |x|+|y| = 16 and the node's diamond only
-			// holds 15, so the item under the node is drawn at 90 %; the neighbours make room by easing 1.3 gu outwards.
+			// holds 15, so the item under the node is drawn at 90 % before its lift; the neighbours make room by easing 1.3 gu outwards.
 			double dn = Math.abs(lay.slotX(s) - nodeX), pitch = Math.max(1, lay.pitch());
 			double under = Ease.inOutSine(Math.max(0, 1 - dn / (0.6 * pitch)));
 			double push = Math.signum(lay.slotX(s) - nodeX) * 2.6 * Math.max(0, 1 - dn / (2 * pitch)) * Math.min(1, dn / (0.5 * pitch));
-			double fit = grow * (1 - 0.10 * under);
-			int ix = cx + (int) Math.round((lay.slotX(s) + push - 8 * fit) * u);
-			int iy = (int) Math.round((lay.slotY(s) - 8 * fit) * u);
+			// Only the destination responds. Passing beneath the knot never lifts a skipped item.
+			boolean active = s == sel + 1;
+			double rise = active ? 1.35 * lift + .45 * arrival : 0;
+			double accent = active ? .055 * lift + .06 * arrival : 0;
+			double fit = grow * (1 - .10 * under + accent);
+			float ix = cx + (float) ((lay.slotX(s) + (active ? 0 : push) - 8 * fit) * u);
+			float iy = (float) ((lay.slotY(s) - rise - 8 * fit) * u);
 			if (!inv) item(g, mc, st, ix, iy, u * fit);
 		}
 		if (inv) {
@@ -325,7 +341,7 @@ final class NoctenHud {
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		NexusController.draw(g, mc, lay, c, cx, u);
-		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, dt, travel);
+		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
 		else pennantShown = 0;
 		g.pose().popMatrix();
 		lap(5);
@@ -334,8 +350,9 @@ final class NoctenHud {
 	// ---- signature light (impact pass): every piece is a tinted sprite; nothing allocates per frame ----
 	private static final double HALF = 15;
 	private static final float[] KX = new float[Knot.MAX_POINTS], KY = new float[Knot.MAX_POINTS];
+	private static int trailSlot;
 	private static final Trail trail = new Trail(0);
-	private static final Burst pulse = new Burst(380), levelUp = new Burst(900);
+	private static final Burst levelUp = new Burst(900);
 	private static final Burst[] breaths = new Burst[9];
 	static { for (int i = 0; i < 9; i++) breaths[i] = new Burst(340); }
 	private static int lastLevel = -1;
@@ -369,18 +386,20 @@ final class NoctenHud {
 	}
 
 	/** The comet: light on the thread between the lagging tail and the gliding node, brightest at the node. */
-	private static void comet(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, double head, boolean lights) {
-		double tail = trail.tail();
-		float k = (float) trail.intensity(head, 14);
+	private static void comet(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, Themes.Colors c, double head, float gap) {
+		// Stop at the join and limit the wake to two pitches, even across a full wrap.
+		double lag = head - trail.tail(), dir = Math.signum(lag);
+		double tail = head - dir * Math.min(Math.abs(lag), 2 * lay.pitch());
+		double end = head - dir * gap;
+		float k = (float) Ease.clamp01((Math.abs(lag) - gap) / 14);
 		if (k < 0.02f) return;
 		int n = 8;
-		double dir = Math.signum(head - tail), end = head - dir * Knot.breakDistance(HALF) * 0.6;
 		for (int i = 0; i < n; i++) {
 			double a = tail + (end - tail) * i / n, b = tail + (end - tail) * (i + 1) / n;
 			float w = (float) Math.pow((i + 1) / (double) n, 1.6);
 			float ya = (float) lay.base(a) + 0.5f, yb = (float) lay.base(b) + 0.5f;
-			if (lights) Fx.glowLine(g, cxg + (float) a, ya, cxg + (float) b, yb, 8, alpha(0.6f * k * w, c.selection()));
-			Ui.line(g, cxg + (float) a, ya, cxg + (float) b, yb, 1.8f, alpha(k * w, c.selection()));
+			Fx.glowLine(g, cxg + (float) a, ya, cxg + (float) b, yb, 8, alpha(0.6f * k * w, c.selection()));
+			Ui.line(g, cxg + (float) a, ya, cxg + (float) b, yb, 0.7f + w, alpha(.85f * k * w, c.selection()));
 		}
 	}
 
@@ -406,16 +425,6 @@ final class NoctenHud {
 			Fx.streak(g, cxg + x0, (float) lay.base(x0) + 0.5f, cxg + sx, (float) lay.base(sx) + 0.5f, 9, alpha(0.9f * a, c.selection()));
 			Fx.streak(g, cxg + sx - side * 12, (float) lay.base(sx - side * 12) + 0.5f, cxg + sx, (float) lay.base(sx) + 0.5f, 3f, alpha(a, 0xFFFFFF));
 		}
-	}
-
-	/** A diamond ring that leaves the node when the slot changes; with Reduced motion it only fades. */
-	private static void pulseRing(GuiGraphicsExtractor g, float nx, float ny, Themes.Colors c, long now, boolean travel) {
-		if (!pulse.active(now)) return;
-		double p = pulse.progress(now);
-		float size = travel ? (float) (31 + 20 * Ease.outCubic(p)) : 33;
-		float a = (float) (0.6 * (1 - Ease.outCubic(p)));
-		Ui.diamondRing(g, nx, ny, size, alpha(a, c.selection()));
-		if (Fx.lights()) Fx.glowDiamond(g, nx, ny, size * 1.6f, alpha(a * 0.35f, c.selection()));
 	}
 
 	// ---- durability ring: the diamond's own upper edges become a gauge for the held item's durability ----
@@ -517,11 +526,11 @@ final class NoctenHud {
 	 * The knot (audit #12): one stroke that leaves the thread on the left, turns up into the diamond, runs round it and
 	 * comes back down into the thread on the right; a dark keyline under a 1.8-gu Selection stroke.
 	 */
-	private static void knot(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, float nodeX, float ny, Themes.Colors c, float wt, boolean strong) {
+	private static void knot(GuiGraphicsExtractor g, HotbarLayout lay, float cxg, float nodeX, float ny, Themes.Colors c, float wt, boolean strong, int stroke) {
 		double br = Knot.breakDistance(HALF);
 		int n = Knot.build(cxg + nodeX, ny, HALF, lay.base(nodeX - br) + 0.5, lay.base(nodeX + br) + 0.5, 1.6, KX, KY);
 		float th = (strong ? 2.3f : 1.8f) * wt;
-		int key = alpha(Ui.shade(0.55f), c.shadow()), stroke = Ui.solid(c.selection());
+		int key = alpha(Ui.highContrast() ? 1f : Ui.shade(0.55f), c.shadow());
 		for (int i = 1; i < n; i++) Ui.line(g, KX[i - 1], KY[i - 1], KX[i], KY[i], th + 1.4f, key);
 		for (int i = 1; i < n; i++) Ui.line(g, KX[i - 1], KY[i - 1], KX[i], KY[i], th, stroke);
 		// round the joins: a small diamond at every inner point hides the notches between rotated segments
@@ -529,11 +538,11 @@ final class NoctenHud {
 	}
 
 	/** Item at 16 gu with Nocten's count (Plex, bottom right) and vanilla's durability bar and cooldown. */
-	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u) {
+	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, float x, float y, double u) {
 		item(g, mc, st, x, y, u, false);
 	}
 
-	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, int y, double u, boolean customGauge) {
+	static void item(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, float x, float y, double u, boolean customGauge) {
 		if (st.isEmpty() || hideItems) return;
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
@@ -577,6 +586,7 @@ final class NoctenHud {
 			lastSelected = sel;
 			synced = ctl;
 			trail.jump(ctl.nodeX());
+			trailSlot = sel;
 		}
 		Object key = java.util.List.of(mc.getLanguageManager().getSelected(), mc.options.advancedItemTooltips, mc.level == null ? 0 : System.identityHashCode(mc.level));
 		boolean rebuild = !key.equals(lmKey);
@@ -609,7 +619,6 @@ final class NoctenHud {
 		if (sel != lastSelected) {
 			if (lastSelected >= 0) {
 				ctl.select(sel + 1, now);
-				pulse.fire(now);
 				boolean glint = Fx.travel() && Fx.lights() && rare(p.getInventory().getItem(sel));
 				rare.cancel(); rareLine.cancel();
 				rarePending = glint;
@@ -650,8 +659,9 @@ final class NoctenHud {
 		return out;
 	}
 
-	// ---- pennant motion: unfurls from the node (180 ms), lines fade in 30 ms apart, retracts (150 ms) when lore ends ----
+	// ---- pennant motion: unfurls from the node (135 ms), lines fade in 30 ms apart, retracts (150 ms) when lore ends ----
 	static float pennantShown;
+	private static int penSlot;
 	private static float pennantW = -1;
 	private static long linesSince = -1;
 	private static LoreModel penItem;
@@ -686,6 +696,12 @@ final class NoctenHud {
 		float screenW = (float) (g.guiWidth() / u);
 		if (v != null && v.visible()) {
 			boolean fresh = pennantShown <= 0.01f;
+			// Replace the label at its natural width immediately. Keep an open pennant open through a scroll.
+			if (slot != penSlot) {
+				penSlot = slot;
+				pennantW = -1;
+				linesSince = -1;
+			}
 			if (item != penItem) { penItem = item; linesSince = -1; }
 			double base = lay.pennantBase(slot, mc.player.getAbsorptionAmount() > 0, alt, false);
 			LoreModel.Line changed = ctl.changedLine(now);
@@ -696,14 +712,15 @@ final class NoctenHud {
 			// while the lines are still on their way (the 110 ms dwell) the count waits with them
 			lHidden = rows.isEmpty() && !ctl.nameOnly() ? 0 : v.hiddenLines() + (lExpanded ? 0 : Math.max(0, rows.size() - 1));
 			lOriginal = v.originalFont();
-			lSlotCx = (float) (cx / u + lay.slotX(slot));
+			double offset = travel ? Math.clamp(lay.fromNominal(ctl.nodeX()) - lay.slotX(slot), -12, 12) : 0;
+			lSlotCx = (float) (cx / u + lay.slotX(slot) + offset * .5);
 			lBottom = (float) (base - 5);
-			pennantShown = (float) Math.min(1, pennantShown + dt * 1000 / (travel ? 180 : 120));
+			pennantShown = (float) Math.min(1, pennantShown + dt * 1000 / (travel ? 135 : 90));
 			if (fresh) pennantW = -1;
 		} else {
 			penItem = null;
 			if (pennantShown <= 0 || lName == null) { pennantShown = 0; lName = null; return; }
-			pennantShown = (float) Math.max(0, pennantShown - dt * 1000 / 150);
+			pennantShown = (float) Math.max(0, pennantShown - dt * 1000 / (slot == penSlot ? 150 : 65));
 			if (pennantShown <= 0) { lName = null; return; }
 		}
 		boolean opening = penItem != null;
@@ -712,7 +729,7 @@ final class NoctenHud {
 			if (rareAt < 0) rareAt = now + 160;
 			else if (now >= rareAt) { rarePending = false; rareAt = -1; rareLine.fire(now); }
 		}
-		animSweep = rareLine.active(now) ? (float) rareLine.progress(now) : -1;
+		animSweep = travel && Fx.lights() && rareLine.active(now) ? (float) rareLine.progress(now) : -1;
 		animOpen = (float) (opening ? Ease.outCubic(pennantShown) : 1 - Ease.inCubic(1 - pennantShown));
 		animTravel = travel;
 		animLines = opening ? (linesSince < 0 ? -1 : now - linesSince) : Long.MAX_VALUE / 4;
@@ -742,13 +759,13 @@ final class NoctenHud {
 	 */
 	private static float unfurl(GuiGraphicsExtractor g, float slotCx, float x, float y, float w, float bottom) {
 		float o = animOpen;
-		float prev = Fx.fade(Math.min(1, o * 1.5f));
+		float prev = Fx.fade(Ui.highContrast() ? 1 : Math.min(1, o * 1.5f));
 		if (animTravel && o < 1) {
-			float half = Math.max(w / 2 + 2, 10) * (0.18f + 0.82f * o);
+			float half = (Math.max(slotCx - x, x + w - slotCx) + 2) * (0.32f + 0.68f * o);
 			Fx.clip(g, Math.max(x - 2, slotCx - half), y - 3, Math.min(x + w + 2, slotCx + half), bottom + 2);
 			g.pose().pushMatrix();
 			g.pose().translate(slotCx, bottom);
-			g.pose().scale(1, 0.65f + 0.35f * o);
+			g.pose().scale(1, 0.85f + 0.15f * o);
 			g.pose().translate(-slotCx, -bottom);
 		}
 		return prev;
@@ -789,7 +806,7 @@ final class NoctenHud {
 		float maxW = Math.max(40, screenW - 8);
 		String more = hidden > 0 ? "+" + hidden : null;
 		float moreW = more == null ? 0 : Ui.width(more, face, lk);
-		int glass = Ui.alpha(Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
+		int glass = Ui.alpha(Ui.highContrast() ? 255 : Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
 		int ring = Ui.alpha(Ui.edge(0x18), 0xFFFFFF);
 		if (!expanded || rows.isEmpty()) {
 			LoreModel.Line first = rows.isEmpty() ? null : rows.get(0).line();

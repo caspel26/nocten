@@ -140,6 +140,9 @@ final class InventorySkin {
 	private float[] sx = new float[0], sy = new float[0];
 	private int[] kind = new int[0], gidx = new int[0];
 	private float[] hover = new float[0];
+	private Object carriedItem;
+	private long pickupAt;
+	private float unfurl;
 	private long[] flashAt = new long[0];
 	private int[] lastCount = new int[0];
 	private Object[] lastItem = new Object[0];
@@ -713,18 +716,18 @@ final class InventorySkin {
 
 	/**
 	 * Asks for the close fade. Returns true when it started (the shim must not close yet; {@code finishClose} follows
-	 * after the fade), false when the screen should close at once (Reduced motion, never drawn, setting off).
+	 * after the fade), false when the screen should close at once (Reduced motion, High contrast or never drawn).
 	 */
 	boolean requestClose() {
 		if (closeAt >= 0) return true;
-		if (Ui.reducedMotion() || openedAt < 0) return false;
+		if (!Fx.travel() || Ui.highContrast() || openedAt < 0) return false;
 		closeAt = Fx.millis();
 		return true;
 	}
 
 	private float closeFactor() {
 		if (closeAt < 0) return 1;
-		return 1 - (float) Ease.outCubic(Ease.progress(Fx.millis() - closeAt, 0, CLOSE_MS));
+		return 1 - (float) Ease.inOutSine(Ease.progress(Fx.millis() - closeAt, 0, CLOSE_MS));
 	}
 
 	/** Opacity outside the close fade: the item veil is drawn at its own strength, not multiplied by the fade. */
@@ -769,7 +772,9 @@ final class InventorySkin {
 
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		float e = entrance();
+		// Grow the thread from its knot while the glass settles. Input stays in the final pose.
+		float e = Fx.travel() && !palHc ? (float) Ease.outCubic((Fx.millis() - openedAt) / 150.0) : 1;
+		unfurl = Fx.travel() ? (float) Ease.outCubic((Fx.millis() - openedAt) / 235.0) * closeFactor() : 1;
 		Box card = lay.card();
 		// ---- the glass card ----
 		float prev = Fx.fade(e);
@@ -778,9 +783,13 @@ final class InventorySkin {
 				Ui.alpha(Math.round(pal.shadowA() * (float) Ui.material().shadowScale()), pal.shadow()));
 			card(g, (float) card.x(), (float) card.y(), (float) card.w(), (float) card.h(), Ui.alpha(pal.cardA(), pal.card()),
 				Ui.alpha(Ui.highContrast() ? 0xFF : 0xC8, pal.edge()));
-			// the upper sheen: a 10% structure wash over the first 62 gu, lifting 3 gu as the card opens
-			float lift = Fx.travel() ? (1 - e) * 3 : 0;
-			if (!Ui.highContrast()) Ui.fadeDown(g, (float) card.x() + 1, (float) card.y() + 1 + lift, (float) card.w() - 2, 62, Ui.alpha(pal.light() ? 0x40 : 0x1A, pal.sheen()));
+			if (Fx.lights()) {
+				float x = (float) card.x(), y = (float) card.y(), w = (float) card.w();
+				Fx.glow(g, x + w * 0.32f, y + 34, w * 0.64f, 68, Ui.alpha(pal.light() ? 0x85 : 0x32, pal.sheen()));
+				Fx.streak(g, x + 10, y + 0.7f, x + w - 10, y + 0.7f, 3, Ui.alpha(0xB0, pal.sheen()));
+				float span = w * 0.46f * unfurl;
+				Fx.streak(g, x + w / 2 - span, y + 1, x + w / 2 + span, y + 1, 13, Ui.alpha(0x45, pal.sheen()));
+			}
 		} finally {
 			Fx.restore(prev);
 		}
@@ -796,7 +805,7 @@ final class InventorySkin {
 		int insp = inspected(carried);
 		for (int i = 0; i < slotCount; i++) {
 			if (kind[i] == K_HIDDEN) continue;
-			float target = i == hoveredIdx ? 1 : 0;
+			float target = i == insp ? 1 : 0;
 			hover[i] = Ui.reducedMotion() ? target : approachHover(hover[i], target);
 			if (hover[i] > 0.01f && Fx.lights()) Fx.glow(g, sx[i], sy[i], 21 + 8, 21 + 8, Ui.alpha(0.32f * hover[i], pal.glow()));
 		}
@@ -832,7 +841,14 @@ final class InventorySkin {
 				if (kind[i] == K_DESTROY) Ui.icon2(g, "close", sx[i] - 5, sy[i] - 5, 10, Ui.alpha(0x96, pal.ink2()));
 				continue;
 			}
-			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256);
+			float lift = 0, zoom = 1;
+			if (Fx.travel()) {
+				float hot = carried.isEmpty() ? Ui.ease(hover[i]) : 0;
+				float settle = flashAt[i] == 0 ? 0 : (float) (1 - Ease.outBack((Fx.millis() - flashAt[i]) / 175.0, 1.45));
+				lift = 0.8f * hot + 0.7f * settle;
+				zoom += 0.045f * hot + 0.12f * settle;
+			}
+			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256, zoom, lift);
 		}
 		if (!creative) ghosts(g);
 		g.pose().popMatrix();
@@ -858,7 +874,7 @@ final class InventorySkin {
 			g.pose().pushMatrix();
 			g.pose().scale(s, s);
 			Ui.spriteN(g, "inventory_portal_ring", (float) pr.x(), (float) pr.y(), (float) pr.w(), (float) pr.h(),
-				Ui.alpha(Ui.highContrast() ? 0xFF : 0xE6, Ui.highContrast() ? pal.focus() : Ui.colors().structure()));
+				Ui.alpha(palHc ? 0xFF : 0x95, palHc ? pal.focus() : Ui.colors().structure()));
 			g.pose().popMatrix();
 		}
 
@@ -887,13 +903,20 @@ final class InventorySkin {
 		else if (creative && hoveredIdx < 0) tabTooltip(g);
 		if (effOn && hoverEff >= 0 && hoveredIdx < 0) effectTip(g);
 		// ---- the carried stack: at the pointer, or above the focused slot with the keyboard ----
+		Object held = carried.isEmpty() ? null : carried.getItem();
+		if (held != carriedItem) { carriedItem = held; pickupAt = Fx.millis(); }
 		if (!carried.isEmpty()) {
 			ItemStack show = carried;
 			if (dragging && drag.nocten$quickCraftSlots().size() > 1) show = carried.copyWithCount(drag.nocten$quickCraftingRemainder());
 			float cx = (float) px, cy = (float) py;
 			if (keyboard && focus >= 0 && focus < nav.size()) { cx = nav.x(focus) + 2; cy = nav.y(focus) - 4; }
 			veilRgb = pal.card();
-			if (!show.isEmpty()) item(g, show, cx, cy, false, show.getCount() <= 0 ? ChatFormatting.YELLOW + "0" : null, 0);
+			if (!show.isEmpty()) {
+				float take = Fx.travel() ? (float) Ease.outBack((Fx.millis() - pickupAt) / 145.0, 1.6) : 0;
+				if (Fx.lights()) Fx.glow(g, cx, cy + 3, 25, 16, Ui.alpha(0x98, pal.shadow()));
+				item(g, show, cx, cy, false, show.getCount() <= 0 ? ChatFormatting.YELLOW + "0" : null, 0,
+					1 + 0.12f * take, 1.6f * take);
+			}
 		}
 		g.pose().popMatrix();
 	}
@@ -973,27 +996,53 @@ final class InventorySkin {
 
 	// ---- the player layout ----
 	private void playerShell(GuiGraphicsExtractor g) {
-		Box card = lay.card();
-		var c = Ui.colors();
 		float tk = 12 / 9f;
 		String title = creative ? ((InventoryAccess.Creative) host.screen()).nocten$selectedTab().getDisplayName().getString() : inventoryTitle;
 		float tw = Ui.width(title, Ui.TITLE, tk);
-		Ui.text(g, title, (float) lay.titleX(), (float) lay.titleY() - 5.6f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
+		Ui.text(g, title, (float) lay.titleX(), (float) lay.titleY() - 4.65f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
 		if (!creative) pills(g, (float) lay.titleX() + tw);
 		else search(g);
 		// armour column, portal, offhand
 		portal(g);
 		// crafting
 		if (!creative) {
-			Ui.text(g, craftingTitle, (float) lay.craftTitleX(), (float) lay.craftTitleY() - 5.2f, 1.0f, Ui.solid(pal.ink()), Ui.TITLE);
+			section(g, craftingTitle);
 			Ui.spriteF(g, "inventory_chevron", (float) lay.chevronX0() - 1, (float) lay.chevronY() - 4, 8, 8, Ui.solid(pal.link()));
 			recipesLink(g, "Recipes", BOOK, N_RECIPES);
 		} else {
-			Ui.text(g, "Destroy", (float) lay.craftTitleX(), (float) lay.craftTitleY() - 5.2f, 1.0f, Ui.solid(pal.ink()), Ui.TITLE);
+			section(g, "Destroy");
 			recipesLink(g, "Back to blocks", BLOCKS, N_BACK);
 		}
-		Ui.rect(g, (float) lay.dividerX0(), (float) lay.dividerY() - 0.25f, (float) (lay.dividerX1() - lay.dividerX0()), Ui.highContrast() ? 1f : 0.5f,
-			Ui.alpha(Ui.highContrast() ? 0xFF : 0x80, pal.rim()));
+		thread(g);
+	}
+
+	private void section(GuiGraphicsExtractor g, String title) {
+		float x = (float) lay.craftTitleX(), y = (float) lay.craftTitleY();
+		float k = Math.min(1.05f, (float) lay.len(78) / Math.max(1, Ui.width(title, Ui.TITLE)));
+		float end = x + Ui.text(g, title, x, y - 4.7f * k, k, Ui.solid(pal.ink()), Ui.TITLE) + 5;
+		float right = (float) lay.x(426);
+		if (right > end + 6) {
+			Ui.rect(g, end, y - 0.3f, right - end, 0.6f, Ui.solid(palHc ? pal.focus() : pal.rim()));
+			Ui.diamond(g, right, y, 3, Ui.solid(pal.link()));
+		}
+	}
+
+	private void thread(GuiGraphicsExtractor g) {
+		float mid = (float) lay.x(320), y = (float) lay.dividerY() + 1;
+		float half = (float) lay.dividerX1() - mid;
+		for (int side = -1; side <= 1; side += 2) {
+			float x0 = mid, y0 = y;
+			for (int j = 1; j <= 10; j++) {
+				float t = j * 0.1f * unfurl;
+				float x1 = mid + side * half * t, y1 = y - 3 * t * t;
+				Ui.bar(g, x0, y0, x1, y1, palHc ? 1 : 0.65f,
+					Ui.solid(palHc ? pal.focus() : Ui.mix(pal.link(), pal.rim(), t)));
+				x0 = x1; y0 = y1;
+			}
+		}
+		if (Fx.lights()) Fx.glow(g, mid, y, 42, 9, Ui.alpha(0x48, pal.glow()));
+		Ui.diamond(g, mid, y, 5, Ui.solid(pal.link()));
+		Ui.diamond(g, mid, y, 2, Ui.solid(pal.card()));
 	}
 
 	private void recipesLink(GuiGraphicsExtractor g, String label, ItemStack icon, int navId) {
@@ -1037,8 +1086,8 @@ final class InventorySkin {
 		if (!fits) { InventoryStats.layout(lay.contentRight(), pillW, -1e9, pillL); y = (float) lay.card().y() - h - 6; }
 		for (int i = 0; i < 4; i++) {
 			float x = (float) pillL[i], w = (float) pillW[i], cy = y + h / 2;
-			Ui.spriteN(g, "inventory_stat", x, y, w, h, Ui.alpha(Ui.highContrast() ? 0xFF : 0xE6, pal.well()));
-			Ui.spriteN(g, "inventory_stat_ring", x, y, w, h, Ui.alpha(Ui.highContrast() ? 0xFF : 0x90, pal.rim()));
+			Ui.spriteN(g, "inventory_stat", x, y, w, h, Ui.solid(palHc ? pal.well() : Ui.mix(pal.well(), pal.link(), i == 3 ? 0.16f : 0.045f)));
+			Ui.spriteN(g, "inventory_stat_ring", x, y, w, h, Ui.solid(palHc ? pal.focus() : i == 3 ? pal.edge() : pal.rim()));
 			float ix = x + 9, k = 0.9f;
 			switch (i) {
 				case 0 -> Ui.spriteF(g, "hud/heart_red", ix - 4.5f, cy - 4.5f, 9, 9, Ui.WHITE);
@@ -1055,11 +1104,16 @@ final class InventorySkin {
 	private void portal(GuiGraphicsExtractor g) {
 		Box pr = lay.portal();
 		float x = (float) pr.x(), y = (float) pr.y(), w = (float) pr.w(), h = (float) pr.h();
-		// a single dusk gradient (dark on Paper too), a stepped ridge, a few fixed stars and a contact shadow
+		// Backlight the silhouette above the ridge, keeping the sky dark even on Paper.
 		Ui.spriteN(g, "inventory_portal_mask", x, y, w, h, Ui.solid(pal.portalTop()));
-		Ui.spriteF(g, "inventory_sky", x, y, w, h, Ui.alpha(0xD0, pal.portalBottom()));
-		float[][] stars = {{0.18f, 0.12f, 4}, {0.78f, 0.1f, 5}, {0.62f, 0.24f, 3}, {0.12f, 0.38f, 3.5f}, {0.88f, 0.42f, 3}, {0.36f, 0.06f, 2.5f}};
-		for (float[] st : stars) Ui.spriteF(g, "inventory_star", x + w * st[0] - st[2] / 2, y + h * st[1] - st[2] / 2, st[2], st[2], Ui.alpha(0xC8, 0xFFFFFF));
+		Ui.spriteF(g, "inventory_sky", x, y, w, h, Ui.alpha(palHc ? 255 : 210, pal.portalBottom()));
+		if (Fx.lights()) {
+			Fx.glow(g, x + w / 2, y + h * 0.46f, w, h * 0.88f, Ui.alpha(0x80, pal.glow()));
+			Fx.streak(g, x, y + h * 0.72f, x + w, y + h * 0.72f, 21, Ui.alpha(0x72, pal.sheen()));
+		}
+		Ui.diamondRing(g, x + w * 0.79f, y + h * 0.12f, 5, Ui.WHITE);
+		Ui.diamond(g, x + w * 0.19f, y + h * 0.19f, 3, Ui.WHITE);
+		Ui.diamond(g, x + w * 0.27f, y + h * 0.10f, 1.6f, Ui.WHITE);
 		Ui.spriteF(g, "inventory_ridge", x, y, w, h, Ui.solid(pal.ridge()));
 		Ui.spriteF(g, "inventory_shadow", (float) lay.feetX() - 18, (float) lay.feetY() - 3.5f, 36, 9, Ui.alpha(0xB0, Themes.Colors.SHADOW));
 	}
@@ -1069,7 +1123,7 @@ final class InventorySkin {
 		CreativeModeTab sel = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
 		float tk = 11 / 9f;
 		String title = sel == null ? "" : sel.getDisplayName().getString();
-		Ui.text(g, title, (float) lay.titleX(), (float) lay.titleY() - 5.6f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
+		Ui.text(g, title, (float) lay.titleX(), (float) lay.titleY() - 4.65f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
 		search(g);
 		// tabs
 		float lineY = (float) lay.tabLineY();
@@ -1084,7 +1138,7 @@ final class InventorySkin {
 			boolean hot = Math.abs(px - tx) <= 11 && Math.abs(py - ty) <= 11;
 			if (hot && Fx.lights()) Fx.glow(g, tx, ty, 28, 28, Ui.alpha(0.3f, pal.glow()));
 			veilRgb = pal.card();
-			item(g, tab.getIconItem(), tx, ty, false, "", 0);
+			item(g, tab.getIconItem(), tx, ty, false, "", 0, 1, 0);
 			if (tab == sel) activeX = tx;
 			if (keyboard && focused(N_TAB - t)) focusRing(g, tx - 10.5f, ty - 10.5f, 21, 21);
 		}
@@ -1174,29 +1228,35 @@ final class InventorySkin {
 	// ---- slots ----
 	private void well(GuiGraphicsExtractor g, int i, java.util.Set<?> dragSet, ItemStack carried, int insp) {
 		float x = sx[i] - 10.5f, y = sy[i] - 10.5f, w = 21;
-		boolean hc = Ui.highContrast();
-		Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(hc ? 0xFF : 0xF2, pal.well()));
-		Ui.spriteN(g, "inventory_well_ring", x, y, w, w, Ui.alpha(hc ? 0xFF : 0xB4, pal.wellRim()));
-		if (hc) Ui.spriteN(g, "inventory_well_ring", x + 0.35f, y + 0.35f, w - 0.7f, w - 0.7f, Ui.solid(pal.wellRim()));
 		var c = Ui.colors();
-		// hover: a 16% structure wash
-		if (hover[i] > 0.01f) Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.16f * hover[i], c.structure()));
-		// carry / drag: eligible visited slots get a structure inset; an invalid target under the pointer a slash
+		float hot = Ui.ease(hover[i]);
 		Slot sl = host.screen().getMenu().slots.get(i);
+		boolean eligible = i == insp && !carried.isEmpty() && sl.mayPlace(carried);
+		// A reflected lower lip and a darker recess. Keep the output distinct even at rest.
+		int base = pal.well(), edge = pal.wellRim();
+		if (!palHc) {
+			float tint = kind[i] == K_RESULT ? 0.13f : sl.hasItem() ? 0.045f : 0;
+			base = Ui.mix(base, pal.link(), tint + hot * (eligible ? 0.32f : 0.22f));
+			edge = Ui.mix(edge, pal.link(), tint + hot * 0.8f);
+			Ui.spriteN(g, "inventory_well", x, y + 0.55f, w, w, Ui.alpha(0x43, pal.sheen()));
+		}
+		Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.solid(base));
+		Ui.spriteN(g, "inventory_well_ring", x, y, w, w, Ui.solid(edge));
+		if (palHc) Ui.spriteN(g, "inventory_well_ring", x + 0.35f, y + 0.35f, w - 0.7f, w - 0.7f, Ui.solid(edge));
+		// Keep visited drag slots and invalid targets distinct from the current destination.
 		if (dragSet != null && contains(dragSet, sl)) Ui.spriteN(g, "inventory_well_ring", x + 1.5f, y + 1.5f, w - 3, w - 3, Ui.solid(c.structure()));
-		if (!carried.isEmpty() && i == hoveredIdx && !sl.mayPlace(carried) && !sl.hasItem()) {
+		if (!carried.isEmpty() && i == hoveredIdx && !eligible && !sl.hasItem()) {
 			Ui.spriteN(g, "inventory_well_ring", x, y, w, w, Ui.solid(pal.danger()));
 			Ui.spriteF(g, "inventory_invalid", sx[i] - 4, sy[i] - 4, 8, 8, Ui.solid(pal.danger()));
 		}
 		// press / transfer: the accepted destination flashes for 90 ms
 		long since = Fx.millis() - flashAt[i];
-		if (flashAt[i] > 0 && since < 90 && !Ui.reducedMotion()) Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.35f * (1 - since / 90f), c.highlight()));
-		// focus / inspected: one 1-gu selection ring, a 32% wash and a small solid diamond at the lower edge
-		if (i == insp && carried.isEmpty()) {
-			Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.32f * (i == hoveredIdx ? Math.max(hover[i], 0.6f) : 1f), c.structure()));
-			focusRing(g, x - 1, y - 1, w + 2, w + 2);
+		if (flashAt[i] > 0 && since < 90 && Fx.travel() && Fx.lights()) Ui.spriteN(g, "inventory_well", x, y, w, w, Ui.alpha(0.35f * (1 - since / 90f), c.highlight()));
+		if (i == insp && (carried.isEmpty() || eligible)) {
+			float pad = 0.45f + 0.55f * hot;
+			focusRing(g, x - pad, y - pad, w + 2 * pad, w + 2 * pad);
 			if (keyboard) Ui.spriteN(g, "inventory_well_ring", x + 1.4f, y + 1.4f, w - 2.8f, w - 2.8f, Ui.solid(pal.focus()));
-			Ui.diamond(g, sx[i], y + w + 0.5f, 4.5f, Ui.solid(pal.focus()));
+			Ui.diamond(g, sx[i], y + w + 0.5f, 3 + 1.5f * hot, Ui.solid(pal.focus()));
 		}
 	}
 
@@ -1240,20 +1300,22 @@ final class InventorySkin {
 	}
 
 	/** Item at 16 gu centred on (cx, cy), with vanilla's bar and cooldown, and Nocten's count (Plex 7, keyline). */
-	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed) {
+	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed, float zoom, float lift) {
 		// a soft light under uncommon, rare and epic stacks (enchanted ones count as at least rare), in the rarity's own colour
 		var rarity = st.getRarity();
-		if (rarity != net.minecraft.world.item.Rarity.COMMON && !fake) {
+		if (Fx.lights() && rarity != net.minecraft.world.item.Rarity.COMMON && !fake) {
 			var tc = net.minecraft.network.chat.Style.EMPTY.withColor(rarity.color()).getColor();
 			Integer rc = tc == null ? null : tc.getValue();
 			if (rc != null) Ui.spriteF(g, "glow", cx - 12, cy - 12, 24, 24, Ui.alpha(pal != null && pal.light() ? 0x38 : 0x4A, rc));
 		}
 		g.pose().pushMatrix();
-		g.pose().translate(cx - 8, cy - 8);
+		// Anchor counts to the grid even while the icon lifts.
+		g.pose().translate(cx - 8 * zoom, cy - lift - 8 * zoom);
+		g.pose().scale(zoom, zoom);
 		if (fake) g.fakeItem(st, 0, 0, seed); else g.item(st, 0, 0, seed);
 		g.itemDecorations(Ui.f(), st, 0, 0, "");
 		g.pose().popMatrix();
-		veil(g, cx, cy, 16);
+		veil(g, cx, cy - lift, 16 * zoom);
 		String n = countOverride != null ? countOverride : st.getCount() > 1 ? Integer.toString(st.getCount()) : null;
 		if (n == null || n.isEmpty()) return;
 		float k = 0.8f, tx = cx + 9.5f - Ui.width(n, Ui.STRONG, k), ty = cy + 6 - 4.2f * k;

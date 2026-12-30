@@ -33,16 +33,32 @@ public final class MapMath {
 	public static double rotation(double yaw, boolean northUp) { return northUp ? 0 : Math.toRadians(180 - yaw); }
 
 	/**
-	 * Holds a map point inside a circle (or, {@code square}, a square) of {@code radius} gu: points outside move onto
+	 * Holds a map point inside a circle (or, {@code square}, a rounded square with 20% corners) of {@code radius} gu: points outside move onto
 	 * the edge along the line from the centre. Returns true when the point was outside. {@code out} receives x, y.
 	 */
 	public static boolean clampToEdge(double x, double y, double radius, boolean square, double[] out) {
-		double r = square ? Math.max(Math.abs(x), Math.abs(y)) : Math.sqrt(x * x + y * y);
-		if (r <= radius) { out[0] = x; out[1] = y; return false; }
+		double r = square ? Math.max(Math.abs(x), Math.abs(y)) : Math.hypot(x, y);
+		if (r == 0) { out[0] = out[1] = 0; return false; }
 		double k = radius / r;
+		if (square) {
+			// In the corner, intersect the bearing (1, slope) with the arc centred at (0.6, 0.6).
+			double slope = Math.min(Math.abs(x), Math.abs(y)) / r;
+			if (slope > 0.6) {
+				double a = 1 + slope * slope, b = 0.6 * (1 + slope);
+				k *= (b + Math.sqrt(b * b - a * 0.56)) / a;
+			}
+		}
+		if (k >= 1) { out[0] = x; out[1] = y; return false; }
 		out[0] = x * k;
 		out[1] = y * k;
 		return true;
+	}
+
+	/** Follow the shortest turn, dropping stale headings after a pause or a sudden camera change. */
+	public static double heading(double previous, double target, double dt) {
+		double delta = Math.IEEEremainder(target - previous, 360);
+		if (!Double.isFinite(delta) || dt > 0.15 || Math.abs(delta) > 60) return target;
+		return Ease.approach(target - delta, target, 36, dt, 0.02);
 	}
 
 	/** Overworld block to Nether block (divided by 8, rounded down like the game's portals). */

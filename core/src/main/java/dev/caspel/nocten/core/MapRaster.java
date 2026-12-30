@@ -11,11 +11,11 @@ public final class MapRaster {
 	private MapRaster() {}
 
 	/**
-	 * The shape's coverage per pixel, 0..255: anti-aliased edge, and a rim (the outer 12%) that fades the terrain to
-	 * 70% so the ring and the glass frame it. {@code square}: a rounded square with 20% corners.
+	 * The shape's coverage per pixel, 0..255: anti-aliased edge, and a rim (the outer 19%) that fades the terrain to
+	 * 46% so the ring and the glass frame it. {@code square}: a rounded square with 20% corners.
 	 */
 	public static void mask(int n, boolean square, int[] out) {
-		double c = n / 2.0, r = n / 2.0 - 0.5, corner = n * 0.2, rim = n * 0.06;
+		double c = n / 2.0, r = n / 2.0 - 0.5, corner = n * 0.2, rim = n * 0.095;
 		for (int j = 0; j < n; j++) {
 			for (int i = 0; i < n; i++) {
 				double x = i + 0.5 - c, y = j + 0.5 - c, d; // signed distance to the edge, negative inside
@@ -25,7 +25,8 @@ public final class MapRaster {
 					d = Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0) - corner;
 				} else d = Math.sqrt(x * x + y * y) - r;
 				double cover = Ease.clamp01(0.5 - d);
-				double soft = 0.7 + 0.3 * Ease.clamp01(-d / rim);
+				double t = Ease.clamp01(-d / rim);
+				double soft = 0.46 + 0.54 * t * t * (3 - 2 * t);
 				out[j * n + i] = (int) Math.round(255 * cover * soft);
 			}
 		}
