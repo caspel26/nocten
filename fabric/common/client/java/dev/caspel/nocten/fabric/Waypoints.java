@@ -147,6 +147,9 @@ public final class Waypoints {
 		return n;
 	}
 
+	/** Test hook: the minimap is showing the cave around the player (deep under a roof) instead of the surface. */
+	public static boolean underground() { return MapTerrain.cave(); }
+
 	/** Test hook: true when the minimap had to fall back to filled cells (no GPU texture). */
 	public static boolean mapFallback() { return MapTerrain.failed(); }
 

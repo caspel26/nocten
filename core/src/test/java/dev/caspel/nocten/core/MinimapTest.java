@@ -217,6 +217,47 @@ class MinimapTest {
 		assertEquals(MapShade.relief(g, 100, 0, 0), MapShade.relief(g, 300, 0, 0), "relief is limited");
 	}
 
+	@Test void relief4IsSmoothSubtleAndFlatWhenFlat() {
+		int g = 0x6A8E3C;
+		assertEquals(g, MapShade.relief4(g, 64, 64, 64, 64, 64));
+		// ground rising to the south (a slope facing the north-west light) is lighter, falling is darker
+		assertTrue(MapShade.luma(MapShade.relief4(g, 65, 64, 66, 64, 66)) > MapShade.luma(g));
+		assertTrue(MapShade.luma(MapShade.relief4(g, 63, 66, 64, 66, 64)) < MapShade.luma(g));
+		double steep = MapShade.luma(MapShade.relief4(g, 200, 0, 0, 0, 0)) / MapShade.luma(g);
+		assertTrue(steep <= 1.27 && steep >= 1.0, "capped: " + steep);
+		double cliff = MapShade.luma(MapShade.relief4(g, 0, 200, 200, 200, 200)) / MapShade.luma(g);
+		assertTrue(cliff >= 0.69, "never black: " + cliff);
+	}
+
+	@Test void labelsDoNotOverlapAndTheCrowdedOnesDrop() {
+		float[] x = {100, 104, 98, 102, 101, 300}, y = {50, 50, 50, 50, 50, 50}, w = {40, 40, 40, 40, 40, 40};
+		boolean[] show = {true, true, true, true, true, true};
+		LabelLayout.place(x, y, w, 8, 6, show);
+		assertEquals(50f, y[0]);
+		assertEquals(59f, y[1]);
+		assertEquals(68f, y[2]);
+		assertEquals(77f, y[3]);
+		assertFalse(show[4], "the fifth stacked label is dropped");
+		assertTrue(show[5] && y[5] == 50f, "a far label stays");
+		for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) assertTrue(Math.abs(y[i] - y[j]) >= 8);
+		boolean[] off = {false, true};
+		float[] x2 = {0, 0}, y2 = {0, 0}, w2 = {50, 50};
+		LabelLayout.place(x2, y2, w2, 8, 2, off);
+		assertEquals(0f, y2[1], "hidden labels do not push others");
+	}
+
+	@Test void caveModeHasHysteresis() {
+		CaveMode m = new CaveMode();
+		assertFalse(m.update(3, 0), "under a porch");
+		assertFalse(m.update(20, 12), "a deep roof but sky light: not a cave");
+		assertTrue(m.update(12, 0));
+		assertTrue(m.update(6, 5), "stays on between the thresholds");
+		assertFalse(m.update(4, 0), "roof thin: off");
+		assertFalse(m.update(6, 0), "needs the full roof to come back");
+		assertTrue(m.update(9, 2));
+		assertFalse(m.update(30, 10), "light at a cave mouth: off");
+	}
+
 	@Test void waterDarkensWithDepthAndToneCalms() {
 		int w = 0x3F76E4;
 		double last = 999;

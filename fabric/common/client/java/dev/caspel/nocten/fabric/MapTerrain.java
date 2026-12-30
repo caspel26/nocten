@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.caspel.nocten.core.CaveMode;
 import dev.caspel.nocten.core.MapCache;
 import dev.caspel.nocten.core.MapRaster;
 import dev.caspel.nocten.core.MapShade;
@@ -17,6 +18,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -55,6 +57,11 @@ final class MapTerrain {
 	private static int centreX = Integer.MIN_VALUE, centreZ, chunkX, chunkZ, column = -1, ceilingY;
 	private static LevelChunk chunk;
 	private static long staleBefore;
+	private static final CaveMode caveMode = new CaveMode();
+	private static boolean cave;
+
+	/** True while the player is deep underground in a dimension without a ceiling: the map shows the cave, not the surface. */
+	static boolean cave() { return cave; }
 
 	// ---- measurements (docs/status.md, and the game test's log) ----
 	static long scanNanos, scanColumns, scanFrames, rasterNanos, rasters;
@@ -66,6 +73,8 @@ final class MapTerrain {
 		column = -1;
 		chunk = null;
 		centreX = Integer.MIN_VALUE;
+		caveMode.reset();
+		cave = false;
 	}
 
 	/** Reads a few more columns, within the frame's budget. */
@@ -74,8 +83,15 @@ final class MapTerrain {
 		if (lv == null) return;
 		if (lv != level) { level = lv; reset(); }
 		long t0 = System.nanoTime(), deadline = t0 + BUDGET_NS;
-		boolean ceiling = lv.dimensionType().hasCeiling();
 		int feet = (int) Math.floor(p.getY());
+		boolean natural = lv.dimensionType().hasCeiling();
+		if (!natural) {
+			// Overworld-like: deep under the roof (and little sky light) the map shows the cave around you
+			int bx = (int) Math.floor(p.getX()), bz = (int) Math.floor(p.getZ());
+			boolean now = caveMode.update(lv.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - feet, lv.getBrightness(LightLayer.SKY, pos.set(bx, feet + 1, bz)));
+			if (now != cave) { cave = now; cache.clear(); spiral.reset(); column = -1; chunk = null; ceilingY = feet; staleBefore = nowMs; }
+		}
+		boolean ceiling = natural || cave;
 		if (ceiling && Math.abs(feet - ceilingY) > 5) { ceilingY = feet; staleBefore = nowMs; spiral.reset(); column = -1; }
 		int pcx = (int) Math.floor(p.getX()) >> 4, pcz = (int) Math.floor(p.getZ()) >> 4;
 		if (pcx != centreX || pcz != centreZ) { centreX = pcx; centreZ = pcz; spiral.reset(); }
@@ -150,8 +166,8 @@ final class MapTerrain {
 		else if (mc == MapColor.GRASS) { biome(lv, x, y, z); rgb = grass; }
 		else if (mc == MapColor.PLANT) { biome(lv, x, y, z); rgb = MapShade.scale(foliage, 0.72); } // leaves read darker than grass, so trees stand out
 		else rgb = mc.col;
-		int hN = cache.height(x, z - 1, y), hW = cache.height(x - 1, z, y);
-		rgb = MapShade.tone(MapShade.grain(MapShade.relief(rgb, y, hN, hW), x, z));
+		rgb = MapShade.tone(MapShade.grain(MapShade.relief4(rgb, y, cache.height(x, z - 1, y), cache.height(x, z + 1, y),
+			cache.height(x - 1, z, y), cache.height(x + 1, z, y)), x, z));
 		cache.put(x, z, 0xFF000000 | rgb, y);
 	}
 

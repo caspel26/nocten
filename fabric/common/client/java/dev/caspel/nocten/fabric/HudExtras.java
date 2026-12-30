@@ -3,6 +3,7 @@ package dev.caspel.nocten.fabric;
 import dev.caspel.nocten.core.Durability;
 import dev.caspel.nocten.core.EffectPills;
 import dev.caspel.nocten.core.HitFeedback;
+import dev.caspel.nocten.core.LabelLayout;
 import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.MapMath;
 import dev.caspel.nocten.core.MapOptions;
@@ -493,6 +494,9 @@ final class HudExtras {
 	// ---- waypoints floating in the world ----
 	private static final int[] wpMetres = new int[Waypoints.MAX];
 	private static final String[] wpLabel = new String[Waypoints.MAX];
+	private static final float[] wpX = new float[Waypoints.MAX], wpY = new float[Waypoints.MAX], wpSize = new float[Waypoints.MAX], wpA = new float[Waypoints.MAX],
+		wpNw = new float[Waypoints.MAX], wpDw = new float[Waypoints.MAX], wpLx = new float[Waypoints.MAX], wpLy = new float[Waypoints.MAX], wpLw = new float[Waypoints.MAX];
+	private static final boolean[] wpOn = new boolean[Waypoints.MAX], wpShow = new boolean[Waypoints.MAX], wpDraw = new boolean[Waypoints.MAX];
 
 	private static String wpDistance(int slot, double d) {
 		int m = (int) Math.round(d);
@@ -515,33 +519,46 @@ final class HudExtras {
 		double bob = Fx.travel() ? 0.1 * Math.sin(now / 1000.0 * 1.4) : 0;
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		for (int i = Waypoints.nearCount - 1; i >= 0; i--) {
+		float k = 0.78f;
+		int n = Waypoints.nearCount;
+		for (int i = 0; i < n; i++) { // first pass, nearest first: project and size each label so crowded ones can be spread out
 			Waypoint w = Waypoints.near[i];
 			double dist = Waypoints.nearDist[i];
 			float fade = (float) WorldMarker.fade(dist);
+			wpShow[i] = wpDraw[i] = false;
 			if (fade <= 0.01f) continue;
 			double dx = w.x() + 0.5 - at.x, dy = w.y() + 1.2 + bob - at.y, dz = w.z() + 0.5 - at.z;
 			if (WorldMarker.depth(dx, dy, dz, cam.yRot(), cam.xRot()) <= 0.2) continue; // behind: hidden
 			WorldMarker.project(dx, dy, dz, cam.yRot(), cam.xRot(), fov, W, H, 18, 44, 112, MP);
 			boolean onScreen = MP[2] > 0;
-			float x = (float) MP[0], y = (float) MP[1], a = fade * (onScreen ? 0.95f : 0.75f);
+			float x = (float) MP[0], y = (float) MP[1];
 			float size = (float) ((onScreen ? 11 : 8.5) * MapMath.markerScale(dist));
+			String d = wpDistance(i, dist);
+			float dw = Ui.width(d, Ui.STRONG, 0.7f), nw = onScreen ? Ui.width(w.name(), Ui.STRONG, k) : 0;
+			float total = onScreen ? nw + 4 + dw : dw;
+			wpX[i] = x; wpY[i] = y; wpSize[i] = size; wpA[i] = fade * (onScreen ? 0.95f : 0.75f); wpOn[i] = onScreen; wpNw[i] = nw; wpDw[i] = dw;
+			wpLx[i] = Math.clamp(x - total / 2, 4, W - 4 - total);
+			wpLy[i] = y + size / 2 + 3.2f;
+			wpLw[i] = total;
+			wpShow[i] = wpDraw[i] = true;
+		}
+		LabelLayout.place(wpLx, wpLy, wpLw, 8f, n, wpShow); // labels never overlap; a crowded one is left off (its diamond stays)
+		for (int i = n - 1; i >= 0; i--) {
+			if (!wpDraw[i]) continue;
+			Waypoint w = Waypoints.near[i];
+			float x = wpX[i], y = wpY[i], size = wpSize[i], a = wpA[i];
 			int rgb = Minimap.colour(w, c);
 			if (Fx.lights()) Fx.glowDiamond(g, x, y, size * 2.6f, Ui.alpha(0.26f * a, rgb));
 			Ui.diamond(g, x, y, size + 2.4f, Ui.alpha(Ui.shade(0.55f) * a, c.shadow()));
 			Ui.diamondRing(g, x, y, size, Ui.alpha(a, rgb));
 			Ui.diamond(g, x, y, size * 0.42f, Ui.alpha(a, rgb));
-			String d = wpDistance(i, dist);
-			float k = 0.78f, ty = y + size / 2 + 3.2f;
-			if (onScreen) {
-				float nw = Ui.width(w.name(), Ui.STRONG, k), dw = Ui.width(d, Ui.STRONG, 0.7f);
-				float tx = Math.clamp(x - (nw + 4 + dw) / 2, 4, W - 4 - nw - 4 - dw);
+			if (!wpShow[i]) continue;
+			String d = wpDistance(i, Waypoints.nearDist[i]);
+			float tx = wpLx[i], ty = wpLy[i];
+			if (wpOn[i]) {
 				Ui.text(g, w.name(), tx, ty, k, Ui.alpha(a, 0xFFFFFF), Ui.STRONG, true);
-				Ui.text(g, d, tx + nw + 4, ty + 0.6f, 0.7f, Ui.alpha(a, Ui.mix(rgb, 0xFFFFFF, 0.45f)), Ui.STRONG, true);
-			} else {
-				float dw = Ui.width(d, Ui.STRONG, 0.7f);
-				Ui.text(g, d, Math.clamp(x - dw / 2, 4, W - 4 - dw), ty, 0.7f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG, true);
-			}
+				Ui.text(g, d, tx + wpNw[i] + 4, ty + 0.6f, 0.7f, Ui.alpha(a, Ui.mix(rgb, 0xFFFFFF, 0.45f)), Ui.STRONG, true);
+			} else Ui.text(g, d, tx, ty, 0.7f, Ui.alpha(a, 0xFFFFFF), Ui.STRONG, true);
 		}
 		g.pose().popMatrix();
 	}

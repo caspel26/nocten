@@ -23,6 +23,18 @@ public final class MapShade {
 	}
 
 	/**
+	 * Relief from all four neighbours (central differences, still lit from the north-west): smoother than
+	 * {@link #relief(int, int, int, int)} and subtle, with a softer cap, so a hillside reads as form and a one-block
+	 * step does not look like an outline. An unknown neighbour should be passed as {@code h}.
+	 */
+	public static int relief4(int rgb, int h, int hN, int hS, int hW, int hE) {
+		double d = (hS - hN) * 0.5 * 0.6 + (hE - hW) * 0.5 * 0.4;
+		d += (h - hN) * 0.25 + (h - hW) * 0.15; // keep a little of the one-sided edge so ridges still have a lit side
+		double k = Math.clamp(1 + Math.clamp(d, -3.5, 3.5) * 0.085, 0.7, 1.26);
+		return scale(rgb, k);
+	}
+
+	/**
 	 * Water seen from above: shallow water lets the bed's warmth through and is lighter at the shore (depth 1), deep
 	 * water darkens toward navy; past 12 blocks it stays the same.
 	 */

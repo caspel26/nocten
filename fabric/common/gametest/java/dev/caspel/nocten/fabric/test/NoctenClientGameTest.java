@@ -1934,6 +1934,35 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-map-only"))) { // quick iteration on the minimap
 				minimap(context, sp);
+		// crowded waypoint labels must not overlap; one that belongs to the Nether must not show here at all
+		context.runOnClient(c -> {
+			dev.caspel.nocten.fabric.Waypoints.clearWorldForTest();
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Camp", x - 1, top + 2, z + 14, "minecraft:overworld", 3);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Farm", x + 1, top + 2, z + 15, "minecraft:overworld", 4);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Mine", x, top + 2, z + 16, "minecraft:overworld", 5);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Portal", x + 2, top + 2, z + 17, "minecraft:overworld", 0);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Nether base", x, top + 2, z + 10, "minecraft:the_nether", 3);
+		});
+		mapLook(sp, context, 0, 10);
+		context.waitTicks(20);
+		shot(context, "labels-crowded");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.clearWorldForTest());
+		// caves: a sealed chamber under a thick roof turns the map to the cave; leaving it turns it back
+		int cx = x + 25, cz = z + 25;
+		cmd(sp, String.format("fill %d %d %d %d %d %d stone", cx - 8, top + 1, cz - 8, cx + 8, top + 8, cz + 8));
+		cmd(sp, String.format("fill %d %d %d %d %d %d air", cx - 4, g + 2, cz - 3, cx + 4, g + 4, cz + 3));
+		cmd(sp, String.format("fill %d %d %d %d %d %d air", cx + 5, g + 2, cz - 1, cx + 7, g + 3, cz + 1));
+		cmd(sp, String.format("fill %d %d %d %d %d %d lava", cx - 2, g + 1, cz - 2, cx - 1, g + 1, cz - 1));
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 60 20", cx, g + 2, cz));
+		context.waitTicks(80);
+		sp.getConnection().waitForChunksRender();
+		context.waitTicks(80);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "the minimap knows it is underground");
+		shot(context, "cave");
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
+		context.waitTicks(80);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "back on the surface the minimap is not in cave mode");
+		mapWait(context, x, z, "back on the surface after the cave");
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory

@@ -175,6 +175,11 @@ final class Minimap {
 
 	/** In the Nether: where this spot is in the Overworld (x8), one quiet line under the map. */
 	private static void netherHint(GuiGraphicsExtractor g, Minecraft mc, Player p, float cx, float y) {
+		if (MapTerrain.cave()) {
+			float k = 0.72f;
+			Ui.text(g, "Underground", cx - Ui.width("Underground", Ui.STRONG, k) / 2, y, k, Ui.alpha(0.9f, 0xFFFFFF), Ui.STRONG, true);
+			return;
+		}
 		if (!"minecraft:the_nether".equals(Waypoints.dimension(mc.level))) return;
 		String t = hint(p.getBlockX(), p.getBlockZ());
 		float k = 0.72f;
