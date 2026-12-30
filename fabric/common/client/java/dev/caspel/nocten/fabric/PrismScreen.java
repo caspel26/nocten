@@ -76,7 +76,12 @@ public final class PrismScreen extends Canvas {
 	/** Pack ids being scanned now, the cache generation (a reload starts a new one), and how many scans ran. */
 	private static final Set<String> pending = new HashSet<>();
 	private static int generation, scans;
-	private record Facts(String id, Set<Kind> kinds, int resolution, String compat, Map<String, Tex> textures, Tex icon) {}
+	private record Facts(String id, Set<Kind> kinds, int resolution, String compat, Map<String, Tex> textures, Tex icon, boolean unreadable) {
+		Facts(String id, Set<Kind> kinds, int resolution, String compat, Map<String, Tex> textures, Tex icon) { this(id, kinds, resolution, compat, textures, icon, false); }
+		static Facts failed(String id) { return new Facts(id, EnumSet.noneOf(Kind.class), 0, null, Map.of(), null, true); }
+	}
+	/** Packs whose scan threw: shown as "Unreadable" while the rest of their batch is shown normally. */
+	private static final Set<String> unreadable = new HashSet<>();
 	private boolean built;
 
 	private int column, row, zone = GRID, item;
@@ -186,13 +191,17 @@ public final class PrismScreen extends Canvas {
 		Minecraft mc = Minecraft.getInstance();
 		java.util.concurrent.CompletableFuture.supplyAsync(() -> {
 			List<Facts> out = new ArrayList<>();
-			for (Pack p : todo) out.add(facts(p));
+			for (Pack p : todo) {
+				try { out.add(facts(p)); }
+				catch (RuntimeException | LinkageError e) { out.add(Facts.failed(p.getId())); } // one bad pack must not blank the others
+			}
 			return out;
 		}, net.minecraft.util.Util.ioPool()).whenComplete((facts, error) -> mc.execute(() -> {
 			if (gen != generation) return; // a reload cleared the caches meanwhile; that scan is stale
 			for (Pack p : todo) pending.remove(p.getId());
 			if (facts != null) for (Facts f : facts) {
 				brings.put(f.id(), f.kinds());
+				if (f.unreadable()) unreadable.add(f.id());
 				if (f.resolution() > 0) resolution.put(f.id(), f.resolution() + "×");
 				compat.put(f.id(), java.util.Optional.ofNullable(f.compat()));
 				if (f.icon() != null) icons.put(f.id(), f.icon());
@@ -249,6 +258,7 @@ public final class PrismScreen extends Canvas {
 	private static String sub(String id) {
 		String r = resolution.get(id);
 		if (!brings.containsKey(id)) return "Scanning…";
+		if (unreadable.contains(id)) return "Unreadable";
 		Set<Kind> k = brings.getOrDefault(id, Set.of());
 		if (r != null) return r;
 		if (k.size() == 1) return k.iterator().next().label();
@@ -414,6 +424,7 @@ public final class PrismScreen extends Canvas {
 	private void afterReload() {
 		generation++; // results of scans still running belong to the old resources
 		brings.clear();
+		unreadable.clear();
 		resolution.clear();
 		compat.clear();
 		textures.clear();

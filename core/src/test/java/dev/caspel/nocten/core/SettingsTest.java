@@ -13,6 +13,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class SettingsTest {
     @TempDir Path temp;
 
+    @Test void seenListIsKeptWhenAnyProfileTracksIt() {
+        var tracking = Settings.DEFAULT_PROFILE.withTrackSeen(true);
+        var off = Settings.COMBAT_PROFILE.withTrackSeen(false);
+        var s = new Settings(Settings.COMBAT, Map.of(Settings.EXPLORATION, tracking, Settings.COMBAT, off));
+        assertFalse(s.active().trackSeen());
+        assertTrue(s.anyTracksSeen());
+        assertFalse(new Settings(Settings.EXPLORATION, Map.of(Settings.EXPLORATION, off, Settings.COMBAT, off)).anyTracksSeen());
+    }
+
     @Test void migratedFlatPreferencesAreValidatedAndDefaulted() throws IOException {
         var file = temp.resolve("settings.properties");
         assertEquals(Settings.defaults(), Settings.load(file));

@@ -15,17 +15,17 @@ import net.fabricmc.loader.api.FabricLoader;
 
 /** Process-wide Nocten state: settings (persisted atomically) and the slot controller. */
 public final class NoctenState {
-	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nocten.properties");
+	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static Settings settings = Settings.defaults();
 	private static SlotSwitchController controller;
 	/** One error per concern, so a good save of one file never hides the failure of another. */
 	private static String settingsError, layoutError, seenError;
 	/** The settings file could not be read safely (newer version, or damaged and not backed up): never write over it. */
 	private static boolean settingsReadOnly;
-	private static final Path LAYOUT = FabricLoader.getInstance().getConfigDir().resolve("nocten-layout.properties");
-	private static final Path ECHO = FabricLoader.getInstance().getConfigDir().resolve("nocten-echo.properties");
-	private static final Path ONBOARDED = FabricLoader.getInstance().getConfigDir().resolve("nocten-onboarded");
-	private static final Path SEEN = FabricLoader.getInstance().getConfigDir().resolve("nocten-seen.properties");
+	private static Path LAYOUT() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-layout.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path ECHO() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-echo.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path ONBOARDED() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-onboarded"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
+	private static Path SEEN() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-seen.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static SeenItems seen;
 	private static WidgetOffsets offsets = new WidgetOffsets();
 	private static final List<EchoSessions.Session> echo = new ArrayList<>(); // newest first
@@ -35,12 +35,12 @@ public final class NoctenState {
 	private NoctenState() {}
 
 	static void load() {
-		Settings.Loaded loaded = Settings.loadGuarded(FILE);
+		Settings.Loaded loaded = Settings.loadGuarded(FILE());
 		settings = loaded.settings();
 		settingsReadOnly = loaded.readOnly();
 		settingsError = loaded.error();
 		controller = null;
-		try { offsets = WidgetOffsets.load(LAYOUT); } catch (IOException e) { offsets = new WidgetOffsets(); layoutError = "Could not read layout: " + e.getMessage(); }
+		try { offsets = WidgetOffsets.load(LAYOUT()); } catch (IOException e) { offsets = new WidgetOffsets(); layoutError = "Could not read layout: " + e.getMessage(); }
 		loadEcho();
 		ClientPrefs.load();
 		if (!onboarded() && ClientPrefs.pulseSeen() == null) ClientPrefs.pulseSeen(Pulse.release());
@@ -51,7 +51,7 @@ public final class NoctenState {
 		int cap = settings.active().seenCapacity();
 		if (seen == null || seen.capacity() != cap) {
 			SeenItems s = new SeenItems(cap);
-			try { s.restore(dev.caspel.nocten.core.SeenStore.load(SEEN, cap)); }
+			try { s.restore(dev.caspel.nocten.core.SeenStore.load(SEEN(), cap)); }
 			catch (IOException e) { seenError = "Could not read seen items: " + e.getMessage(); }
 			if (seen != null) s.restore(seen.snapshot());
 			seen = s;
@@ -66,15 +66,15 @@ public final class NoctenState {
 	 */
 	public static void saveSeen() {
 		flush();
-		if (seen == null || !settings.active().trackSeen()) return;
-		try { dev.caspel.nocten.core.SeenStore.save(SEEN, seen.snapshot(), seen.capacity()); seenError = null; }
+		if (seen == null || !settings.anyTracksSeen()) return; // Shift may have left Exploration before this
+		try { dev.caspel.nocten.core.SeenStore.save(SEEN(), seen.snapshot(), seen.capacity()); seenError = null; }
 		catch (IOException e) { seenError = "Could not save seen items: " + e.getMessage(); }
 	}
 
 	/** Forget every seen item (Settings > Item lore). */
 	public static void clearSeen() {
 		if (seen != null) seen.clear();
-		try { java.nio.file.Files.deleteIfExists(SEEN); } catch (IOException ignored) { /* nothing to forget */ }
+		try { java.nio.file.Files.deleteIfExists(SEEN()); } catch (IOException ignored) { /* nothing to forget */ }
 		controller = null;
 	}
 
@@ -83,13 +83,13 @@ public final class NoctenState {
 	public static WidgetOffsets offsets() { return offsets; }
 
 	public static void saveOffsets() {
-		try { offsets.save(LAYOUT); layoutError = null; } catch (IOException e) { layoutError = "Could not save layout: " + e.getMessage(); }
+		try { offsets.save(LAYOUT()); layoutError = null; } catch (IOException e) { layoutError = "Could not save layout: " + e.getMessage(); }
 	}
 
-	public static boolean onboarded() { return java.nio.file.Files.exists(ONBOARDED); }
+	public static boolean onboarded() { return java.nio.file.Files.exists(ONBOARDED()); }
 
 	public static void markOnboarded() {
-		try { java.nio.file.Files.createDirectories(ONBOARDED.getParent()); java.nio.file.Files.writeString(ONBOARDED, "1\n"); } catch (IOException ignored) { /* shown again next launch */ }
+		try { java.nio.file.Files.createDirectories(ONBOARDED().getParent()); java.nio.file.Files.writeString(ONBOARDED(), "1\n"); } catch (IOException ignored) { /* shown again next launch */ }
 	}
 
 	// ---- Echo: local play sessions, never leave the machine.
@@ -116,11 +116,11 @@ public final class NoctenState {
 	/** Bad entries are dropped by core {@link EchoStore}; an unreadable file means an empty history. */
 	private static void loadEcho() {
 		echo.clear();
-		try { echo.addAll(EchoStore.load(ECHO)); } catch (IOException e) { /* history is a convenience */ }
+		try { echo.addAll(EchoStore.load(ECHO())); } catch (IOException e) { /* history is a convenience */ }
 	}
 
 	private static void saveEcho() {
-		try { EchoStore.save(ECHO, echo); } catch (IOException ignored) { /* history is a convenience */ }
+		try { EchoStore.save(ECHO(), echo); } catch (IOException ignored) { /* history is a convenience */ }
 	}
 
 	/**
@@ -321,7 +321,7 @@ public final class NoctenState {
 
 	private static void saveSettings() {
 		if (settingsReadOnly) return;
-		try { settings.save(FILE); settingsError = null; } catch (IOException e) { settingsError = "Could not save settings: " + e.getMessage(); }
+		try { settings.save(FILE()); settingsError = null; } catch (IOException e) { settingsError = "Could not save settings: " + e.getMessage(); }
 	}
 
 	/** Test hooks for client preferences the test package cannot reach directly. */

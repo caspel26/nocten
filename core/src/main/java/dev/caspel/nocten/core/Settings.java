@@ -144,6 +144,9 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
     public static Settings defaults() { return new Settings(EXPLORATION, Map.of()); }
     public Profile active() { return profiles.get(activeProfile); }
 
+    /** True when any profile keeps the seen list: Shift may have switched away from it before the list is saved. */
+    public boolean anyTracksSeen() { return profiles.values().stream().anyMatch(Profile::trackSeen); }
+
     public static Settings load(Path file) throws IOException {
         Properties data = new Properties();
         try (InputStream input = Files.newInputStream(file)) {

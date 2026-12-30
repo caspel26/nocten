@@ -14,7 +14,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * written atomically, never sent anywhere.
  */
 final class ClientPrefs {
-	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nocten-client.properties");
+	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-client.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	/** Server address (lower case) to profile id, or "auto". Insertion ordered. */
 	private static final Map<String, String> servers = new LinkedHashMap<>();
 	private static String shiftOverride, pulseSeen;
@@ -39,11 +39,11 @@ final class ClientPrefs {
 		servers.clear();
 		Properties p = new Properties();
 		loadFailed = false;
-		try (var in = Files.newInputStream(FILE)) { p.load(in); }
+		try (var in = Files.newInputStream(FILE())) { p.load(in); }
 		catch (java.nio.file.NoSuchFileException missing) { return; }
 		catch (IOException | IllegalArgumentException e) {
 			loadFailed = true;
-			dev.caspel.nocten.core.AtomicFiles.backupCopy(FILE);
+			dev.caspel.nocten.core.AtomicFiles.backupCopy(FILE());
 			return;
 		}
 		shiftOverride = blank(p.getProperty("shift.override"));
@@ -110,7 +110,7 @@ final class ClientPrefs {
 		for (var e : servers.entrySet()) p.setProperty("server." + i++, e.getKey() + "=" + e.getValue());
 		if (loadFailed) return; // the unreadable file stays as it is
 		try {
-			dev.caspel.nocten.core.AtomicFiles.write(FILE, ".nocten-client-", out -> p.store(out, "Nocten client preferences (local only)"));
+			dev.caspel.nocten.core.AtomicFiles.write(FILE(), ".nocten-client-", out -> p.store(out, "Nocten client preferences (local only)"));
 		} catch (IOException ignored) { /* preferences are a convenience */ }
 	}
 

@@ -21,14 +21,14 @@ import net.minecraft.world.level.storage.LevelResource;
 public final class Waypoints {
 	private Waypoints() {}
 
-	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nocten-waypoints.properties");
+	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-waypoints.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static WaypointStore store;
 	private static String world = "", error;
 	private static Object level;
 
 	static WaypointStore store() {
 		if (store == null) {
-			WaypointStore.Loaded l = WaypointStore.load(FILE);
+			WaypointStore.Loaded l = WaypointStore.load(FILE());
 			store = l.store();
 			error = store.readOnly() ? "Waypoints could not be read safely; the file is left untouched and changes are not saved."
 				: l.backup() != null ? "Waypoints could not be read; the old file was kept as " + l.backup().getFileName()
@@ -41,7 +41,7 @@ public final class Waypoints {
 	static String error() { return error; }
 
 	static void save() {
-		try { store().save(FILE); error = null; }
+		try { store().save(FILE()); error = null; }
 		catch (IOException e) { error = "Could not save waypoints: " + e.getMessage(); }
 	}
 

@@ -420,6 +420,9 @@ abstract class Canvas extends NoctenScreen {
 
 	/** The scancode of the key being handled (for rebinding). */
 	protected int rawKey;
+	/** The key or mouse event being handled, for KeyMapping.matches (keyboard and mouse bindings alike). */
+	protected KeyEvent keyEvent;
+	protected MouseButtonEvent mouseEvent;
 
 	static int legacy(int sdl) {
 		return switch (sdl) {
@@ -470,6 +473,7 @@ abstract class Canvas extends NoctenScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
 		double x = e.x() / k(), y = e.y() / k();
+		mouseEvent = e;
 		keyboard = false;
 		if (modalButtons != null) {
 			for (int i = 0; i < modalBoxes.size(); i++) if (modalBoxes.get(i).hit(x, y)) { pickModal(i); return true; }
@@ -505,6 +509,7 @@ abstract class Canvas extends NoctenScreen {
 	@Override
 	public boolean keyPressed(KeyEvent e) {
 		rawKey = e.key();
+		keyEvent = e;
 		int key = legacy(e.key()), mods = legacyMods(e);
 		if (key == 258 || (key >= 262 && key <= 265)) keyboard = true;
 		if (modalButtons != null) return modalKey(key, mods);

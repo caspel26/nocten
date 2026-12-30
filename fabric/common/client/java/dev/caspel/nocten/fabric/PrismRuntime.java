@@ -29,7 +29,7 @@ import net.minecraft.server.packs.repository.PackSource;
  * exactly as they were; removing Nocten, or choosing an empty mix, gives back the game's own result on the next reload.
  */
 public final class PrismRuntime {
-	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("nocten-prism.properties");
+	private static Path FILE() { return FabricLoader.getInstance().getConfigDir().resolve("nocten-prism.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static PrismStore store;
 	/** Applied / pending / wanted mixes and overlapping requests (core {@link PrismReloads}, audit #04 and #05). */
 	private static final PrismReloads RELOADS = new PrismReloads();
@@ -48,14 +48,14 @@ public final class PrismRuntime {
 
 	static PrismStore store() {
 		if (store == null) {
-			try { store = PrismStore.load(FILE); }
+			try { store = PrismStore.load(FILE()); }
 			catch (IOException e) { store = new PrismStore(); lastError = "Could not read Prism presets: " + e.getMessage(); }
 		}
 		return store;
 	}
 
 	static void save() {
-		try { store().save(FILE); lastError = null; } catch (IOException e) { lastError = "Could not save Prism presets: " + e.getMessage(); }
+		try { store().save(FILE()); lastError = null; } catch (IOException e) { lastError = "Could not save Prism presets: " + e.getMessage(); }
 	}
 
 	/** Back to a single empty "Everyday" preset, saved (used by the game test to leave the player's packs as found). */

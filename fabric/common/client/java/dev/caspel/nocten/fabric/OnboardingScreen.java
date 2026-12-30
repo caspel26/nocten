@@ -13,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 /**
  * The introduction (audit #33): three short steps you do rather than read, on a 300-gu card at the top, so the live HUD
@@ -48,7 +49,8 @@ public final class OnboardingScreen extends Canvas {
 		motionBoxes = new Ui.Rect[2], spacingBoxes = new Ui.Rect[3], dotBoxes = new Ui.Rect[STEPS];
 	private Ui.Rect nexusBox;
 	private boolean finished;
-	private double pickedAt = -1e9;
+	private double pickedAt = -1e9, finishAt = -1;
+	private static final int READY_MS = 900;
 
 	public OnboardingScreen() { this(null); }
 
@@ -127,6 +129,13 @@ public final class OnboardingScreen extends Canvas {
 
 	/** Finish (apply the choices) or Skip (leave everything as it was). Both mark the introduction as seen. */
 	private void finish(boolean apply) {
+		if (apply && Fx.travel() && finishAt < 0 && !finished) { // a short "you are set" before the card leaves
+			finishAt = Fx.millis();
+			Fx.sound(Fx.Sound.APPLY);
+			preview();
+			return;
+		}
+		if (finishAt >= 0 && Fx.millis() - finishAt < READY_MS && apply) return;
 		finished = true;
 		Fx.sound(apply ? Fx.Sound.APPLY : Fx.Sound.BACK);
 		if (apply) { preview(); NoctenState.commitDraft(); } else NoctenState.cancelDraft();
@@ -257,8 +266,36 @@ public final class OnboardingScreen extends Canvas {
 		if (t < introLength()) intro(g, c, t);
 		// The card arrives as the opening leaves; it is laid out from the first frame, so input works at once.
 		float card = (float) Ease.outCubic(Ease.progress(t, introLength() - 260, 320));
+		if (finishAt >= 0) {
+			double ft = Fx.millis() - finishAt;
+			card *= (float) (1 - Ease.outCubic(Ease.progress(ft, 0, 260)));
+			ready(g, c, ft);
+			if (ft >= READY_MS) finish(true);
+		}
 		float cp = enter(g, card, 0, 12);
-		try { card(g, c); } finally { leave(g, cp); }
+		try { if (card > 0.01f) card(g, c); } finally { leave(g, cp); }
+	}
+
+	/** The moment after Finish: the mark lands in the theme's colours, a ring leaves it, and the HUD below is yours. */
+	private void ready(GuiGraphicsExtractor g, Themes.Colors c, double t) {
+		float cx = W / 2, cy = 96, size = 56;
+		float in = (float) Ease.outBack(Ease.progress(t, 120, 380), 1.4);
+		float out = (float) (1 - Ease.inCubic(Ease.progress(t, READY_MS - 260, 260)));
+		float pf = Fx.fade(Math.min(1, Math.max(0, in)) * out);
+		if (Fx.lights()) Fx.glowDiamond(g, cx, cy + size * 0.45f, size * 1.8f, Ui.alpha(0.5f, c.selection()));
+		g.pose().pushMatrix();
+		g.pose().translate(cx, cy + size / 2);
+		g.pose().scale(Math.max(0.01f, in), Math.max(0.01f, in));
+		g.pose().translate(-cx, -(cy + size / 2));
+		Ui.spriteF(g, "mark_arcs", cx - size / 2, cy, size, size, Ui.solid(c.structure()));
+		Ui.spriteF(g, "mark_base", cx - size / 2, cy, size, size, Ui.solid(c.selection()));
+		Ui.spriteF(g, "mark_core", cx - size / 2, cy, size, size, Ui.solid(c.selection()));
+		g.pose().popMatrix();
+		Ui.textCenter(g, "You're set.", cx, cy + size + 10, 1.5f, Ui.WHITE, Ui.TITLE);
+		Ui.textCenter(g, "Esc opens the Nocten bar. N opens the menu.", cx, cy + size + 32, Ui.BODY, Ui.dim(), Ui.STRONG);
+		double rp = Ease.progress(t, 200, 600);
+		if (rp > 0 && rp < 1 && Fx.lights()) Ui.diamondRing(g, cx, cy + size * 0.45f, 30 + (float) Ease.outCubic(rp) * 150, Ui.alpha((float) (1 - rp) * 0.7f, c.selection()));
+		Fx.restore(pf);
 	}
 
 	private void card(GuiGraphicsExtractor g, Themes.Colors c) {
@@ -474,12 +511,26 @@ public final class OnboardingScreen extends Canvas {
 	}
 
 	// ---- input ----
-	private static boolean matches(KeyMapping k, int raw) {
-		return k != null && !k.isUnbound() && k.saveString().equals(InputConstants.Type.KEYBOARD.getOrCreate(raw).getName());
+	/** The bound-key actions of the hotbar step, for a key press or a mouse button (a key can be bound to either). */
+	private boolean bound(java.util.function.Predicate<KeyMapping> hit) {
+		var k = NoctenClient.openNexus;
+		if (k != null && hit.test(k)) { nexusOpen = !nexusOpen; nexusResult = null; return true; }
+		if (expand() != null && hit.test(expand())) { expand().setDown(true); readLore = true; return true; }
+		var slots = Minecraft.getInstance().options.keyHotbarSlots;
+		for (int i = 0; i < 9; i++) {
+			if (!hit.test(slots[i])) continue;
+			if (nexusOpen) { nexusCursor = i; pickNexus(); } else selectSlot(i);
+			return true;
+		}
+		return false;
 	}
+
+	private static boolean down(KeyMapping k, KeyEvent e) { return k != null && !k.isUnbound() && k.matches(e); }
+	private static boolean down(KeyMapping k, MouseButtonEvent e) { return k != null && !k.isUnbound() && k.matchesMouse(e); }
 
 	@Override
 	protected boolean key(int key, int mods) {
+		if (finishAt >= 0 && key != 256) return true;
 		skipIntro();
 		if (key == 256) { finish(false); return true; }
 		if (key == 257 || key == 335) {
@@ -512,13 +563,9 @@ public final class OnboardingScreen extends Canvas {
 				}
 			}
 			default -> {
-				if (matches(NoctenClient.openNexus, rawKey)) { nexusOpen = !nexusOpen; nexusResult = null; return true; }
-				if (matches(expand(), rawKey)) { expand().setDown(true); readLore = true; return true; }
-				var slots = Minecraft.getInstance().options.keyHotbarSlots;
+				if (keyEvent != null && bound(k -> down(k, keyEvent))) return true;
 				if (nexusOpen && (key == 263 || key == 262)) { nexusCursor = Math.floorMod(nexusCursor + (key == 262 ? 1 : -1), 9); nexusResult = null; narrate(NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor))); return true; }
-				if (nexusOpen) { for (int i = 0; i < 9; i++) if (matches(slots[i], rawKey)) { nexusCursor = i; pickNexus(); return true; } }
-				else {
-					for (int i = 0; i < 9; i++) if (matches(slots[i], rawKey)) { selectSlot(i); return true; }
+				if (!nexusOpen) {
 					if (key == 263 || key == 262) { var pl = Minecraft.getInstance().player; if (pl != null) selectSlot(Math.floorMod(pl.getInventory().getSelectedSlot() + (key == 262 ? 1 : -1), 9)); return true; }
 				}
 			}
@@ -548,8 +595,14 @@ public final class OnboardingScreen extends Canvas {
 
 	@Override
 	public boolean keyReleased(KeyEvent e) {
-		if (matches(expand(), e.key())) expand().setDown(false);
+		if (down(expand(), e)) expand().setDown(false);
 		return super.keyReleased(e);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent e) {
+		if (down(expand(), e)) expand().setDown(false);
+		return super.mouseReleased(e);
 	}
 
 	@Override
@@ -562,8 +615,9 @@ public final class OnboardingScreen extends Canvas {
 
 	@Override
 	protected boolean click(double x, double y, int button) {
+		if (finishAt >= 0) return true;
 		skipIntro();
-		if (button != LEFT) return false;
+		if (button != LEFT) return step >= 2 && mouseEvent != null && bound(k -> down(k, mouseEvent)); // a key bound to a mouse button
 		if (nextBox != null && nextBox.hit(x, y)) { next(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { go(step - 1); return true; }
 		if (skipBox != null && skipBox.hit(x, y)) { finish(false); return true; }
@@ -582,7 +636,7 @@ public final class OnboardingScreen extends Canvas {
 			pickNexus();
 			return true;
 		}
-		return false;
+		return step >= 2 && mouseEvent != null && bound(k -> down(k, mouseEvent));
 	}
 
 	private void release() { if (expand() != null) expand().setDown(false); }
