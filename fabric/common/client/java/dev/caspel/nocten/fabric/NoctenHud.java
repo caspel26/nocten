@@ -352,8 +352,8 @@ final class NoctenHud {
 			float x1 = Math.min(x + seg, e - 10), mid = (x + x1) / 2;
 			float fade = (float) Math.min(1, (e - Math.abs(mid)) / 50);
 			boolean lit = mid >= -xe && mid <= xpEnd;
-			Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, lit ? 7 : 6,
-				alpha((lit ? 0.20f : 0.07f) * fade, c.structure()));
+			Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, lit ? 9 : 7,
+				alpha((lit ? 0.32f : 0.12f) * fade, c.structure()));
 		}
 		if (!travel) return;
 		long ph = Math.floorMod(now - (long) shimmerLag, (long) SHIMMER_PERIOD);

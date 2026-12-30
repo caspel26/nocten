@@ -32,8 +32,8 @@ public final class OnboardingScreen extends Canvas {
 	private static final String[] MOODS = {"Violet dusk, the default.", "Warm embers.", "Cold, clear water.", "Orchard green.", "Light, for daytime."};
 	private static final HotbarLayout.Spacing[] SPACINGS = HotbarLayout.Spacing.values();
 	private static final String[] LAYOUTS = {"Minimal", "Balanced", "Detailed"};
-	private static final String[] LAYOUT_HELP = {"Hotbar, hearts and lore, a little closer. No compass or map.", "Adds the compass and the minimap. The default.",
-		"Adds FPS and ping, full lore and a bolder selection."};
+	private static final String[] LAYOUT_HELP = {"Hotbar, vitals and item info, close together. No compass or map.", "Adds the compass and the minimap. The default.",
+		"Adds FPS, ping, full item info and a stronger active slot."};
 	private static final String[] SIZES = {"Auto", "2×", "3×", "4×"};
 
 	private final Settings orig;
@@ -267,7 +267,7 @@ public final class OnboardingScreen extends Canvas {
 		float p0 = 14;
 		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.BODY, cw - 2 * p0);
 		float bodyH = lines.size() * 10.5f; // at most two lines
-		float h = p0 + 29 + bodyH + new float[] {84, 116, 112}[step] + p0;
+		float h = p0 + 29 + bodyH + new float[] {100, 116, 98}[step] + 8 + 1 + 8 + 15 + 12;
 		float a = anim("card" + step, 1, Ui.PANEL_MS, false);
 		float slide = Ui.reducedMotion() ? 0 : (1 - Ui.ease(a)) * 6;
 		Ui.panel(g, x, y + slide, cw, h);
@@ -287,16 +287,18 @@ public final class OnboardingScreen extends Canvas {
 			case 1 -> layoutStep(g, c, x + p, by, cw - 2 * p);
 			default -> { tryStep(g, c, x + p, by, cw - 2 * p); nexusStep(g, c, x + p, by + 46, cw - 2 * p); }
 		}
-		controls(g, c, x, y + h + 12, cw);
+		float fy = y + slide + h - 12 - 15;
+		Ui.rect(g, x + p, fy - 8, cw - 2 * p, 0.7f, Ui.alpha(0x38, c.structure()));
+		controls(g, c, x + p, fy, cw - 2 * p);
 	}
 
 	/** The step's explanation, with the player's real key names. */
 	private String body() {
 		String key = NexusController.keyName(NoctenClient.openNexus);
 		return switch (step) {
-			case 0 -> "Five moods for the same thread. The HUD behind this card follows your pick, and Theme can fine-tune it later.";
-			case 1 -> "How much should the HUD show, and how close should the slots sit? The HUD behind follows.";
-			default -> "Press " + NexusController.slotKeys() + " or scroll to switch slots, and " + key + " for Nexus: nine commands on your hotbar. Nothing runs yet.";
+			case 0 -> "Five moods for the same thread. The HUD behind follows your pick, and you can fine-tune it later.";
+			case 1 -> "Choose how much to show and how close the slots sit.";
+			default -> "Try the controls: " + NexusController.slotKeys() + " or scroll to switch slots, " + key + " opens Nexus. This is a preview: nothing runs.";
 		};
 	}
 
@@ -336,6 +338,7 @@ public final class OnboardingScreen extends Canvas {
 		float ny = y + chei + 10;
 		Ui.text(g, all[theme].displayName(), x, ny, Ui.BODY, Ui.WHITE, Ui.TITLE);
 		Ui.text(g, MOODS[theme], x + Ui.width(all[theme].displayName(), Ui.TITLE, Ui.BODY) + 8, ny, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.text(g, "No telemetry. Your settings stay on this computer.", x, ny + 15, Ui.SMALL, Ui.faint(), Ui.STRONG);
 	}
 
 	private void layoutStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -425,7 +428,6 @@ public final class OnboardingScreen extends Canvas {
 
 	private void controls(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
 		// Back on the left, progress in the middle, Use defaults, Skip and Next on the right.
-		Ui.protect(g, x + 4, y + 1, w - 8, step == 0 ? 36 : 14); // the row sits straight on the world: a local backing keeps it readable
 		backBox = null;
 		if (step > 0) {
 			Ui.text(g, "← Back", x, y + 3, Ui.BODY, Ui.dim(), Ui.STRONG);
@@ -455,7 +457,6 @@ public final class OnboardingScreen extends Canvas {
 		float dx = sx - 10 - dw;
 		Ui.text(g, "Use defaults", dx, y + 3.8f, Ui.BODY, Ui.link(), Ui.STRONG);
 		defaultsBox = new Ui.Rect(dx - 3, y, dw + 6, 15);
-		if (step == 0) Ui.textCenter(g, "Nocten collects nothing. Your settings stay in the config folder.", x + w / 2, y + 21, Ui.SMALL, Ui.faint(), Ui.STRONG);
 	}
 
 	/** Slot switches made from this screen (keys, wheel) count for step 2. */
