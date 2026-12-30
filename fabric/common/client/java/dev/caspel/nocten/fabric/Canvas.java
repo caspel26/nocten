@@ -440,7 +440,8 @@ abstract class Canvas extends NoctenScreen {
 			case InputConstants.KEY_SPACE -> 32;
 			case InputConstants.KEY_0 -> 48;
 			default -> sdl >= InputConstants.KEY_A && sdl <= InputConstants.KEY_A + 25 ? 'A' + (sdl - InputConstants.KEY_A)
-				: sdl >= InputConstants.KEY_1 && sdl <= InputConstants.KEY_9 ? '1' + (sdl - InputConstants.KEY_1) : sdl;
+				: sdl >= InputConstants.KEY_1 && sdl <= InputConstants.KEY_9 ? '1' + (sdl - InputConstants.KEY_1)
+				: sdl >= 32 && sdl <= 127 || sdl >= 256 && sdl <= 270 ? sdl | 0x10000 : sdl; // unmapped keys must not collide with letters or arrows
 		};
 	}
 	protected boolean typed(String s) { return false; }
@@ -485,6 +486,7 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+		if (modalButtons != null) return true;
 		return drag(e.x() / k(), e.y() / k(), button(e.button())) || super.mouseDragged(e, dx, dy);
 	}
 
@@ -496,6 +498,7 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	public boolean mouseScrolled(double x, double y, double h, double v) {
+		if (modalButtons != null) return true;
 		return scroll(x / k(), y / k(), v) || super.mouseScrolled(x, y, h, v);
 	}
 
@@ -510,6 +513,7 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	public boolean charTyped(CharacterEvent e) {
+		if (modalButtons != null) return true;
 		return typed(e.codepointAsString()) || super.charTyped(e);
 	}
 

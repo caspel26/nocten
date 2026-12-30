@@ -50,7 +50,7 @@ final class TestPacks {
 	}
 
 	/** Names of the "many packs" collection (audit #30, #40): long names, mixed formats, an icon each. */
-	static final String[] MANY = {"Crisp Autumn Foliage Extended Edition", "Better Lanterns", "Vanilla Tweaks Lower Fire", "Clear Glass Connected",
+	static final String[] MANY = {"Crisp Autumn Foliage Extended Edition", "Better Lanterns", "Lower Fire Pack", "Clear Glass Connected",
 		"Ores Outlined", "Soft Interface Dark Mode", "Quiet Night Ambience", "Fresh Animals", "Low On Fire", "Round Trees", "Pastel Skies",
 		"Sharper Swords", "Classic Sounds Restored", "Readable Signs", "Mossy Stone Variants", "Glowing Ores", "Cozy Beds",
 		"Bright Water", "Minimal Hotbar", "Retro Text Font Pack"};

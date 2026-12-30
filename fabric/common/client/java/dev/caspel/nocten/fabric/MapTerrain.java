@@ -66,6 +66,12 @@ final class MapTerrain {
 	// ---- measurements (docs/status.md, and the game test's log) ----
 	static long scanNanos, scanColumns, scanFrames, rasterNanos, rasters;
 
+	/** Lets go of the world (disconnect): the old level, with its chunks and entities, must not stay reachable from the title screen. */
+	static void release() {
+		reset();
+		level = null;
+	}
+
 	/** Forgets the ground (another world, another dimension). */
 	static void reset() {
 		cache.clear();
@@ -196,6 +202,8 @@ final class MapTerrain {
 	private static int lastVersion = -1;
 	private static long paintedFrame = -1;
 	private static boolean failed;
+	private static long failedAt;
+	private static int retries;
 
 	/** True once the GPU texture could not be made (then the map draws a coarse grid of filled quads instead). */
 	static boolean failed() { return failed; }
@@ -208,7 +216,8 @@ final class MapTerrain {
 	static void draw(GuiGraphicsExtractor g, float x, float y, float size, double pixelsPerGu, double px, double pz, double yaw,
 			boolean northUp, boolean square, double blocksPerGu, int tint, long frame) {
 		int want = Math.clamp((int) Math.round(size * pixelsPerGu), 48, 288);
-		if (!failed && !ensure(want, square)) failed = true;
+		if (failed && retries < 3 && System.currentTimeMillis() - failedAt > 10_000) { failed = false; retries++; close(); } // a transient GPU error must not cost the texture for the whole session
+		if (!failed && !ensure(want, square)) { failed = true; failedAt = System.currentTimeMillis(); }
 		if (failed) { grid(g, x, y, size, px, pz, yaw, northUp, square, blocksPerGu, tint); return; }
 		double bpp = blocksPerGu * size / n;
 		boolean changed = px != lastX || pz != lastZ || yaw != lastYaw || bpp != lastBpp || northUp != lastNorth || cache.version() != lastVersion;
@@ -217,7 +226,7 @@ final class MapTerrain {
 			MapRaster.render(cache, n, px, pz, yaw, northUp, bpp, mask, pixels);
 			imageInts.put(0, pixels, 0, n * n);
 			try { HudBridge.upload(image, texture); }
-			catch (RuntimeException e) { failed = true; return; }
+			catch (RuntimeException e) { failed = true; failedAt = System.currentTimeMillis(); return; }
 			rasterNanos += System.nanoTime() - t0;
 			rasters++;
 			lastX = px; lastZ = pz; lastYaw = yaw; lastBpp = bpp; lastNorth = northUp; lastVersion = cache.version();

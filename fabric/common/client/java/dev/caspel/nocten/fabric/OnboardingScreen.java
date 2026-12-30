@@ -38,7 +38,7 @@ public final class OnboardingScreen extends Canvas {
 
 	private final Settings orig;
 	private int step, layout = 1, theme, size, focusRow, spacing = 1;
-	private boolean reduced;
+	private boolean reduced, motionTouched;
 	private int switches = 0;
 	private boolean readLore, nexusOpen, nexusPicked;
 	private int nexusCursor = 3, lastSlot = -1;
@@ -104,7 +104,8 @@ public final class OnboardingScreen extends Canvas {
 			};
 			f = f.withSpacing(SPACINGS[spacing]);
 			f = f.withSize(size == 0 ? 0 : size + 1);
-			Settings.Profile q = p.withFeatures(f).withReducedMotion(reduced);
+			Settings.Profile q = p.withFeatures(f);
+			if (motionTouched) q = q.withReducedMotion(reduced); // never overwrite accessibility settings the player did not touch
 			if (p.theme() != t) q = q.withTheme(t);
 			LoreModel.Mode m = layout == 2 ? LoreModel.Mode.EXPANDED : LoreModel.Mode.COMPACT;
 			if (p.loreMode() == LoreModel.Mode.COMPACT || p.loreMode() == LoreModel.Mode.EXPANDED) q = q.withLoreMode(m);
@@ -139,7 +140,6 @@ public final class OnboardingScreen extends Canvas {
 		spacing = HotbarLayout.Spacing.DEFAULT.ordinal();
 		theme = Themes.DEFAULT.ordinal();
 		size = 0;
-		reduced = false;
 		finish(true);
 	}
 
@@ -317,7 +317,7 @@ public final class OnboardingScreen extends Canvas {
 			Ui.Rect r = new Ui.Rect(bx, y + 2 - 3.5f, cwid, chei + 3.5f);
 			if (on && Fx.lights()) Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.7f, Ui.alpha(0.35f, tc.selection()));
 			int bg = Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f); // tinted by the thread, so Orchard and Paper read apart from Lilac
-			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.alpha(on ? 0xF0 : 0x38, on ? 0xFFFFFF : tc.structure()));
+			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.alpha(Ui.highContrast() ? 0xFF : on ? 0xF0 : 0x38, on || Ui.highContrast() ? 0xFFFFFF : tc.structure()));
 			// a miniature HUD: arc thread with the node, four slots, hearts
 			float mid = bx + cwid / 2;
 			Ui.rect(g, bx + 6, by + 6, cwid - 12, 0.7f, Ui.alpha(0x50, tc.structure()));
@@ -502,7 +502,7 @@ public final class OnboardingScreen extends Canvas {
 							case 0 -> { setLayout(Math.floorMod(layout + d, 3)); narrate(LAYOUTS[layout]); }
 							case 1 -> { spacing = Math.floorMod(spacing + d, 3); narrate(SPACINGS[spacing].label); }
 							case 2 -> { size = Math.floorMod(size + d, 4); narrate(SIZES[size]); }
-							default -> { reduced = !reduced; narrate(reduced ? "Reduced motion" : "Full motion"); }
+							default -> { reduced = !reduced; motionTouched = true; narrate(reduced ? "Reduced motion" : "Full motion"); }
 						}
 						preview();
 						return true;
@@ -574,7 +574,7 @@ public final class OnboardingScreen extends Canvas {
 			for (int i = 0; i < 3; i++) if (layoutBoxes[i] != null && layoutBoxes[i].hit(x, y)) { setLayout(i); focusRow = 0; preview(); return true; }
 			for (int i = 0; i < 3; i++) if (spacingBoxes[i] != null && spacingBoxes[i].hit(x, y)) { spacing = i; focusRow = 1; preview(); return true; }
 			for (int i = 0; i < 4; i++) if (sizeBoxes[i] != null && sizeBoxes[i].hit(x, y)) { size = i; focusRow = 2; preview(); return true; }
-			for (int i = 0; i < 2; i++) if (motionBoxes[i] != null && motionBoxes[i].hit(x, y)) { reduced = i == 1; focusRow = 3; preview(); return true; }
+			for (int i = 0; i < 2; i++) if (motionBoxes[i] != null && motionBoxes[i].hit(x, y)) { reduced = i == 1; motionTouched = true; focusRow = 3; preview(); return true; }
 		}
 		if (step == 2 && nexusBox != null && nexusBox.hit(x, y)) {
 			if (!nexusOpen) { nexusOpen = true; return true; }

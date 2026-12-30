@@ -53,7 +53,7 @@ public final class NoctenClient implements ClientModInitializer {
 			ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 			if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
 		});
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> { NexusController.close(); NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); });
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> { NexusController.close(); NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); MapTerrain.release(); });
 		// Branded entry on the title screen. In game, the pause menu itself becomes the Nocten rail (GuiMixin).
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (screen instanceof TitleScreen)

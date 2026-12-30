@@ -19,19 +19,11 @@ public final class NoctenHotbarState {
 
   private static final int FADE_OUT_MS = 300;
   private static final LoreModel EDITOR_PREVIEW = LoreModel.parse(
-      new LoreModel.Segment("Nocten Blade", 0xB9A0E7, true, false),
+      new LoreModel.Segment("Diamond Sword", 0xB9A0E7, true, false),
       List.of(
-          List.of(
-              new LoreModel.Segment("Damage: ", 0xA8A0B8, false, false),
-              new LoreModel.Segment("+7 Attack", 0xF1E9FF, true, false)
-          ),
-          List.of(
-              new LoreModel.Segment("Speed: ", 0xA8A0B8, false, false),
-              new LoreModel.Segment("1.6", 0xF1E9FF, false, false)
-          ),
-          List.of(
-              new LoreModel.Segment("Forged along the lilac thread", 0x9C8CC4, false, true)
-          ),
+          List.of(new LoreModel.Segment("Sharpness V", 0xF1E9FF, false, false)),
+          List.of(new LoreModel.Segment("Sweeping Edge III", 0xF1E9FF, false, false)),
+          List.of(new LoreModel.Segment("Unbreaking III", 0xF1E9FF, false, false)),
           List.of(
               new LoreModel.Segment("Durability: ", 0xA8A0B8, false, false),
               new LoreModel.Segment("1561 / 1561", 0xE9E4F4, false, false)

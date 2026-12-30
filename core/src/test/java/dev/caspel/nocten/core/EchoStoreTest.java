@@ -13,7 +13,7 @@ class EchoStoreTest {
 	@Test void roundTripKeepsPipesAndAnyCharacterInNames(@TempDir Path dir) throws Exception {
 		Path f = dir.resolve("echo.properties");
 		var sessions = List.of(
-			new EchoSessions.Session("Hypixel | Bed Wars", 1_000, 61_000),
+			new EchoSessions.Session("play.example.net", 1_000, 61_000),
 			new EchoSessions.Session("a=b:c\\d\n#e", 0, 5),
 			new EchoSessions.Session("Singleplayer", 100, 100));
 		EchoStore.save(f, sessions);

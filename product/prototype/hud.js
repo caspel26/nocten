@@ -11,17 +11,12 @@ const HUD = (() => {
   const g = (t, c = 'gray', s = '') => [t, MC[c] || c, s];
   // Sample items. Server lore is a plain list of styled runs: no structure is assumed.
   const ITEMS = [
-    { id: 'axe', name: 'Timber Axe', c: '#FFD27A', dur: [1290, 1561], lore: [[g('Efficiency VII')], [g('Unbreaking III')], [], [g('Fells the whole tree at once.', 'yellow')], [g('Sneak to cut a single log.', 'dgray')]] },
-    { id: 'bow', name: 'Stormcaller of the Ninth Tide', c: '#7FD4FF', dur: [212, 384], lore: [
-      [g('Bow Power: '), g('+318', 'red')], [g('Draw Speed: '), g('+22%', 'green')], [g('Critical Chance: '), g('+14%', 'green')], [g('Soulbound', 'dpurple')], [],
-      [g('Ability: Undertow ', 'gold', 'b'), g('HOLD SNEAK', 'yellow', 'b')], [g('Arrows leave a current that drags')], [g('enemies toward the point of impact.')], [g('Every third shot summons a '), g('Tidal', 'aqua'), g(' bolt')], [g('for '), g('240%', 'red'), g(' of your bow power.')], [g('Mana Cost: '), g('60', 'blue')], [g('Cooldown: '), g('12s', 'green')], [],
-      [g('"The sea remembers who it lost."', 'dgray', 'i')], [], [g('Quiver Slot I: '), g('Barbed Tips', 'green')], [g('Quiver Slot II: '), g('Empty', 'dgray')], [],
-      [g('LEGENDARY BOW', 'gold', 'b')]] },
+    { id: 'axe', name: 'Iron Axe', c: '#FFD27A', dur: [1290, 1561], lore: [[g('Efficiency V')], [g('Unbreaking III')], [g('Mending')]] },
+    { id: 'bow', name: 'Bow', c: '#FFFFFF', dur: [212, 384], lore: [[g('Power V')], [g('Punch II')], [g('Flame')], [g('Unbreaking III')], [g('Mending')]] },
     null,
-    { id: 'fruit', name: 'Honeyed Quince', c: '#FFFFFF', n: 6, lore: [[g('Restores 8 hunger over 5s.')], [g('Consumable', 'blue')]] },
-    { id: 'sword', name: 'Moonlit Blade', c: '#C9A6FF', dur: [1561, 1561], lore: [
-      [g('Damage: '), g('+42', 'red')], [g('Requires Level 15', 'yellow')], [], [g('Ability: Crescent Cut ', 'gold', 'b'), g('RIGHT CLICK', 'yellow', 'b')], [g('Slash in a wide arc for '), g('160%', 'red'), g(' damage')], [g('and slow enemies for 3 seconds.')], [g('Cooldown: '), g('8s', 'green')], [], [g('Souls: '), g('1,204', 'aqua')], [g('EPIC SWORD', 'dpurple', 'b')]] },
-    { id: 'potion', name: 'Veil Draught', c: '#FF9BFF', n: 3, lore: [[g('Invisibility (3:00)', 'blue')], [g('Brewed under a new moon.', 'dgray', 'i')]] },
+    { id: 'fruit', name: 'Golden Apple', c: '#FFFFFF', n: 6, lore: [] },
+    { id: 'sword', name: 'Diamond Sword', c: '#FFFFFF', dur: [1561, 1561], lore: [[g('Sharpness V')], [g('Sweeping Edge III')], [g('Fire Aspect II')], [g('Looting III')], [g('Unbreaking III')], [g('Mending')]] },
+    { id: 'potion', name: 'Potion of Invisibility', c: '#FF9BFF', n: 3, lore: [[g('Invisibility (3:00)', 'blue')]] },
     { id: 'bread', name: 'Bread', c: '#FFFFFF', n: 24, lore: [] },
     { id: 'bucket', name: 'Water Bucket', c: '#FFFFFF', lore: [] },
     { id: 'torch', name: 'Torch', c: '#FFFFFF', n: 41, lore: [] },
@@ -209,9 +204,9 @@ const HUD = (() => {
     if (S.alt && S.hud !== 'arc') anchorY -= 4;
     /* ----- server overlays: action bar, sidebar, chat (drawn by the server, not ours) ----- */
     if (S.server) {
-      const oldAnchor = anchorY; font(F.px, 10.8, 400); text('❤ 1,240/1,240     ✎ 380/380 Mana', cx, oldAnchor - 6, '#ffb0b0', 'center', 1); anchorY = oldAnchor - 17;
-      const L0 = [['REALM OF TIDES', MC.gold], ['', ''], ['Zone  Sunken Court', '#fff'], ['Boss  Warden of Moss', MC.red], ['Purse  48,112', MC.yellow], ['Party  3/5', MC.green], ['', ''], ['play.example.net', MC.gray]]; const h = L0.length * 10 + 6, y = 128; c.fillStyle = 'rgba(0,0,0,.34)'; c.fillRect(gw - 112, y, 112, h); L0.forEach((l, i) => { font(F.px, 10.8, 400); if (l[0]) text(l[0], i ? gw - 107 : gw - 56, y + 11 + i * 10, l[1], i ? 'left' : 'center', .4); });
-      [['Mira: pull the left pylon first', '#fff'], ['Party > Oren: healing in 3', '#8fd3ff'], ['You found a Tide Shard!', MC.green]].forEach((l, i) => { c.fillStyle = 'rgba(0,0,0,.36)'; c.fillRect(2, 268 + i * 10, 168, 10); font(F.px, 10.8, 400); text(l[0], 5, 276 + i * 10, l[1], 'left', .4); });
+      const oldAnchor = anchorY; font(F.px, 10.8, 400); text('Server action bar', cx, oldAnchor - 6, '#ffb0b0', 'center', 1); anchorY = oldAnchor - 17;
+      const L0 = [['SERVER SIDEBAR', MC.gold], ['', ''], ['Players  3/5', '#fff'], ['Day  12', MC.yellow], ['', ''], ['play.example.net', MC.gray]]; const h = L0.length * 10 + 6, y = 128; c.fillStyle = 'rgba(0,0,0,.34)'; c.fillRect(gw - 112, y, 112, h); L0.forEach((l, i) => { font(F.px, 10.8, 400); if (l[0]) text(l[0], i ? gw - 107 : gw - 56, y + 11 + i * 10, l[1], i ? 'left' : 'center', .4); });
+      [['Alex: meet at the village', '#fff'], ['Sam: bringing food', '#8fd3ff'], ['You found a diamond!', MC.green]].forEach((l, i) => { c.fillStyle = 'rgba(0,0,0,.36)'; c.fillRect(2, 268 + i * 10, 168, 10); font(F.px, 10.8, 400); text(l[0], 5, 276 + i * 10, l[1], 'left', .4); });
     }
 
     /* ----- lore ----- */
