@@ -42,14 +42,22 @@ final class Minimap {
 		Fx.sound(Fx.Sound.TICK);
 	}
 
+	private static java.lang.reflect.Field toastSlots;
+	private static boolean toastSlotsMissing;
+
 	/** Bottom of the vanilla toasts in gu plus a 4-gu gap, or 0 when none is showing. */
 	static float toastBottom(Minecraft mc, double u) {
 		try {
-			if (mc.gui.toastManager() instanceof dev.caspel.nocten.fabric.mixin.ToastManagerAccessor t) {
-				int slots = t.nocten$occupiedSlots().length();
+			Object tm = mc.gui.toastManager();
+			if (toastSlots == null && !toastSlotsMissing) {
+				try { toastSlots = tm.getClass().getDeclaredField("occupiedSlots"); toastSlots.setAccessible(true); }
+				catch (ReflectiveOperationException | RuntimeException e) { toastSlotsMissing = true; }
+			}
+			if (toastSlots != null && toastSlots.get(tm) instanceof java.util.BitSet bits) {
+				int slots = bits.length();
 				if (slots > 0) return (float) (slots * 32 / u) + 4;
 			}
-		} catch (RuntimeException ignored) { /* no toast manager yet */ }
+		} catch (ReflectiveOperationException | RuntimeException ignored) { /* no toast manager yet, or the field is named differently */ }
 		return 0;
 	}
 
