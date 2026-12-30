@@ -188,3 +188,18 @@ moved). Reference: `docs/design/inventory.md` and its studies.
 | `inventory/model-rest.jpg`, `model-turned.jpg`, `model-settled.jpg` | The inventory character at rest, turned by a drag, and settled front after the release | game test `inventory()` (26.4) |
 | `inventory/double-click.jpg` | After a double click gathers three stone piles on the cursor | game test `inventoryInput` (26.4) |
 | `inventory/creative-delete.jpg` | Creative player tab after the destroy slot deleted the carried stack | game test `inventoryInput` (26.4) |
+
+## Third-party pack check (2026-12-30)
+
+`nocten-pack-only` is a marker file under `fabric/v26_4/build/` whose first line is the path of a resource pack zip. The
+game test copies that zip into its own `resourcepacks` folder (never the player's), selects it, reloads, and captures the
+HUD, the lore pennant, the inventory, the pause rail, Settings, Theme and the introduction as `pack-*.png` in the test's
+screenshot folder. Run with a 64× pack that also replaces the default font: all screens drew correctly (Nocten uses its
+own fonts and sprites; the pack's item and armour icons showed through where the game draws them). These captures are
+not stored in the repository.
+
+## Brand images
+
+`brand/applications/HUD.png` is built from a real night capture (vanilla diamond sword). The held-item and offhand
+sprites of the older design previews (Pulse, Shift, `ui/*`) were painted over with a blurred continuation of the world;
+the `night-full` and `snow-full` proofs, which showed invented item names, were removed.

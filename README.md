@@ -23,6 +23,7 @@
 <p align="center">
   <a href="#modules">Modules</a> ·
   <a href="#screenshots">Screenshots</a> ·
+  <a href="#five-themes-one-thread">Themes</a> ·
   <a href="#shortcuts">Shortcuts</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#compatibility">Compatibility</a> ·
@@ -107,6 +108,22 @@ Real in-game captures, cropped and framed in pairs.
 **Prism** · [Default blocks](docs/assets/ingame/prism-world-default-blocks.jpg) beside [Meadow blocks](docs/assets/ingame/prism-world-meadow.jpg). Both use Softline items.
 
 </details>
+
+## Five themes, one thread
+
+Pick one on first run or in **Theme**. Each theme recolours the HUD, the menus and the inventory together, and **Theme** lets you edit every colour role within safe contrast limits.
+
+<table>
+  <tr>
+    <td width="20%" align="center"><a href="docs/assets/ingame/inventory/inventory.jpg"><img src="docs/assets/ingame/inventory/inventory.jpg" alt="Lilac Nights" width="100%"></a><br><strong>Lilac Nights</strong><br><sub>Violet dusk, the default</sub></td>
+    <td width="20%" align="center"><a href="docs/assets/ingame/inventory/theme-ember.jpg"><img src="docs/assets/ingame/inventory/theme-ember.jpg" alt="Ember" width="100%"></a><br><strong>Ember</strong><br><sub>Warm embers</sub></td>
+    <td width="20%" align="center"><a href="docs/assets/ingame/inventory/theme-tide.jpg"><img src="docs/assets/ingame/inventory/theme-tide.jpg" alt="Tide" width="100%"></a><br><strong>Tide</strong><br><sub>Cold, clear water</sub></td>
+    <td width="20%" align="center"><a href="docs/assets/ingame/inventory/theme-orchard.jpg"><img src="docs/assets/ingame/inventory/theme-orchard.jpg" alt="Orchard" width="100%"></a><br><strong>Orchard</strong><br><sub>Orchard green</sub></td>
+    <td width="20%" align="center"><a href="docs/assets/ingame/inventory/theme-paper.jpg"><img src="docs/assets/ingame/inventory/theme-paper.jpg" alt="Paper" width="100%"></a><br><strong>Paper</strong><br><sub>Light, for daytime</sub></td>
+  </tr>
+</table>
+
+Nocten draws its own text and icons, so it keeps its look under resource packs. The main screens were also captured with a third-party 64× pack on Fabric 26.4.1 (not bundled, not shown here).
 
 ## Shortcuts
 
