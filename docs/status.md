@@ -441,11 +441,20 @@ Still not done: GPU time, LabyMod in a window (the tint, Prism and blur mixins a
 
 ## Signals test, hit check (2026-12-30)
 
-One signals-only run (before the check was instrumented) reproduced the old timeout once: the client still showed 20 after
-40 ticks while the **server's** player already had health 14.0, absorption 0, no effects. So the damage was applied and the
-immunity was not the cause (the earlier guess was wrong for that failure); the health update had not reached or been
-applied by the client within 40 ticks. The cause of that delay was **not found**: six later runs on 26.4.1 (signals-only)
-all saw the hit one tick after the command, so it did not reproduce. The check stays exact (health + absorption fall by
-exactly 6, within 40 ticks, after the 24-tick immunity wait); on a miss the message carries the server's health, and the
-test prints the ticks until the client saw the hit (`[nocten-test] hit seen ...`). If it fails again the server state tells
-whether it is a lost or late health packet (a product or game matter) rather than the damage rules.
+The timeout reproduced twice in about 16 signals-only runs on 26.4.1 (and 0 of 2 on 26.3), each time with a different
+picture, so there are two separate observations and the cause is **not found**:
+
+- Run A: after 40 ticks the client still showed 20 while the server's player had health 14.0 (damage applied, no effects,
+  not invulnerable): the health update had not reached the client in time.
+- Run B (the check then waited 400 ticks): the client never saw the hit and the server's player still had 20.0 at the end,
+  so the `damage @p 6 magic` had no effect on the server (or was healed within the wait, which regeneration could do).
+- Ruled out by the successful runs' state dump: gamemode, death, dimension change, effects and `isInvulnerableTo` for magic
+  damage are all normal when it works (hit seen on the client one tick after the command, server hurtTime 9).
+- The 20-tick damage immunity (extra 24-tick wait now) stays the likeliest candidate for run B; it cannot be read (the field
+  is private; `getInvulnerableTime` is a different counter).
+
+The check is exact again: health + absorption fall by exactly 6, seen within 40 ticks, after the immunity wait. On a miss the
+message carries the server's state (health, absorption, effects, invulnerability to magic, mode, dead, dimension change) and
+the test prints `[nocten-test] hit seen ...` with the ticks the client needed. Passing: 8 consecutive signals-only runs on
+26.4.1 plus one on 26.3 (with the state dump) and the earlier exact-check runs. Since a rare failure remains possible, a
+re-run of the scenario is the first thing to try if it fails; the printed state tells A from B.

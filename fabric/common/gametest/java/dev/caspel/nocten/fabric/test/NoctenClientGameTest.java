@@ -966,6 +966,17 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(c -> dev.caspel.nocten.fabric.HudSignals.tintInfo());
 	}
 
+	private static String serverState(TestSingleplayerContext sp) {
+		return sp.getServer().computeOnServer(srv -> {
+			var p = srv.getPlayerList().getPlayers().get(0);
+			return "health " + p.getHealth() + " absorption " + p.getAbsorptionAmount()
+				+ " effects " + p.getActiveEffects().size()
+				+ " invulnerableToMagic " + p.isInvulnerableTo(p.level(), p.level().damageSources().magic()) + " mode " + p.gameMode.getGameModeForPlayer()
+				+ " dead " + p.isDeadOrDying() + " changingDim " + p.isChangingDimension() + " tempInvuln " + p.isTemporarilyInvulnerable()
+				+ " hurtTime " + p.hurtTime + " dim " + p.level().dimension().identifier();
+		});
+	}
+
 	private static void signals(ClientGameTestContext context, TestSingleplayerContext sp) {
 		context.setScreen(() -> null);
 		size(context, 1920, 1080, 3);
@@ -1057,15 +1068,23 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		release(context);
 
 		// 4. Hit: the thread shivers, the hearts hold white 140 ms and drain as a ghost over 380 ms; low health: the vignette.
-		// A hit inside the 20-tick immunity that follows a previous one is ignored by the game (or only the excess counts), which is
-		// the likely cause of the two old timeouts here: wait for the immunity to end, then the check can be exact again.
+		// The game ignores damage (or counts only the excess) while the player is inside the 20-tick immunity of the previous hit, and
+		// the server state is not the client's (health reaches it by packet): wait it out, then the check is exact.
 		until(context, c -> c.player.hurtTime == 0, 80, "the end of the hurt animation");
-		context.waitTicks(24); // the immunity is 20 ticks (the field is private)
+		context.waitTicks(24); // the damage immunity is 20 ticks (the field is private)
 		freeze(context);
 		float healthBefore = context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount());
 		cmd(sp, "damage @p 6 minecraft:magic");
-		until(context, c -> c.player.getHealth() + c.player.getAbsorptionAmount() <= healthBefore - 5.9f, 40,
-			"the hit (health " + context.computeOnClient(c -> c.player.getHealth() + " + " + c.player.getAbsorptionAmount()) + ", was " + healthBefore + ")");
+		int late = -1; // ticks until the client sees the hit (a packet away); on a miss the message carries the server's state
+		for (int i = 0; i < 400; i++) {
+			if (context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount() <= healthBefore - 5.9f)) { late = i; break; }
+			context.waitTicks(1);
+		}
+		System.out.println("[nocten-test] hit seen on the client after " + late + " ticks; server " + serverState(sp)
+			+ " client hurtTime " + context.computeOnClient(c -> c.player.hurtTime + " tick " + c.level.getGameTime()) + " server tick " + sp.getServer().computeOnServer(srv -> srv.getTickCount()));
+		check(late >= 0 && late < 40, "the hit reached the client within 40 ticks (took " + late + "; server " + serverState(sp) + ")");
+		float healthAfter = context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount());
+		check(Math.abs(healthBefore - healthAfter - 6f) < 0.01f, "the hit took exactly 6 (" + healthBefore + " -> " + healthAfter + ")");
 		frames(context, "hit", 0, 40, 80, 140, 200, 280, 380, 520);
 		release(context);
 		cmd(sp, "effect give @p minecraft:instant_health 1 5");
