@@ -23,8 +23,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 final class NexusController {
 	private static final Nexus NEXUS = new Nexus();
 	private static final Runnable[] ACTIONS = new Runnable[9];
-	private static final String[] ICONS = {"hud", "item_lore", "studio", "theme", "nexus", "shift", "prism", "echo", "pulse"};
-	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Profile", "Prism", "Echo", "Motion"};
+	/** The same icon and name as the entry in the Nocten menu wherever there is one (Settings is the gear, Shift is Shift). */
+	private static final String[] ICONS = {"settings", "item_lore", "studio", "theme", "menu", "shift", "prism", "echo", "motion"};
+	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Shift", "Prism", "Echo", "Motion"};
 	private static final String[] HELP = {
 		"HUD, item lore and accessibility", "Cycles Compact, Expanded, Original, Structured, Off", "Move HUD widgets on the world",
 		"Five themes, previewed on your HUD", "The Nocten menu", "Exploration or Combat settings", "Which pack wins for blocks, items, sounds",

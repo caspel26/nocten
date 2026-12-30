@@ -153,6 +153,12 @@ def _(p):
 def _(p):
     p.line((5, 7), (5, 4.5), (19, 4.5), (19, 7)); p.line((12, 4.5), (12, 19.5)); p.line((8.6, 19.5), (15.4, 19.5))
 
+@icon("menu")
+def _(p):
+    # the Nocten menu: its rail with the selector diamond on it, and three entries
+    p.line((5, 3.5), (5, 20.5)); p.diamond(5, 7.5, 2.4, fill=True)
+    p.line((10, 7.5), (19.5, 7.5)); p.line((10, 12), (17, 12)); p.line((10, 16.5), (18.5, 16.5))
+
 @icon("motion")
 def _(p):
     pts = [(3 + 18 * i / 40, 12 - 4.6 * math.sin(i / 40 * 2 * math.pi)) for i in range(41)]

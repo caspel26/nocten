@@ -1095,8 +1095,9 @@ final class InventorySkin {
 		if (!fits) { InventoryStats.layout(lay.contentRight(), pillW, -1e9, pillL); y = (float) lay.card().y() - h - 6; }
 		for (int i = 0; i < 4; i++) {
 			float x = (float) pillL[i], w = (float) pillW[i], cy = y + h / 2;
-			Ui.spriteN(g, "inventory_stat", x, y, w, h, Ui.solid(palHc ? pal.well() : Ui.mix(pal.well(), pal.link(), i == 3 ? 0.16f : 0.045f)));
-			Ui.spriteN(g, "inventory_stat_ring", x, y, w, h, Ui.solid(palHc ? pal.focus() : i == 3 ? pal.edge() : pal.rim()));
+			// four equal, quiet chips (the level's accent border read as a selected one); only its diamond glyph is tinted
+			Ui.spriteN(g, "inventory_stat", x, y, w, h, Ui.solid(palHc ? pal.well() : Ui.mix(pal.well(), pal.link(), 0.045f)));
+			Ui.spriteN(g, "inventory_stat_ring", x, y, w, h, Ui.solid(palHc ? pal.focus() : pal.rim()));
 			float ix = x + 9, k = 0.9f;
 			switch (i) {
 				case 0 -> Ui.spriteF(g, "hud/heart_red", ix - 4.5f, cy - 4.5f, 9, 9, Ui.WHITE);
@@ -1651,7 +1652,14 @@ final class InventorySkin {
 	/** One line in a Nocten face: each styled run keeps its colour and formatting; colours are kept readable on the card. */
 	private MutableComponent restyle(Component line, Style face, int card, boolean name, boolean lore) {
 		MutableComponent out = Component.empty();
-		HudBridge.visitStyled(line, (style, text) -> {
+		boolean[] lead = {true}; // vanilla indents attribute lines with a space: every line starts on the same edge here
+		HudBridge.visitStyled(line, (style, raw) -> {
+			String text = raw;
+			if (lead[0]) {
+				text = text.stripLeading();
+				if (text.isEmpty()) return java.util.Optional.empty();
+				lead[0] = false;
+			}
 			TextColor tc = style.getColor();
 			int rgb;
 			if (tc == null || tc.getValue() == 0xFFFFFF) rgb = name ? (pal.light() ? pal.ink() : Ui.mix(Ui.colors().structure(), 0xFFFFFF, 0.25f)) : pal.ink();

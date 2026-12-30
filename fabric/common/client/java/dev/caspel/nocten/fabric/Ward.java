@@ -16,9 +16,10 @@ import net.minecraft.world.item.ItemStack;
  * The Ward, the default equipment layout: the armour as one glass diamond strung on the thread 1.5 pitches outside
  * slot 1, whose four edges are the four pieces' durability gauges in reading order (helmet top left, chestplate top
  * right, leggings bottom left, boots bottom right), the armour score inside it. Each gauge retracts toward its edge's
- * midpoint, like the knot's own ring; the weakest piece is the brightest, a piece at 15% turns amber and breathes, at
- * 5% red with a faster calm pulse. Small icon and percentage tags appear only for a warning or a piece that just
- * changed. The offhand is a round glass medallion mirrored outside slot 9 (both swap sides with Main Hand = Left).
+ * midpoint, like the knot's own ring: the remaining durability is a solid lit stroke and the worn part a faint track,
+ * so a full set reads as four bright edges; a piece at 15% turns amber and breathes, at 5% red with a faster calm
+ * pulse. Small icon and percentage tags appear only for a warning or a piece that just changed. The offhand is a
+ * round glass medallion mirrored outside slot 9 (both swap sides with Main Hand = Left).
  *
  * <p>Calm by default: the Ward is always there while armour is worn and only its intensity rises (4 s after a change,
  * in a fight, with a warning, with Full equipment set). Each object fades out (200 ms) when nothing is worn or held.
@@ -29,10 +30,10 @@ final class Ward {
 
 	static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 	/** Ward half-diagonal, gauge inset, gauge stroke, and the trim at each vertex that keeps the four gauges apart. */
-	static final float R = (float) Gear.WARD_R, INSET = 9.8f, GAUGE = 1.3f, TRIM = 1.6f;
+	static final float R = (float) Gear.WARD_R, INSET = 9.8f, GAUGE = 1.5f, TRIM = 1.6f;
 	static final float M = (float) Gear.MEDALLION_R;
-	/** Tags: 11 gu tall, 13 apart, 5 gu outside the Ward; the icon at 8 gu with 2.5 gu before the number. */
-	static final float TAG_H = 11, TAG_STEP = 13, TAG_GAP = 5, TAG_ICON = 8, TAG_TEXT_GAP = 2.5f, TAG_K = 0.8f;
+	/** Tags: 12 gu tall, 14 apart, 5 gu outside the Ward; the icon at 10 gu with 2.5 gu before the number. */
+	static final float TAG_H = 12, TAG_STEP = 14, TAG_GAP = 5, TAG_ICON = 10, TAG_TEXT_GAP = 2.5f, TAG_K = 0.8f;
 	private static final int APPEAR_MS = 200, CALM_MS = 250, TAG_MS = 2000, BROKE_MS = 3000;
 
 	private static final class Piece {
@@ -205,18 +206,11 @@ final class Ward {
 		boolean hc = Ui.highContrast(), lights = Fx.lights();
 		int fill = Ui.alpha(hc ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
 		boolean crit = false, anyWorn = false;
-		int weakest = -1;
-		double min = 1;
-		for (int i = 0; i < 4; i++) {
-			Piece pc = pieces[i];
+		for (Piece pc : pieces) {
 			if (!pc.worn) continue;
 			anyWorn = true;
 			crit |= pc.level == Durability.CRIT;
-			if (pc.icon.isDamageableItem() && pc.left < min) { min = pc.left; weakest = i; }
 		}
-		boolean warn = false;
-		for (Piece pc : pieces) warn |= pc.worn && pc.level != Durability.OK;
-		if (warn || creative) weakest = -1; // the brightest stroke means "weakest" only while nothing warns
 		float calm = hc ? 1 : 0.55f + 0.45f * intensity;
 		float prev = Fx.fade(a);
 		// the clasp first, then the diamond rises out of the thread around its bottom vertex
@@ -239,8 +233,14 @@ final class Ward {
 		int rim = HudExtras.threadInk(Ui.link());
 		if (crit) rim = (rim & 0xFF000000) | Ui.mix(rim, c.danger(), 0.35f);
 		float rimTh = Ui.hair(g, 1f);
-		diamondEdges(g, x, y, R - rimTh / 2, rimTh, rim);
-		for (int i = 0; i < 4; i++) gauge(g, x, y, i, i == weakest, calm, c, reduced, now);
+		// a warning tints its own rim edge too, so the piece reads even where the gauge is a pixel or two wide
+		int[] rims = new int[4];
+		for (int i = 0; i < 4; i++) {
+			Piece pc = pieces[i];
+			rims[i] = pc.worn && pc.level != Durability.OK && !creative ? (rim & 0xFF000000) | Ui.mix(rim, wear(c, pc.level), 0.55f) : rim;
+		}
+		diamondEdges(g, x, y, R - rimTh / 2, rimTh, rims);
+		for (int i = 0; i < 4; i++) gauge(g, x, y, i, calm, c, reduced, now);
 		// the score inside, clear of every gauge (|x| + |y| stays under the inset)
 		if (score >= 0) {
 			String v = Integer.toString(score);
@@ -262,12 +262,12 @@ final class Ward {
 		return level == Durability.CRIT ? c.danger() : level == Durability.LOW ? c.durabilityLow() : c.selection();
 	}
 
-	/** The diamond outline as four straight strokes, each at least one physical pixel. */
-	private static void diamondEdges(GuiGraphicsExtractor g, float x, float y, float r, float th, int argb) {
-		Ui.line(g, x - r, y, x, y - r, th, argb);
-		Ui.line(g, x, y - r, x + r, y, th, argb);
-		Ui.line(g, x + r, y, x, y + r, th, argb);
-		Ui.line(g, x, y + r, x - r, y, th, argb);
+	/** The diamond outline as four straight strokes (helmet, chestplate, boots, leggings edge), each at least one physical pixel. */
+	private static void diamondEdges(GuiGraphicsExtractor g, float x, float y, float r, float th, int[] argb) {
+		Ui.line(g, x - r, y, x, y - r, th, argb[0]);
+		Ui.line(g, x, y - r, x + r, y, th, argb[1]);
+		Ui.line(g, x + r, y, x, y + r, th, argb[3]);
+		Ui.line(g, x, y + r, x - r, y, th, argb[2]);
 	}
 
 	// edge i from (ax, ay) to (bx, by) on the inset diamond: helmet L-T, chestplate T-R, leggings L-B, boots B-R
@@ -283,20 +283,21 @@ final class Ward {
 		else Ui.line(g, x0, y0, x1, y1, th, argb);
 	}
 
-	private static void gauge(GuiGraphicsExtractor g, float x, float y, int i, boolean weakest, float calm, Themes.Colors c,
-			boolean reduced, long now) {
+	private static void gauge(GuiGraphicsExtractor g, float x, float y, int i, float calm, Themes.Colors c, boolean reduced, long now) {
 		Piece pc = pieces[i];
 		boolean hc = Ui.highContrast();
-		float th = Ui.hair(g, GAUGE);
+		float px = Ui.pixel(g);
+		boolean small = px > 1 / 3f; // under 3 physical pixels per gu (854x480 at GUI scale 2): no glow, a solid 1.5-px stroke
+		float th = Math.max(GAUGE, 1.5f * px);
 		float grown = pc.grown(now);
-		// the track: always there, fainter where the socket is empty, so you can see which piece is missing
-		int track = hc ? Ui.solid(Ui.mix(Ui.mix(c.background(), c.deep(), 0.4f), Ui.link(), pc.worn ? 0.44f : 0.3f))
-				: Ui.alpha(pc.worn ? 0.6f : 0.35f, Ui.mix(c.deep(), Ui.link(), 0.18f));
+		// the track is the worn part: faint but visible, fainter still where the socket is empty (a missing piece)
+		int track = hc ? Ui.solid(Ui.mix(Ui.mix(c.background(), c.deep(), 0.4f), Ui.link(), pc.worn ? 0.34f : 0.22f))
+				: Ui.alpha(pc.worn ? 0.34f : 0.2f, Ui.link());
 		span(g, x, y, i, 0, 1, th, track, false);
 		if (grown <= 0.001f) return;
 		boolean damageable = pc.icon.isDamageableItem();
 		if (!damageable || creative) {
-			int ink = Ui.alpha(hc ? 1f : 0.9f * calm, damageable ? c.selection() : c.structure());
+			int ink = Ui.alpha(hc ? 1f : 0.75f + 0.25f * calm, damageable ? c.selection() : c.structure());
 			span(g, x, y, i, 0.5 - grown / 2.0, 0.5 + grown / 2.0, th, ink, false);
 			if (!damageable) { // "does not wear": a small diamond on the edge's midpoint
 				float mx = x + (AX[i] + BX[i]) / 2 * INSET, my = y + (AY[i] + BY[i]) / 2 * INSET;
@@ -308,11 +309,11 @@ final class Ward {
 		double pulse = Durability.pulse(level, now / 1000.0, reduced);
 		double left = pc.left * grown, shown = Math.max(left, pc.shown(now) * grown);
 		int rgb = wear(c, level);
+		// what is left is a solid lit stroke (bright = healthy); a warning takes its level's colour and breathes
 		int ink;
-		if (level != Durability.OK) ink = Ui.alpha(hc ? 1f : (float) (0.8 + 0.2 * pulse), rgb);
-		else if (weakest) ink = Ui.alpha(hc ? 1f : Math.max(0.85f, calm), hc ? Ui.WHITE : c.selection());
-		else ink = hc ? Ui.solid(Ui.mix(c.selection(), Ui.WHITE, 0.4f)) : Ui.alpha(0.55f * calm, Ui.mix(c.selection(), Ui.link(), 0.4f));
-		if (level != Durability.OK && Fx.lights()) span(g, x, y, i, 0, 1, 7, Ui.alpha((float) (0.22 + 0.38 * pulse), rgb), true);
+		if (level != Durability.OK) ink = Ui.alpha(hc ? 1f : (float) (0.85 + 0.15 * pulse), rgb);
+		else ink = hc ? Ui.solid(Ui.mix(c.selection(), Ui.WHITE, 0.4f)) : Ui.alpha(0.78f + 0.22f * calm, Ui.mix(c.selection(), Ui.WHITE, 0.25f));
+		if (level != Durability.OK && Fx.lights() && !small) span(g, x, y, i, 0, 1, 7, Ui.alpha((float) (0.18 + 0.3 * pulse), rgb), true);
 		if (shown > left + 1e-3) { // the lost span, white, before it drains
 			int chip = Ui.alpha(0.8f, Ui.WHITE);
 			span(g, x, y, i, 0.5 - shown / 2, 0.5 - left / 2, th, chip, false);
@@ -326,11 +327,13 @@ final class Ward {
 		boolean above = tagsAbove(wardX, widthGu), outLeft = wardX < 0;
 		int fill = Ui.alpha(Ui.highContrast() ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
 		int ring = HudExtras.threadInk(Ui.link());
+		// every tag in the stack is as wide as the widest, so their edges line up
+		float tw = 0;
+		for (int k = 0; k < tagCount; k++) tw = Math.max(tw, tagWidth(label(tags[k])));
 		for (int k = 0; k < tagCount; k++) {
 			int i = tags[k];
 			Piece pc = pieces[i];
 			String label = label(i);
-			float tw = tagWidth(label);
 			float in = Ui.ease((now - tagSince[i]) / 180f);
 			float slide = Fx.travel() ? 6 * (1 - in) : 0;
 			float tx, ty;

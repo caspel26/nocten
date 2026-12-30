@@ -73,13 +73,20 @@ final class HudExtras {
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, Player p, Settings.Profile prof, HotbarLayout lay, Themes.Colors c,
 			int cx, double u, float dy, boolean combat, long now) {
 		Settings.Features f = prof.features();
-		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
+		var screen = mc.gui.screen();
+		// a vanilla or other mod's screen with its own background (Advancements, Options...) hides the top widgets and
+		// fades the gear: they sat blurred right under its title. Chat, death, containers and Nocten's own menus decide
+		// for themselves.
+		boolean foreign = screen != null && !(screen instanceof Canvas) && !(screen instanceof net.minecraft.client.gui.screens.ChatScreen)
+				&& !(screen instanceof net.minecraft.client.gui.screens.DeathScreen)
+				&& !(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>);
+		boolean chrome = !foreign && (!(screen instanceof Canvas cv) || cv.hudChrome());
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		handBounds = armorBounds = rightBounds = null;
-		// The armour and offhand never show through a Nocten menu (Settings, Prism, Theme, onboarding, the pause rail):
-		// they fade out while one is open. HUD Studio, where they are moved, keeps them.
-		boolean menu = mc.gui.screen() instanceof Canvas && !(mc.gui.screen() instanceof StudioScreen);
+		// The armour and offhand never show through a Nocten menu (Settings, Prism, Theme, onboarding, the pause rail)
+		// or a foreign screen: they fade out while one is open. HUD Studio, where they are moved, keeps them.
+		boolean menu = foreign || screen instanceof Canvas && !(screen instanceof StudioScreen);
 		gearVeil = Ui.approach(gearVeil, menu ? 0 : 1, NoctenHud.frameDt, 160, false);
 		float veil = Fx.fade(gearVeil);
 		if (f.equipmentLayout() == EquipmentLayout.WARD) {
@@ -106,6 +113,7 @@ final class HudExtras {
 			MapTerrain.scan(mc, p, now);
 			at(g, "minimap", u, () -> Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt));
 		}
+		WorldEntryTitle.compassFloor = Float.NEGATIVE_INFINITY;
 		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
 		biomeBounds = null;
 		if (f.biomeTitle() && f.worldEntry() != Settings.WorldEntry.OFF)
@@ -225,7 +233,7 @@ final class HudExtras {
 			boolean tab = p != null && i != Gear.SCORE && showTab(row, i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]));
 			l = Math.min(l, point.x() - (tab ? 13 : Gear.RADIUS) * row.scale());
 			r = Math.max(r, point.x() + (tab ? 13 : Gear.RADIUS) * row.scale());
-			t = Math.min(t, point.y() - (tab ? 21 : 11) * row.scale());
+			t = Math.min(t, point.y() - (tab ? 23 : 11) * row.scale());
 			b = Math.max(b, point.y() + 17 * row.scale());
 		}
 		if (row.layout() == EquipmentLayout.RAIL || row.layout() == EquipmentLayout.SQUARE)
@@ -328,8 +336,8 @@ final class HudExtras {
 					float k = 0.8f, lw = Ui.width(label, Ui.STRONG, k), tw = Math.max(20, lw + 6);
 					int level = Durability.level(remaining(st));
 					int ink = Ui.alpha(Ui.highContrast() || level == Durability.CRIT ? 255 : 217, wearColor(c, level));
-					Ui.glassShape(g, -tw / 2, -21.5f, tw, 10.5f, fill, threadInk(Ui.link()));
-					Ui.text(g, label, -lw / 2, -20.4f, k, ink, Ui.STRONG);
+					Ui.glassShape(g, -tw / 2, -23.5f, tw, 10.5f, fill, threadInk(Ui.link())); // 2 gu clear of the crest rim
+					Ui.text(g, label, -lw / 2, -22.4f, k, ink, Ui.STRONG);
 				}
 				Fx.restore(opacity);
 				g.pose().popMatrix();
@@ -486,7 +494,7 @@ final class HudExtras {
 			// the Ward or the medallion on the right flank: a pill over it keeps 2 gu above it
 			if (shortLeft) y = clearOf(armorBounds, cx / u, x, pw, y, ph);
 			if (shortLeft) y = clearOf(handBounds, cx / u, x, pw, y, ph);
-			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, c, EffectPills.breath(now / 1000.0, reduced));
+			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, shortLeft && harmful(e), c, EffectPills.breath(now / 1000.0, reduced));
 		}
 		g.pose().popMatrix();
 	}
@@ -517,15 +525,25 @@ final class HudExtras {
 		return s;
 	}
 
-	/** One pill in gu: glass body, icon with its ring on the left cap, time, numeral. */
+	/** A harmful effect (poison, wither, slowness...): only these run out in the alarm colour. */
+	private static boolean harmful(MobEffectInstance e) {
+		return e.getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL;
+	}
+
+	/**
+	 * One pill in gu: glass body, icon with its ring on the left cap, time, numeral. A pill running out ({@code shortLeft})
+	 * breathes: in the alarm colour for a harmful effect ({@code alarm}), in the theme's selection colour for a good one.
+	 */
 	private static void pill(GuiGraphicsExtractor g, MobEffectInstance e, float x, float y, float w, float h, String t, float tw, String num,
-			double ring, boolean shortLeft, Themes.Colors c, double breath) {
+			double ring, boolean shortLeft, boolean alarm, Themes.Colors c, double breath) {
 		boolean hc = Ui.highContrast();
 		int fill = Ui.alpha(hc ? 255 : Math.max(184, Ui.tinted(0xC4)), Ui.mix(c.background(), c.deep(), 0.4f));
 		int edge = Ui.alpha(hc ? 0x90 : Ui.edge(0x1C), 0xFFFFFF);
-		if (shortLeft && Fx.lights() && breath > 0) Fx.glow(g, x + w / 2, y + h / 2, w + 18, h + 14, Ui.alpha((float) (0.28 * breath), c.danger()));
+		int tone = alarm ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.35f);
+		if (shortLeft && Fx.lights() && breath > 0)
+			Fx.glow(g, x + w / 2, y + h / 2, w + 18, h + 14, Ui.alpha((float) ((alarm ? 0.28 : 0.2) * breath), alarm ? c.danger() : c.structure()));
 		Ui.spriteN(g, "pill", x, y, w, h, fill);
-		Ui.spriteN(g, "pill_ring", x, y, w, h, shortLeft ? Ui.alpha(0.35f + 0.35f * (float) breath, c.dangerText()) : edge);
+		Ui.spriteN(g, "pill_ring", x, y, w, h, shortLeft ? (hc ? Ui.solid(tone) : Ui.alpha(0.35f + 0.35f * (float) breath, tone)) : edge);
 		float icx = x + 4 + 6.5f, icy = y + h / 2;
 		g.pose().pushMatrix();
 		g.pose().translate(icx - 4.5f, icy - 4.5f);
@@ -533,11 +551,11 @@ final class HudExtras {
 		int tint = Fx.apply(0xFFFFFFFF); // fades with the HUD (recording mode)
 		if ((tint >>> 24) != 0) HudBridge.blit(g, sprite(e), 0, 0, 18, 18, tint);
 		g.pose().popMatrix();
-		int ringRgb = shortLeft ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.5f);
+		int ringRgb = alarm ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.5f);
 		circle(g, icx, icy, 6.2f, 1, 0.9f, Ui.alpha(hc ? 0.45f : 0.18f, 0xFFFFFF));
 		circle(g, icx, icy, 6.2f, ring, 1.1f, Ui.alpha(0.95f, ringRgb));
 		float tx = x + 4 + 13 + 3;
-		Ui.text(g, t, tx, y + 4.1f, 0.86f, Ui.solid(shortLeft ? c.dangerText() : 0xFFFFFF), Ui.STRONG, true);
+		Ui.text(g, t, tx, y + 4.1f, 0.86f, Ui.solid(alarm ? c.dangerText() : 0xFFFFFF), Ui.STRONG, true);
 		if (!num.isEmpty()) Ui.text(g, num, tx + tw + 3, y + 5.4f, 0.62f, hc ? Ui.WHITE : Ui.alpha(0xD0, Ui.mix(c.structure(), 0xFFFFFF, 0.5f)), Ui.STRONG, true);
 	}
 
@@ -593,15 +611,20 @@ final class HudExtras {
 		double yaw = ((p.getYRot() % 360) + 540) % 360; // 0 = north (-Z), clockwise
 		double cxg = cx / u, span = 62, px = 1.35;
 		compassMarks(mc, p, c, cxg, yaw, span, px);
+		cardinals = 0;
+		markerLabel = false;
 		for (int a = 0; a < 360; a += 15) {
 			double d = ((a - yaw + 540) % 360) - 180;
 			if (Math.abs(d) > span) continue;
 			double x = cxg + d * px;
 			float fade = (float) Math.min(1, (1 - Math.abs(d) / span) * 1.8);
-			for (int m = 0; m < marks; m++) fade *= (float) Math.clamp((Math.abs(x - markX[m]) - 3.5) / 4, 0, 1); // make room for the markers
+			// ticks make room for the markers; the letters stay, and a marker on one steps aside (compassMarkers)
+			if (a % 45 != 0) for (int m = 0; m < marks; m++) fade *= (float) Math.clamp((Math.abs(x - markX[m]) - 3.5) / 4, 0, 1);
 			if (a % 45 == 0) {
 				String t = DIR[a / 45];
 				float k = t.length() > 1 ? 0.78f : 0.98f;
+				cardX[cardinals] = x;
+				cardHalf[cardinals++] = Ui.width(t, Ui.STRONG, k) / 2;
 				int col = Ui.alpha(fade, a == 0 ? c.highlight() : 0xFFFFFF);
 				NoctenHud.text(g, t, x - Ui.width(t, Ui.STRONG, k) / 2, t.length() > 1 ? 11.4 : 10.4, k, col, u);
 			} else {
@@ -620,6 +643,8 @@ final class HudExtras {
 		if (marks > 0) compassMarkers(g, cxg, u);
 		String xyz = p.blockPosition().getX() + "   " + p.blockPosition().getY() + "   " + p.blockPosition().getZ();
 		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
+		// the block ends under the coordinates, or under the focused marker's name and distance
+		WorldEntryTitle.compassFloor = (float) ((markerLabel ? 40 : 31.5) + NoctenState.offsets().get("compass").dy());
 	}
 
 	private static void criticalNumber(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {
@@ -761,6 +786,10 @@ final class HudExtras {
 	private static final String[] markName = new String[MARKS];
 	private static final boolean[] markIn = new boolean[MARKS];
 	private static int marks;
+	/** The cardinal letters on the strip this frame (centre and half width, gu), and whether a marker label is drawn. */
+	private static final double[] cardX = new double[8], cardHalf = new double[8];
+	private static int cardinals;
+	private static boolean markerLabel;
 
 	/**
 	 * Where each marker sits on the compass strip, in gu (held at the strip's edge when outside it): the visible
@@ -804,8 +833,10 @@ final class HudExtras {
 	}
 
 	/**
-	 * The markers on the compass strip: small diamonds in their colours; the one nearest the centre of the strip (the
-	 * way you face) also gets its name and distance under the coordinates.
+	 * The markers on the compass strip: small diamonds in their colours (a marker on a cardinal letter steps just beside
+	 * it, so the letter stays readable; a stack shows its count to the right, with a shadow); the one nearest the centre
+	 * of the strip (the way you face) also gets its name and distance under the coordinates, in white after a small
+	 * diamond in its colour (a light colour on a bright sky was unreadable as text).
 	 */
 	private static void compassMarkers(GuiGraphicsExtractor g, double cxg, double u) {
 		Themes.Colors c = NoctenState.shownColors();
@@ -815,21 +846,32 @@ final class HudExtras {
 		g.pose().scale((float) u, (float) u);
 		for (int m = marks - 1; m >= 0; m--) {
 			float a = markAlpha[m];
-			if (markCount[m] > 1) {
-				Ui.diamondRing(g, (float) markX[m], 10.5f, 7, Ui.alpha(a, markRgb[m]));
-				Ui.textCenter(g, Integer.toString(markCount[m]), (float) markX[m], 17, 0.62f, Ui.alpha(a, Ui.WHITE), Ui.STRONG);
+			float x = (float) markX[m];
+			for (int i = 0; i < cardinals; i++) {
+				double room = cardHalf[i] + 4;
+				if (Math.abs(x - cardX[i]) < room) x = (float) (cardX[i] + (x < cardX[i] ? -room : room));
 			}
-			Ui.diamond(g, (float) markX[m], 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
-			Ui.diamond(g, (float) markX[m], 13.5f, m == focus ? 6.8f : 6.2f, Ui.alpha(a, markRgb[m]));
+			if (markCount[m] > 1) {
+				Ui.diamondRing(g, x, 10.5f, 7, Ui.alpha(a, markRgb[m]));
+				Ui.text(g, Integer.toString(markCount[m]), x + 4.4f, 12.6f, 0.7f, Ui.alpha(a, Ui.WHITE), Ui.STRONG, true);
+			}
+			Ui.diamond(g, x, 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
+			Ui.diamond(g, x, 13.5f, m == focus ? 6.8f : 6.2f, Ui.alpha(a, markRgb[m]));
 		}
 		g.pose().popMatrix();
 		if (focus < 0 || Math.abs(markX[focus] - cxg) > 30) return;
+		markerLabel = true;
 		String t = metres(markDist[focus]);
+		String name = markName[focus] == null ? "Death" : markName[focus];
 		float k = 0.74f, a = 0.9f * markAlpha[focus];
-		if (markName[focus] == null) { NoctenHud.text(g, t, cxg - Ui.width(t, Ui.STRONG, k) / 2, 32.2, k, Ui.alpha(a, markRgb[focus]), u); return; }
-		float nw = Ui.width(markName[focus], Ui.STRONG, k), tw = Ui.width(t, Ui.STRONG, k), x0 = (float) (cxg - (nw + 5 + tw) / 2);
-		NoctenHud.text(g, markName[focus], x0, 32.2, k, Ui.alpha(a, markRgb[focus]), u);
-		NoctenHud.text(g, t, x0 + nw + 5, 32.2, k, Ui.alpha(a, 0xFFFFFF), u);
+		float nw = Ui.width(name, Ui.STRONG, k), tw = Ui.width(t, Ui.STRONG, k), x0 = (float) (cxg - (6 + nw + 5 + tw) / 2);
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		Ui.diamond(g, x0 + 2.2f, 35.6f, 5.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
+		Ui.diamond(g, x0 + 2.2f, 35.6f, 4, Ui.alpha(a, markRgb[focus]));
+		g.pose().popMatrix();
+		NoctenHud.text(g, name, x0 + 6, 32.2, k, Ui.alpha(a, 0xFFFFFF), u);
+		NoctenHud.text(g, t, x0 + 6 + nw + 5, 32.2, k, Ui.alpha(a, Ui.dim()), u);
 	}
 
 	// ---- waypoints floating in the world ----

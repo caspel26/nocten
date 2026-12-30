@@ -70,7 +70,8 @@ public final class EchoScreen extends Canvas {
 
 		long now = System.currentTimeMillis();
 		long age = n == 0 ? 0 : Math.max(0, now - start(list.get(n - 1)));
-		long span = Math.max(3600_000L, age + age / 10);
+		// the axis spans the sessions shown (at least 10 minutes), so recent ones do not crowd its right end
+		long span = Math.max(600_000L, age + age / 10);
 		long from = now - span, longest = 1;
 		float width = right - left;
 		Ui.rect(g, left, AXIS - Ui.hair(g, 0.5f) / 2, width, Ui.hair(g, 0.5f), HudExtras.threadInk(Ui.link()));
@@ -90,16 +91,20 @@ public final class EchoScreen extends Canvas {
 		if (n > 0) {
 			var entry = list.get(focus);
 			Ui.card(g, left - 4, 102, width + 8, 30, false);
+			// quiet chips (facts, not buttons), right-aligned on the card by their real widths
 			if (local(entry)) {
-				Ui.section(g, "Local world", left + 6, 112);
-				Ui.chip(g, "Singleplayer", right - 86, 117, 82, false, "world");
+				localIcon(g, left + 4, 107, 20, true);
+				Ui.section(g, "Local world", left + 30, 112);
+				float sw = Ui.chipWidth("Singleplayer", 82, "world");
+				Ui.chip(g, "Singleplayer", right - sw, 117, 82, false, "world");
 			} else {
 				ServerCards cards = serverCards();
 				String address = cards.address(entry);
-				cards.identity(g, address, left + 4, 107, width - (wide ? 212 : 96));
-				if (wide) Ui.chip(g, cards.last(address), right - 210, 117, 124, false, "clock");
 				String profile = entry.profile() == null ? cards.profile(address) : SettingsScreen.cap(entry.profile());
-				Ui.chip(g, profile, right - 88, 117, 84, true, "shift");
+				float pw = Ui.chipWidth(profile, 84, "shift"), lw = wide ? Ui.chipWidth(cards.last(address), 124, "clock") : 0;
+				cards.identity(g, address, left + 4, 107, width - pw - (wide ? lw + 6 : 0) - 8);
+				if (wide) Ui.chip(g, cards.last(address), right - pw - 6 - lw, 117, 124, false, "clock");
+				Ui.chip(g, profile, right - pw, 117, 84, false, "shift");
 			}
 		}
 		float bar = wide ? Math.min(86, width * 0.16f) : 0;
@@ -116,13 +121,14 @@ public final class EchoScreen extends Canvas {
 			boolean local = local(e);
 			float nameEnd = dateEnd - (wide ? 137 : 73);
 			String name = local ? "Local world" : serverCards().names.getOrDefault(serverCards().address(e), e.label());
-			if (local) Ui.glyph(g, "world", left + 1, cy, 10, on ? 1 : 0, true);
+			if (local) localIcon(g, left + 1, cy - 5, 10, on);
 			else serverCards().icon(g, serverCards().address(e), left + 1, cy - 5, 10);
 			Ui.text(g, Ui.fitLabel(name, Ui.STRONG, Ui.BODY, nameEnd - left - 16),
 					left + 16, cy - 4, Ui.BODY, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			if (wide) {
+				// the kind of session as plain dim text (outlined pills read as tabs)
 				String badge = local ? "Singleplayer" : e.profile() == null ? "Server" : SettingsScreen.cap(e.profile());
-				Ui.chip(g, badge, nameEnd + 5, cy, 60, false);
+				Ui.text(g, Ui.fitLabel(badge, Ui.STRONG, Ui.SMALL, 66), nameEnd + 5, cy - 3.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
 				Ui.rect(g, right - bar, cy - 1, bar, 2, Ui.alpha(42, c.structure()));
 				Ui.rect(g, right - bar, cy - 1, Math.max(1, bar * e.durationMs() / longest), 2, on ? Ui.WHITE : Ui.link());
 			}
@@ -131,6 +137,13 @@ public final class EchoScreen extends Canvas {
 		}
 		backBox = Ui.backLink(g, left, 324, mx, my);
 		leave(g, hp);
+	}
+
+	/** A local world's icon in the same glass frame as a server's favicon, the globe line icon inside. */
+	private static void localIcon(GuiGraphicsExtractor g, float x, float y, int size, boolean lit) {
+		Ui.glassShape(g, x - 1, y - 1, size + 2, size + 2, Ui.solid(Ui.glassFill()), Ui.separator());
+		float inner = size * 0.8f;
+		Ui.glyph(g, "world", x + (size - inner) / 2, y + size / 2f, inner, lit ? 1 : 0, true);
 	}
 
 	@Override

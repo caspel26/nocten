@@ -115,7 +115,11 @@ public final class WaypointsScreen extends Canvas {
 			float x = left + Ui.text(g, w.x() + "  " + w.y() + "  " + w.z(), left, dy + 8, 1f, Ui.WHITE, Ui.STRONG) + 10;
 			String other = Waypoints.otherSide(w.dimension(), w.x(), w.z());
 			if (other != null) Ui.text(g, other + " (×8)", x, dy + 8, Ui.BODY, Ui.dim(), Ui.STRONG);
-			Ui.textRight(g, MapShade.COLOUR_NAMES[w.colour()], right - 8, dy + 8, Ui.BODY, Ui.dim(), Ui.STRONG);
+			// "Colour · Sky", after a swatch of it: a bare colour name read as a stray word
+			String cl = "Colour · " + MapShade.COLOUR_NAMES[w.colour()];
+			float cw = Ui.width(cl, Ui.STRONG, Ui.BODY);
+			Ui.textRight(g, cl, right - 8, dy + 8, Ui.BODY, Ui.dim(), Ui.STRONG);
+			Ui.diamond(g, right - 8 - cw - 6, dy + 11.6f, 5, Ui.solid(Minimap.colour(w, c)));
 		}
 		// keys, under the list (clear of the HUD's hotbar), then Back
 		float ky = dy + 30;

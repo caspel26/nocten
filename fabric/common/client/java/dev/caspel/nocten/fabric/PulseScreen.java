@@ -83,11 +83,13 @@ public final class PulseScreen extends Canvas {
 		if (n > 0) {
 			float fx = n == 1 ? left + 8 : left + 40;
 			if (n == 1) Ui.card(g, left, fy - 5, right - left, 19, false);
-			fx += Ui.section(g, "Nocten " + versions.get(focus), fx, fy - 1) + Ui.PAD;
+			// the running release reads exactly as in the header (0.1.0-dev, not 0.1.0)
+			boolean running = versions.get(focus).equals(Pulse.release());
+			fx += Ui.section(g, "Nocten " + (running ? Pulse.version() : versions.get(focus)), fx, fy - 1) + Ui.PAD;
 			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
-			if (versions.get(focus).equals(Pulse.release())) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
+			if (running) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
-		Ui.hairline(g, left, fy + 17, right - left);
+		if (n != 1) Ui.hairline(g, left, fy + 17, right - left); // a single release sits in its own card: no second rule under it
 		leave(g, fp);
 
 		float ly = fy + 27;

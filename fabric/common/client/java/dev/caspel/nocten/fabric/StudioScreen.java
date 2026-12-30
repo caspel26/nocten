@@ -21,6 +21,12 @@ public final class StudioScreen extends Canvas {
 
 	private static final List<String> IDS = List.of("compass", "effects", "equipment", "offhand", "biome", "minimap");
 	private static final double SNAP = 4, MARGIN = 8;
+	/** How much larger than its widget a box is drawn, in gu. */
+	private static final float PADDING = 3;
+
+	private static boolean overlaps(float x, float y, float w, float h, float[] r) {
+		return x < r[0] + r[2] && r[0] < x + w && y < r[1] + r[3] && r[1] < y + h;
+	}
 	private int selected;
 	private boolean dragging;
 	private double grabX, grabY;
@@ -168,28 +174,7 @@ public final class StudioScreen extends Canvas {
 		for (float[] p : new float[][] {{m, m}, {w - m, m}, {m, h - m}, {w - m, h - m}}) Ui.diamond(g, p[0] + 0.35f, p[1] + 0.35f, 4, Ui.solid(c.structure()));
 		if (guideX) Ui.rect(g, w / 2f - 0.4f, 0, 0.8f, h, Ui.solid(c.selection()));
 		leave(g, fp);
-		java.util.List<float[]> tags = new java.util.ArrayList<>();
-		for (int i = 0; i < IDS.size(); i++) {
-			for (int[] b : placed(IDS.get(i), w, h)) {
-				boolean on = i == selected, shown = visible(IDS.get(i));
-				float bp = enter(g, reveal(i, 120, 45, 260), 0, 8);
-				Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
-				Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
-				String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
-				float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
-				// the name tag sits just above the box, clear of the widget it names; at the top of the screen, or when
-				// another tag is already there, it moves just below the box
-				float tx = Math.clamp(b[0], m, Math.max(m, w - m - lw)), ty = b[1] - 14;
-				boolean taken = ty < 2;
-				for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { taken = true; break; }
-				if (taken) ty = Math.min(b[1] + b[3] + 2, h - 14);
-				tags.add(new float[] {tx, ty, lw});
-				Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
-				Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-				leave(g, bp);
-			}
-		}
-		// Tool panel, top left inside the safe area.
+		// Tool panel, top left inside the safe area (laid out first: the name tags keep clear of it).
 		// wide enough for its longest row of keys, so "Shift faster" never runs into the edge
 		float keys = Math.max(Ui.keycapsWidth("Tab", "pick", "Arrows", "nudge", "Shift", "faster"), Ui.keycapsWidth("Ctrl+Z", "undo", "R", "reset", "Esc", "save"));
 		keys = Math.max(keys, Ui.keycapsWidth("H", "show", "F", "critical only"));
@@ -200,6 +185,42 @@ public final class StudioScreen extends Canvas {
 			if (b[1] - 14 < py + ph && b[1] + b[3] > py && b[0] < px + pw && b[0] + b[2] > px
 					&& b[0] + b[2] + 8 + pw <= w - m)
 				px = b[0] + b[2] + 8;
+		}
+		// every box, 3 gu larger than the widget it frames (the Ward's tags and tip touched the tight one)
+		java.util.List<float[]> boxes = new java.util.ArrayList<>();
+		java.util.List<Integer> owners = new java.util.ArrayList<>();
+		for (int i = 0; i < IDS.size(); i++)
+			for (int[] b : placed(IDS.get(i), w, h)) { boxes.add(new float[] {b[0] - PADDING, b[1] - PADDING, b[2] + 2 * PADDING, b[3] + 2 * PADDING}); owners.add(i); }
+		java.util.List<float[]> taken = new java.util.ArrayList<>();
+		taken.add(new float[] {px - 2, py - 2, pw + 4, ph + 4});
+		for (int n = 0; n < boxes.size(); n++) {
+			int i = owners.get(n);
+			float[] b = boxes.get(n);
+			boolean on = i == selected, shown = visible(IDS.get(i));
+			float bp = enter(g, reveal(i, 120, 45, 260), 0, 8);
+			Ui.spriteN(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
+			Ui.spriteN(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
+			String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
+			float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
+			// the name tag sits just above the box, clear of the widget it names; when that spot is off screen, on the
+			// tool panel, on another box or on another tag, it tries below, the right end, the left side, then inside
+			float[][] spots = {{b[0], b[1] - 14}, {b[0], b[1] + b[3] + 2}, {b[0] + b[2] - lw, b[1] - 14}, {b[0] + b[2] - lw, b[1] + b[3] + 2},
+				{b[0] - lw - 3, b[1]}, {b[0] + b[2] + 3, b[1]}, {b[0] + 3, b[1] + 3}};
+			float tx = 0, ty = 0;
+			for (int s = 0; s < spots.length; s++) {
+				tx = Math.clamp(spots[s][0], m, Math.max(m, w - m - lw));
+				ty = Math.clamp(spots[s][1], 2, h - 14);
+				if (s == spots.length - 1) break;
+				if (spots[s][1] < 2 || spots[s][1] > h - 14 || spots[s][0] < 2 || spots[s][0] + lw > w - 2) continue;
+				boolean clash = false;
+				for (float[] t : taken) clash |= overlaps(tx, ty, lw, 12, t);
+				for (int k = 0; k < boxes.size() && !clash; k++) clash = k != n && owners.get(k) != i && overlaps(tx, ty, lw, 12, boxes.get(k));
+				if (!clash) break;
+			}
+			taken.add(new float[] {tx, ty, lw, 12});
+			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
+			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			leave(g, bp);
 		}
 		float tp = enterFrame(g);
 		Ui.panel(g, px, py, pw, ph);

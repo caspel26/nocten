@@ -49,11 +49,14 @@ public final class WaypointPrompt extends Canvas {
 	protected void paint(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
 		boolean full = Waypoints.store().full();
-		// next to the minimap when it is there, else in the top right
-		float px = Minimap.lastX > 0 && NoctenState.settings().active().features().map().shown() ? Minimap.lastX - CW - 10 : W - CW - 12;
+		// under the minimap, right-aligned with it, when it is there (beside it, the panel cut the compass's SW label);
+		// else in the top right, under the compass's height
+		boolean map = Minimap.lastX > 0 && NoctenState.settings().active().features().map().shown();
 		var o = NoctenState.offsets().get("minimap");
-		px = Math.clamp(px + (float) o.dx(), 8, W - CW - 8);
-		float py = Math.clamp(Minimap.lastY + (float) o.dy(), 8, H - CH - 8);
+		float px = map ? Minimap.lastX + (float) Minimap.D - CW + (float) o.dx() : W - CW - 12;
+		px = Math.clamp(px, 8, W - CW - 8);
+		float py = map ? Minimap.lastY + (float) o.dy() + (float) Minimap.D + 12 : 44;
+		py = Math.clamp(py, 8, H - CH - 8);
 		Ui.panel(g, px, py, CW, CH);
 		int rgb = MapShade.waypointColour(colour, c);
 		// the waypoint as it will look: its diamond, then the name field

@@ -353,7 +353,14 @@ final class Ui {
 	 * shadow 2 gu lower, a subtle 10% edge, a 0.5-gu top highlight at 15% white, rounded corners. High contrast: opaque
 	 * with a strong edge.
 	 */
-	static void panel(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+	static void panel(GuiGraphicsExtractor g, float x, float y, float w, float h) { panel(g, x, y, w, h, Float.NaN); }
+
+	/**
+	 * {@link #panel}, with its top-edge thread and diamond node at {@code accentX} instead of the middle: a panel that
+	 * belongs to something above it (the Theme inspector under its swatch) points at it. NaN: the middle; negative
+	 * infinity: no node on the top edge (the caller puts it elsewhere, see {@link #tooltipBeside}).
+	 */
+	static void panel(GuiGraphicsExtractor g, float x, float y, float w, float h, float accentX) {
 		var c = colors();
 		boolean hc = highContrast();
 		if (!hc) spriteN(g, "soft", x - 12, y - 10 + 2, w + 24, h + 24, alpha(shade(0.5f), c.shadow()));
@@ -365,10 +372,13 @@ final class Ui {
 			fadeDown(g, x + 3, y + 1, w - 6, Math.min(h * 0.5f, 70), alpha(edge(0x14), 0xFFFFFF));
 			rect(g, x + 4, y + h - 1.2f, w - 8, 0.7f, alpha(edge(0x12), c.shadow()));
 		}
-		if (!hc && w > 60) { // the signature: a short lit thread on the top edge, with its diamond node
-			float cx = x + w / 2, half = Math.min(w * 0.3f, 90);
-			if (Fx.lights()) Fx.glowLine(g, cx - half, y + 0.4f, cx + half, y + 0.4f, 4, alpha(0.16f, c.structure()));
-			rect(g, cx - half, y + 0.2f, half * 2, 0.7f, alpha(0x80, c.structure()));
+		if (!hc && w > 60 && accentX != Float.NEGATIVE_INFINITY) { // the signature: a short lit thread on the top edge, with its diamond node
+			float half = Math.min(w * 0.3f, 90);
+			float cx = Float.isNaN(accentX) ? x + w / 2 : Math.clamp(accentX, x + 8, x + w - 8);
+			// the lit thread stays on the edge, shortened where the node sits near a corner
+			float lo = Math.max(x + 5, cx - half), hi = Math.min(x + w - 5, cx + half);
+			if (Fx.lights()) Fx.glowLine(g, lo, y + 0.4f, hi, y + 0.4f, 4, alpha(0.16f, c.structure()));
+			rect(g, lo, y + 0.2f, hi - lo, 0.7f, alpha(0x80, c.structure()));
 			diamond(g, cx, y + 0.5f, 3.2f, alpha(0xE0, c.selection()));
 		}
 	}
@@ -405,6 +415,29 @@ final class Ui {
 		panel(g, x, y, w, h);
 		float ty = y + 4.4f;
 		for (String l : lines) { text(g, l, x + 5, ty, SMALL, alpha(opacity, 0xFFFFFF), STRONG); ty += 8.6f; }
+	}
+
+	/**
+	 * A short explanation beside the thing it explains: vertically centred on {@code cy}, its diamond node on its left
+	 * edge level with that row (pointing at it) instead of on the top edge.
+	 */
+	static void tooltipBeside(GuiGraphicsExtractor g, String s, float x, float cy, float maxW, float opacity, float screenW) {
+		if (opacity <= 0.01f) return;
+		List<String> lines = wrap(s, STRONG, SMALL, maxW - 10);
+		float w = 0;
+		for (String l : lines) w = Math.max(w, width(l, STRONG, SMALL));
+		w += 10;
+		float h = lines.size() * 8.6f + 7, y = cy - h / 2;
+		x = Math.clamp(x, 4, Math.max(4, screenW - w - 4));
+		panel(g, x, y, w, h, Float.NEGATIVE_INFINITY);
+		if (!highContrast()) {
+			var c = colors();
+			if (Fx.lights()) Fx.glowLine(g, x + 0.4f, cy - h * 0.35f, x + 0.4f, cy + h * 0.35f, 4, alpha(0.16f, c.structure()));
+			rect(g, x + 0.2f, cy - h * 0.35f, 0.7f, h * 0.7f, alpha(0x80, c.structure()));
+			diamond(g, x + 0.5f, cy, 3.4f, alpha(0xE0, c.selection()));
+		} else diamond(g, x + 0.5f, cy, 3.4f, WHITE);
+		float ty = y + 4.4f;
+		for (String l : lines) { text(g, l, x + 6, ty, SMALL, alpha(opacity, 0xFFFFFF), STRONG); ty += 8.6f; }
 	}
 
 	/** The rail passes through the title and continues to the end of the content group. */
@@ -452,6 +485,12 @@ final class Ui {
 
 	static float chip(GuiGraphicsExtractor g, String label, float x, float cy, float maxWidth, boolean active) {
 		return chip(g, label, x, cy, maxWidth, active, null);
+	}
+
+	/** The width {@link #chip} will take for this label (to right-align chips by their real width). */
+	static float chipWidth(String label, float maxWidth, String icon) {
+		float iw = icon == null ? 0 : 10;
+		return width(fitLabel(label, STRONG, SMALL, maxWidth - 10 - iw), STRONG, SMALL) + 10 + iw;
 	}
 
 	/** A chip with an optional leading line icon (8 gu, 60% ink, white when lit). */
@@ -531,16 +570,17 @@ final class Ui {
 
 	/**
 	 * A dropdown item in the selection language: the backlight under the pointer or keyboard focus, the current choice
-	 * in white with a quiet check at the right end, the others dim. Returns the text's left edge.
+	 * in white with a small lit diamond at the right end (diamonds are the only ornament), the others dim. Returns the
+	 * text's left edge.
 	 */
 	static float menuItem(GuiGraphicsExtractor g, Rect b, String label, boolean chosen, boolean focus) { return menuItem(g, b, label, chosen, focus, 0); }
 
-	/** {@code inset} keeps the check clear of what the caller draws at the right end (swatches). */
+	/** {@code inset} keeps the diamond clear of what the caller draws at the right end (swatches). */
 	static float menuItem(GuiGraphicsExtractor g, Rect b, String label, boolean chosen, boolean focus, float inset) {
 		if (focus) backlight(g, b.x(), b.y() + b.h() / 2, b.w(), b.h(), 1);
 		float cy = b.y() + b.h() / 2;
 		text(g, label, b.x() + 6, cy - 4.6f, BODY, chosen || focus ? WHITE : dim(), STRONG);
-		if (chosen) icon2(g, "check", b.x() + b.w() - 11 - inset, cy - 3.5f, 7, alpha(0.75f, mix(0xFFFFFF, colors().selection(), 0.4f)));
+		if (chosen) diamond(g, b.x() + b.w() - 7.5f - inset, cy, 4.4f, alpha(0.85f, mix(0xFFFFFF, colors().selection(), 0.4f)));
 		return b.x() + 6;
 	}
 
@@ -703,7 +743,8 @@ final class Ui {
 	/** {@link #choices}, left-aligned at {@code x}. */
 	static Rect[] segments(GuiGraphicsExtractor g, float x, float y, String[] opts, int chosen, float k, double mx, double my) {
 		float total = choicesWidth(opts, k), base = y + 10 * k + 1.6f;
-		rect(g, x - 3, base, total + 6, hair(g, 0.6f), alpha(highContrast() ? 0x90 : 0x2C, 0xFFFFFF));
+		// the baseline starts 3 gu before the first option and ends with the last one (at the content's right edge)
+		rect(g, x - 3, base, total + 3, hair(g, 0.6f), alpha(highContrast() ? 0x90 : 0x2C, 0xFFFFFF));
 		Rect[] out = new Rect[opts.length];
 		for (int i = 0; i < opts.length; i++) {
 			float w = width(opts[i], STRONG, k);
@@ -744,15 +785,21 @@ final class Ui {
 		for (int i = 0; i < pairs.length; i += 2) x = keycap(g, x, y, pairs[i], pairs[i + 1]);
 	}
 
-	/** Text with a dropdown caret, on a glass backing. Returns the hit box. */
+	/** A dropdown's inner padding, the same before the text and after the caret. */
+	static final float DROP_PAD = 5;
+
+	/** Text with a dropdown caret, on a glass backing; the text starts at {@code x}. Returns the hit box. */
 	static Rect dropdown(GuiGraphicsExtractor g, float x, float y, String label, float k) {
-		return dropdown(g, x - 3, y - 3, width(label, STRONG, k) + 15, label, k, false);
+		return dropdown(g, x - DROP_PAD, y - 3, dropdownWidth(label, k), label, k, false);
 	}
+
+	/** The outer width of {@link #dropdown(GuiGraphicsExtractor, float, float, String, float)} for this label. */
+	static float dropdownWidth(String label, float k) { return width(label, STRONG, k) + 2 * DROP_PAD + 9; }
 
 	static Rect dropdown(GuiGraphicsExtractor g, float x, float y, float w, String label, float k, boolean open) {
 		card(g, x, y, w, 15, open);
-		text(g, fitLabel(label, STRONG, k, w - 14), x + 3, y + 7.5f - 4.5f * k, k, WHITE, STRONG);
-		caret(g, x + w - 6, y + 7.5f, 5, link());
+		text(g, fitLabel(label, STRONG, k, w - 2 * DROP_PAD - 9), x + DROP_PAD, y + 7.5f - 4.5f * k, k, WHITE, STRONG);
+		caret(g, x + w - DROP_PAD - 2.5f, y + 7.5f, 5, link());
 		return new Rect(x, y, w, 15);
 	}
 

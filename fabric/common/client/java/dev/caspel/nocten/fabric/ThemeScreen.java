@@ -76,6 +76,8 @@ public final class ThemeScreen extends Canvas {
 	private String clampNote;
 	private long clampUntil;
 
+	/** The chosen role's swatch x on the thread this frame (the inspector's node points at it). */
+	private float roleX = Float.NaN;
 	private Ui.Rect[] tabBoxes = new Ui.Rect[TABS.length], roleBoxes = new Ui.Rect[Role.values().length], sceneBoxes = new Ui.Rect[SCENES.length];
 	private final List<Ui.Rect> rowBoxes = new ArrayList<>(), sliderBoxes = new ArrayList<>(), menuBoxes = new ArrayList<>(), recentBoxes = new ArrayList<>();
 	private final Ui.Rect[] channelBoxes = new Ui.Rect[3];
@@ -381,7 +383,11 @@ public final class ThemeScreen extends Canvas {
 		backBox = new Ui.Rect(right - 62, by - 3, 64, 14);
 		ring(g, "reset", new Ui.Rect(x + 5.5f, by - 1.5f, 52, 11), zone == BUTTONS && button == 2);
 		ring(g, "back", new Ui.Rect(right - 56, by - 1.5f, 57, 11), zone == BUTTONS && button == 3);
-		if (changed()) Ui.diamond(g, x + w - 6, y + 6, 3.4f, Ui.solid(c.selection())); // unsaved changes
+		if (changed()) { // unsaved changes: a small lit node and the word, after the title
+			float ex = 24 + Ui.width("Theme", Ui.TITLE, Ui.ENTRY) + 8;
+			Ui.diamond(g, ex + 1.7f, 14 + 6.2f, 3.4f, Ui.solid(c.selection()));
+			Ui.text(g, "Edited", ex + 6, 14 + 2.6f, Ui.SMALL, Ui.link(), Ui.STRONG);
+		}
 	}
 
 	private static int roleColor(Themes.Colors c, Role r) {
@@ -412,16 +418,20 @@ public final class ThemeScreen extends Canvas {
 			float lw = Ui.width(label, Ui.STRONG, T);
 			// the chosen role: a larger swatch and a lit name card; the keyboard adds one soft light, never a ring
 			if (on && zone == ROLES && keyboard && Fx.lights()) Fx.glowDiamond(g, x, y, s * 2.4f, Ui.alpha(0.45f, c.selection()));
-			Ui.card(g, x - lw / 2 - 4, y + s / 2 + 1, lw + 8, 12, on); // role names stay readable on a bright sky (audit #03)
+			// role names stay readable on a bright sky (audit #03); the chosen one is white with a lit underline, the
+			// selection language of a chosen tab (not a lit pill)
+			Ui.card(g, x - lw / 2 - 4, y + s / 2 + 1, lw + 8, 12, false);
 			Ui.textCenter(g, label, x, y + s / 2 + 3.2f, T, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			if (on) Ui.underline(g, x - lw / 2, y + s / 2 + 11.2f, lw, 1);
 			roleBoxes[k] = new Ui.Rect(x - 20, y - s / 2 - 2, 40, s + 18);
+			if (on) roleX = x;
 			if (Ui.highContrast()) ring(g, "role" + k, new Ui.Rect(x - s / 2 - 1, y - s / 2 - 1, s + 2, s + 2), zone == ROLES && on);
 		}
 	}
 
 	private void inspector(GuiGraphicsExtractor g, Themes.Colors c, float x, float y) {
 		float w = 142.5f, h = 94.5f;
-		Ui.panel(g, x, y, w, h);
+		Ui.panel(g, x, y, w, h, roleX); // its node points up at the role it edits
 		inspectorBox = new Ui.Rect(x, y, w, h);
 		frosted.add(new float[] {x, y, w, h});
 		Role r = Role.values()[role];
@@ -587,7 +597,7 @@ public final class ThemeScreen extends Canvas {
 			ny += 33;
 		}
 		// the caption never runs past the thumbnails' column (it used to be clipped by the screen edge)
-		String note = "≈ pennant contrast";
+		String note = Ui.fitLabel("Lore pennant contrast", Ui.STRONG, Ui.SMALL, w - 8);
 		Ui.card(g, x, ny, w, 12, false);
 		Ui.text(g, note, x + 4, ny + 2.5f, Ui.SMALL, Ui.dim(), Ui.STRONG);
 	}

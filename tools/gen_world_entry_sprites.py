@@ -229,8 +229,14 @@ def dunes(c, base_low, base_high, amp, spacing, lit, dark, crest, rnd):
     ripple = tuple((dark[i] * 3 + lit[i] * 5) // 8 for i in range(3)) + (255,)
     for x, h in enumerate(heights):
         falling = x + 1 < W and heights[x + 1] > h + 0.05
-        c.column(x, int(h), H, dark if falling else lit)
-        if not falling:
+        c.column(x, int(h), H, lit)
+        if falling:
+            # the shaded face reaches down to the trough it falls into, not to the bottom of the canvas (full-height
+            # dark columns read as tiling seams behind the name, where the dunes are low)
+            end = x
+            while end + 1 < W and heights[end + 1] > heights[end] + 0.05: end += 1
+            c.column(x, int(h), min(H, int(heights[end]) + 2), dark)
+        else:
             c.put(x, int(h), crest)
             for depth in (4, 9, 15):
                 if (x // 3 + depth) % 4: c.put(x, int(h) + depth + (x // 5) % 2, ripple)

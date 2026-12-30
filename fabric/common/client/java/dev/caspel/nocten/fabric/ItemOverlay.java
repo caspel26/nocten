@@ -15,9 +15,11 @@ import net.minecraft.world.item.ItemStack;
  *
  * <p>The cooldown speaks the thread's language. What is left of the wait is a veil swept clockwise from 12 o'clock and
  * clipped to the slot's own shape: the node's diamond for the selected item, a soft rounded tile for every other slot
- * (hotbar, offhand, inventory wells, armour). A thin lit arc runs along that shape's edge over the part still to come
- * and unwinds with it, led by a small diamond. Waits longer than 2 s show the seconds left in the item's top-left
- * corner (the count keeps the bottom right). When the wait ends, the slot gives a short bloom of light in the theme's
+ * (hotbar, offhand, inventory wells, armour). On a tile a thin lit arc runs along its edge over the part still to come
+ * and unwinds with it, led by a small diamond; the selected item has no arc of its own (the knot around it is already
+ * a diamond outline, and a second one inside it read as a double selector): its veil's edge shows the sweep. Waits
+ * longer than 2 s show the seconds left in the item's bottom-left corner, inside the shape and clear of the arc (the
+ * count keeps the bottom right). When the wait ends, the slot gives a short bloom of light in the theme's
  * selection colour (none with Reduced motion). High contrast: an opaque veil, a hard white edge, no glow.
  *
  * <p>Per frame a cooled item costs at most two sprites for the veil, a handful of strokes and one short text; the
@@ -172,7 +174,7 @@ final class ItemOverlay {
 			g.pose().popMatrix();
 		}
 		if (q < 3) Ui.spriteF(g, block[q + 1], 8 - r, 8 - r, 2 * r, 2 * r, shade);
-		arc(g, shape, Math.toRadians(deg), hc, paper, accent);
+		if (!shape.diamond()) arc(g, shape, Math.toRadians(deg), hc, paper, accent);
 	}
 
 	/** The lit arc along the shape's edge from {@code from} (radians, clockwise from 12 o'clock) to the top, led by a diamond. */
@@ -212,12 +214,13 @@ final class ItemOverlay {
 		}
 	}
 
-	/** The seconds left in the icon's top-left corner, in the data face on a dark keyline (readable on any item). */
+	/** The seconds left in the icon's bottom-left corner, in the data face on a dark keyline (readable on any item). */
 	private static void seconds(GuiGraphicsExtractor g, Shape shape, float s, boolean paper, InventoryPalette palette) {
 		int whole = Math.clamp((int) Math.ceil(s - 0.05f), 1, SECONDS.length - 1);
 		String t = SECONDS[whole];
 		if (t == null) t = SECONDS[whole] = whole + "s";
-		float k = 0.62f, x = shape.diamond() ? 1.8f : -0.4f, y = shape.diamond() ? 1.4f : -0.6f;
+		// inside the tile's rounded corner (the arc passes about 1 gu outside the glyphs), level with the count's baseline zone
+		float k = 0.62f, x = 1.6f, y = 9.4f;
 		boolean hc = Ui.highContrast();
 		int key = hc ? 0xFF000000 : Ui.alpha(0xD8, paper ? 0x241F31 : 0x0B0910);
 		for (int d = 0; d < 4; d++) Ui.text(g, t, x + KEY_X[d], y + KEY_Y[d], k, key, Ui.STRONG);

@@ -34,7 +34,7 @@ public final class OnboardingScreen extends Canvas {
 	private static final HotbarLayout.Spacing[] SPACINGS = HotbarLayout.Spacing.values();
 	private static final String[] LAYOUTS = {"Minimal", "Balanced", "Detailed"};
 	private static final String[] LAYOUT_HELP = {"Hotbar, vitals and item info. No compass or map.", "Adds the compass and the minimap. The default.",
-		"Adds FPS, ping, full item info and a stronger active slot."};
+		"Adds FPS and ping, the full item info and Strong selection."};
 	private static final String[] SIZES = {"Auto", "2×", "3×", "4×"};
 
 	private final Settings orig;
@@ -301,7 +301,9 @@ public final class OnboardingScreen extends Canvas {
 
 	private void card(GuiGraphicsExtractor g, Themes.Colors c) {
 		trackSlots();
-		float cw = 300, cx = W / 2, x = cx - cw / 2, y = 30;
+		// 42 gu down: the accent on the card's top edge stays clear of the compass and the coordinates (they stay in view
+		// for the Balanced and Detailed previews)
+		float cw = 300, cx = W / 2, x = cx - cw / 2, y = 42;
 		float p0 = 14;
 		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.BODY, cw - 2 * p0);
 		float bodyH = lines.size() * 10.5f; // at most two lines
@@ -336,7 +338,7 @@ public final class OnboardingScreen extends Canvas {
 		return switch (step) {
 			case 0 -> "Five moods for the same thread. The HUD behind follows your pick, and you can fine-tune it later.";
 			case 1 -> "Choose how much to show and how close the slots sit.";
-			default -> "Try the controls: " + NexusController.slotKeys() + " or scroll to switch slots, " + key + " opens Nexus. This is a preview: nothing runs.";
+			default -> "Switch slots with " + NexusController.slotKeys() + " or the wheel; " + key + " opens Nexus. This is a preview: nothing runs.";
 		};
 	}
 
@@ -407,14 +409,16 @@ public final class OnboardingScreen extends Canvas {
 		String[] sp = {"Compact", "Comfortable", "Airy"};
 		// keyboard focus on a row: the backlight behind it (one cue); the chosen option is lit by its underline
 		for (int k = 1; k <= 3; k++) Ui.backlight(g, x - 4, ry + 4 + (k - 1) * 20, w + 8, 17, anim("rowLight" + k, focusRow == k && keyboard ? 1 : 0, 180, false));
-		label(g, "Spacing", x, ry, focusRow == 1);
-		segmented(g, c, x + 52, ry, sp, spacing, spacingBoxes);
+		// the same names as in Settings > HUD and Accessibility
+		float col = Math.max(52, Ui.width("Hotbar spacing", Ui.STRONG, Ui.BODY) + 10);
+		label(g, "Hotbar spacing", x, ry, focusRow == 1);
+		segmented(g, c, x + col, ry, sp, spacing, spacingBoxes);
 		ry += 20;
-		label(g, "HUD size", x, ry, focusRow == 2);
-		segmented(g, c, x + 52, ry, SIZES, size, sizeBoxes);
+		label(g, "Size", x, ry, focusRow == 2);
+		segmented(g, c, x + col, ry, SIZES, size, sizeBoxes);
 		ry += 20;
 		label(g, "Motion", x, ry, focusRow == 3);
-		segmented(g, c, x + 52, ry, new String[] {"Full", "Reduced"}, reduced ? 1 : 0, motionBoxes);
+		segmented(g, c, x + col, ry, new String[] {"Full", "Reduced"}, reduced ? 1 : 0, motionBoxes);
 	}
 
 	private void tryStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -493,7 +497,8 @@ public final class OnboardingScreen extends Canvas {
 		nextBox = new Ui.Rect(bx, y, bw, 15);
 		Ui.buttonSurface(g, nextBox, true, nextBox.hit(mx, my));
 		Ui.text(g, next, bx + 7, y + 3.8f, Ui.BODY, Ui.solid(c.background()), Ui.TITLE);
-		Ui.text(g, "Enter", bx + bw - 26, y + 4.6f, Ui.SMALL, Ui.alpha(0xB0, c.background()), Ui.STRONG);
+		// the key hint on the lit button: dark enough to read on every theme's highlight (tan on cream in Paper was 2:1)
+		Ui.text(g, "Enter", bx + bw - 26, y + 4.6f, Ui.SMALL, Ui.solid(Ui.mix(c.background(), c.highlight(), 0.28f)), Ui.STRONG);
 		float sw = Ui.width("Skip", Ui.STRONG, Ui.BODY);
 		float sx = bx - 10 - sw;
 		skipBox = new Ui.Rect(sx - 3, y, sw + 6, 15);
@@ -598,7 +603,7 @@ public final class OnboardingScreen extends Canvas {
 
 	private void pickNexus() {
 		nexusPicked = true;
-		nexusResult = NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor)) + " would open now. In the game it does.";
+		nexusResult = NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor)) + " would open now (this is only a preview).";
 	}
 
 	@Override

@@ -462,6 +462,8 @@ public final class SettingsScreen extends Canvas {
 	/** Horizontal offset of the centred 640-gu composition on wide windows. */
 	private float ox;
 	private static final float NAV = 88, GAP = Ui.GUTTER, COL = 290, MARGIN = Ui.MARGIN, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
+	/** The Keys page's key column: caps end on the right edge, "Change" stands this far before it (wider keys push it). */
+	private static final float KEY_COL = 40;
 
 	private float rowsX() { return MARGIN + NAV + GAP; }
 	private float rowsRight() { return rowsX() + COL; }
@@ -533,12 +535,16 @@ public final class SettingsScreen extends Canvas {
 		// Entrance: the header first, then the categories and the rows 25 to 28 ms apart, the help last.
 		float hp = enterFrame(g);
 		Ui.frame(g, "Settings", MARGIN + 4, 12, TOP + CATS.length * 16 + 24);
-		if (!serverPage()) Ui.card(g, rowsX - 4, TOP - 2, COL + 8, LIST_BOTTOM - TOP + 4, false);
-		if (helpW > 60) Ui.card(g, helpX - 6, TOP - 2, helpW + 12, LIST_BOTTOM - TOP + 4, false);
+		// One grid: the search field starts on the list card's left edge, and the help card, the hairline and the scope
+		// dropdown all end on the right margin.
+		float cardX = rowsX - 4;
+		if (!serverPage()) Ui.card(g, cardX, TOP - 2, COL + 8, LIST_BOTTOM - TOP + 4, false);
+		if (helpW > 60) Ui.card(g, helpX - 6, TOP - 2, W - MARGIN - (helpX - 6), LIST_BOTTOM - TOP + 4, false);
 		// Reserve the scope control before sizing the search field on narrower windows.
-		float scopeWidth = Ui.width(serverPage() ? "Per server" : "Applies to " + targetLabel(), Ui.STRONG, Ui.BODY) + 32;
-		float searchWidth = Math.clamp(W - MARGIN - rowsX - scopeWidth, 96, COL);
-		Ui.Rect[] sf = Ui.field(g, rowsX, 9, searchWidth, 17, query, "Search " + searchable() + " settings",
+		float scopeWidth = serverPage() ? Ui.width("Per server", Ui.STRONG, Ui.BODY) + 12
+				: Ui.width("Applies to", Ui.STRONG, Ui.BODY) + 6 + Ui.dropdownWidth(targetLabel(), Ui.BODY) + 12;
+		float searchWidth = Math.clamp(W - MARGIN - cardX - scopeWidth, 96, COL + 8);
+		Ui.Rect[] sf = Ui.field(g, cardX, 9, searchWidth, 17, query, "Search " + searchable() + " settings",
 			zone == SEARCH, caret, selectAll, Ui.BODY);
 		searchBox = sf[0];
 		clearBox = sf[1];
@@ -550,9 +556,9 @@ public final class SettingsScreen extends Canvas {
 			Ui.textRight(g, "Per server", W - MARGIN, 13.6f, Ui.BODY, Ui.link(), Ui.STRONG);
 		} else {
 			String tl = targetLabel();
-			float pw = Ui.width(tl, Ui.STRONG, Ui.BODY) + 9;
-			Ui.text(g, "Applies to", W - MARGIN - pw - 6 - Ui.width("Applies to", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-			profileBox = Ui.dropdown(g, W - MARGIN - pw, 13.6f, tl, Ui.BODY);
+			float pw = Ui.dropdownWidth(tl, Ui.BODY), px = W - MARGIN - pw;
+			Ui.text(g, "Applies to", px - 6 - Ui.width("Applies to", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+			profileBox = Ui.dropdown(g, px + Ui.DROP_PAD, 13.6f, tl, Ui.BODY);
 			ring(g, "scope", profileBox, zone == SCOPE);
 		}
 		leave(g, hp);
@@ -584,8 +590,13 @@ public final class SettingsScreen extends Canvas {
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
 		if (shown.isEmpty()) {
 			Ui.text(g, Ui.fitLabel("Nothing matches \"" + query + "\".", Ui.STRONG, Ui.BODY, COL - 16), rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
-			Ui.paragraph(g, "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates. Esc clears the search.",
-				rowsX + 8, TOP + 19, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
+			// the tip goes in the help column when there is one (it stood empty), else under the message
+			String tip = "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates.";
+			if (helpW > 60) {
+				float y = Ui.paragraph(g, "No results", helpX, TOP + 8, Ui.H1, helpW, 14, Ui.WHITE, Ui.TITLE) + 4;
+				Ui.hairline(g, helpX, y, helpW);
+				Ui.paragraph(g, tip, helpX, y + Ui.PAD, Ui.BODY, helpW, 12, Ui.dim(), Ui.STRONG);
+			} else Ui.paragraph(g, tip, rowsX + 8, TOP + 19, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
 		// the list ends above the HUD (pennant, hearts and hotbar stay visible and untouched under the veil)
 		float rowHeight = serverPage() ? 52 : ROW_H;
@@ -629,8 +640,7 @@ public final class SettingsScreen extends Canvas {
 			String address = serverAddresses.get(r);
 			if (address != null && serverPage()) {
 				serverCards().identity(g, address, lx, cy - 19, 174);
-				// the chosen profile is lit in the choice below; the chips are quiet facts with their icons
-				Ui.chip(g, serverCards().profile(address), right - 84, cy - 9, 84, false, "shift");
+				// the chosen profile is lit in the choice below (no chip repeating it); the last visit is a quiet fact
 				Ui.chip(g, serverCards().last(address), lx, cy + 12, 112, false, "clock");
 			} else if (address != null) {
 				serverCards().icon(g, address, lx, cy - 7, 14);
@@ -655,9 +665,9 @@ public final class SettingsScreen extends Canvas {
 				}
 				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f + (serverPage() ? 12 : 0), r.opts(), r.chosen().getAsInt(), address == null && r.opts().length < 6 ? 1f : Ui.BODY, mx, my);
 				case CYCLE -> {
+					// no box (no outlines, like the segments): dim arrows around the lit value, ending on the right edge
 					String v = r.value().get();
 					float vw = Ui.width(v, Ui.STRONG);
-					Ui.card(g, right - vw - 26, cy - 8, vw + 30, 16, false);
 					Ui.text(g, "←", right - vw - 22, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
 					Ui.textRight(g, v, right - 12, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					Ui.textRight(g, "→", right, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
@@ -669,13 +679,18 @@ public final class SettingsScreen extends Canvas {
 					box = new Ui.Rect(right - Ui.width(v, Ui.STRONG) - 4, cy - 8, Ui.width(v, Ui.STRONG) + 8, 16);
 				}
 				case KEY -> {
-					boolean wait = listening == r;
+					// caps right-aligned on the edge, measured at their own size; "Change" in a fixed column before them
+					// (it moved with each key's width); an unbound action is dim italic text, not a key
+					boolean wait = listening == r, unbound = !wait && r.key() != null && r.key().isUnbound();
 					String v = wait ? "Press a key" : r.value().get();
-					float vw = Ui.width(v, Ui.STRONG);
+					float kw = wait || unbound ? Ui.width(v, Ui.STRONG, Ui.SMALL) : Ui.width(v, Ui.STRONG, Ui.SMALL) + 6;
 					if (wait) Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.link(), Ui.STRONG);
-					else Ui.keycap(g, right - vw - 6, cy - 3.6f, v, null);
-					if (!wait) Ui.textRight(g, "Change", right - vw - 14, cy - 4.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
-					box = new Ui.Rect(right - vw - 50, cy - 8, vw + 50, 16);
+					else if (unbound) Ui.textRight(g, v, right, cy - 3.6f, Ui.SMALL, Ui.dim(), Ui.STRONG.withItalic(true));
+					else Ui.keycap(g, right - kw, cy - 3.6f, v, null);
+					float changeRight = right - Math.max(KEY_COL, kw) - 8;
+					if (!wait) Ui.textRight(g, "Change", changeRight, cy - 4.4f, Ui.BODY, Ui.dim(), Ui.STRONG);
+					float bw = right - changeRight + Ui.width("Change", Ui.STRONG, Ui.BODY) + 4;
+					box = new Ui.Rect(right - bw, cy - 8, bw + 2, 16);
 				}
 				case NOTE -> { }
 			}
@@ -730,7 +745,7 @@ public final class SettingsScreen extends Canvas {
 		}
 		leave(g, hlp);
 		// Keys hint, by input device (audit #11).
-		String hint = keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z to undo";
+		String hint = !query.isEmpty() ? "Esc clears the search" : keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z to undo";
 		float hintIn = Fx.fade(reveal(0, 200, 0, 260));
 		Ui.chip(g, hint, MARGIN, H - 12, W - 2 * MARGIN, false);
 		Fx.restore(hintIn);

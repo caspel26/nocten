@@ -34,7 +34,7 @@ import net.minecraft.server.packs.repository.PackRepository;
  * options.txt are never edited.
  *
  * <p>Three states are kept apart (audit #31): pointing at a diamond is a <b>preview</b> (labelled so); clicking edits
- * a <b>draft</b> ("3 changes pending", Undo, Discard); only <b>Apply &amp; reload</b> saves it and reloads, and the mix
+ * a <b>draft</b> ("3 changes pending", Undo, Discard); only <b>Apply and reload</b> saves it and reloads, and the mix
  * counts as applied once that reload succeeded (#05). A failed reload keeps the previous mix and offers Retry, Restore
  * previous and Details. Leaving with pending changes asks first.
  *
@@ -447,7 +447,7 @@ public final class PrismScreen extends Canvas {
 		if (holding()) { // "Hold to see the world": say whether the world shows the draft yet
 			if (PrismRuntime.needsReload(draft)) {
 				String s = changes() > 0 || PrismRuntime.needsReload(draft) ? "The world still shows " + (PrismRuntime.applied() == null ? "your own packs" : PrismRuntime.applied().name())
-					+ ". Apply & reload to see the new mix." : null;
+					+ ". Apply and reload to see the new mix." : null;
 				if (s != null) {
 					float w = Ui.width(s, Ui.STRONG, Ui.BODY) + 16;
 					Ui.panel(g, W / 2 - w / 2, 12, w, 16);
@@ -551,7 +551,10 @@ public final class PrismScreen extends Canvas {
 			Ui.rect(g, kx, 86.6f, kw, 1.4f, Ui.alpha(0x90, c.structure()));
 		}
 		if (n > 0 && !cols.getLast().server()) {
-			Ui.chip(g, "Server pack · none", trackEnd + 5, 72, 76, false);
+			// no server pack: a quiet placeholder column head, in the same two lines as the packs' heads
+			float sx = trackEnd + 5 + 38;
+			Ui.textCenter(g, "Server pack", sx, 62.4f, T, Ui.dim(), Ui.STRONG);
+			Ui.textCenter(g, "None", sx, 72f, Ui.SMALL, Ui.alpha(0.7f, Ui.dim()), Ui.STRONG);
 		}
 		// Pinned: asset names on the left, what you see on the right.
 		for (int k = 0; k < KINDS.length; k++) {
@@ -600,7 +603,7 @@ public final class PrismScreen extends Canvas {
 		x += sw + 12;
 		String srv = PrismRuntime.server();
 		boolean onServer = srv != null && draft.name().equals(PrismRuntime.store().server(srv));
-		float hw = Ui.width("Hold to see the world", Ui.STRONG, T);
+		float hw = Ui.keycapsWidth("H", "Hold to see the world");
 		serverBox = null;
 		if (srv != null) {
 			x += Ui.text(g, "Mix applies to", x, 45.4f, T, Ui.dim(), Ui.STRONG) + 6;
@@ -608,7 +611,7 @@ public final class PrismScreen extends Canvas {
 			serverBox = Ui.dropdown(g, x, 45.4f, scope, T);
 			ring(g, "server", serverBox, zone == HEADER && item == 2);
 		} else scopeOpen = false;
-		Ui.text(g, "Hold to see the world", right - hw, 45.4f, T, Ui.link(), Ui.STRONG);
+		Ui.keycap(g, right - hw, 45.4f, "H", "Hold to see the world");
 		holdBox = new Ui.Rect(right - hw - 3, 42, hw + 6, 14);
 		ring(g, "hold", holdBox, zone == HEADER && item == 3);
 	}
@@ -652,7 +655,7 @@ public final class PrismScreen extends Canvas {
 		if (reloading) Ui.textRight(g, "Reloading… edits wait until it ends", right, uy, T, Ui.dim(), Ui.STRONG);
 		else if (scanning()) Ui.textRight(g, "Scanning packs…", right, uy, T, Ui.dim(), Ui.STRONG);
 		else if (changes > 0 || PrismRuntime.needsReload(draft)) {
-			String s = "Apply & reload";
+			String s = "Apply and reload";
 			float w = Ui.width(s, Ui.STRONG, T) + 14, x = right - w;
 			applyBox = new Ui.Rect(x, uy - 3.5f, w, 14);
 			Ui.buttonSurface(g, applyBox, true, applyBox.hit(mx, my));
@@ -729,7 +732,10 @@ public final class PrismScreen extends Canvas {
 			Ui.text(g, labels[i], x, y, Ui.SMALL, Ui.dim(), Ui.STRONG);
 			float mx0 = x - 6, my0 = y + 3.4f;
 			switch (i) {
-				case 0 -> Ui.diamondRing(g, mx0, my0, 8, Ui.focusColor());
+				case 0 -> { // focus is a light, like the grid's own focus: a soft glow behind the ring
+					if (Fx.lights()) Fx.glowDiamond(g, mx0, my0, 18, Ui.alpha(0.4f, c.selection()));
+					Ui.diamondRing(g, mx0, my0, 8, Ui.focusColor());
+				}
 				case 1 -> { Ui.diamond(g, mx0, my0, 6, Ui.solid(c.structure())); Ui.diamondRing(g, mx0, my0, 6, Ui.WHITE); }
 				case 2 -> { Ui.diamond(g, mx0, my0, 4.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.5f))); Ui.diamondRing(g, mx0, my0, 4.4f, Ui.alpha(0xE0, 0xFFFFFF)); }
 				default -> { }
@@ -837,7 +843,7 @@ public final class PrismScreen extends Canvas {
 		toast("Changes discarded", () -> undoStep());
 	}
 
-	/** Apply & reload: the draft is saved under its preset name, then the client reloads with it. */
+	/** Apply and reload: the draft is saved under its preset name, then the client reloads with it. */
 	private void apply() {
 		if (PrismRuntime.reloading()) return;
 		Fx.sound(Fx.Sound.APPLY);
@@ -945,7 +951,7 @@ public final class PrismScreen extends Canvas {
 			redo.clear();
 			rebuild();
 		};
-		if (changes() > 0) modal("Switch preset?", changes() + " pending changes to " + draft.name() + " would be lost.",
+		if (changes() > 0) modal("Switch preset?", (changes() == 1 ? "1 pending change" : changes() + " pending changes") + " to " + draft.name() + " would be lost.",
 			new String[] {"Discard and switch", "Continue editing"}, k -> { if (k == 0) go.run(); });
 		else go.run();
 	}
@@ -983,7 +989,7 @@ public final class PrismScreen extends Canvas {
 	private void leave() {
 		if (changes() == 0) { super.onClose(); return; }
 		modal("Apply your changes?", changes() + (changes() == 1 ? " change" : " changes") + " to " + draft.name() + (changes() == 1 ? " is" : " are") + " not applied yet.",
-			new String[] {"Apply & reload", "Discard", "Continue editing"}, i -> {
+			new String[] {"Apply and reload", "Discard", "Continue editing"}, i -> {
 				if (i == 0) { apply(); super.onClose(); }
 				else if (i == 1) { draft = saved; super.onClose(); }
 			});

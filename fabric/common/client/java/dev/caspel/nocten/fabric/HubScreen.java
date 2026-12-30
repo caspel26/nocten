@@ -46,6 +46,8 @@ public final class HubScreen extends Canvas {
 	private final List<Item> items = new ArrayList<>();
 	private final List<Ui.Rect> boxes = new ArrayList<>();
 	private final List<Float> rows = new ArrayList<>();
+	/** Where each entry's text (with its hint) ends this frame, in gu (the description stands just after it). */
+	private float[] rowEnd = new float[32];
 	private int selected;
 	private double diamondY = -1, diamondV;
 	/** When the focused entry last changed (descriptions appear after 350 ms, audit #36). */
@@ -224,7 +226,7 @@ public final class HubScreen extends Canvas {
 
 	private static String echoHint() {
 		int n = NoctenState.echo().size();
-		return n == 0 ? "Nothing yet" : n + (n == 1 ? " session" : " sessions");
+		return n == 0 ? "None yet" : n + (n == 1 ? " session" : " sessions");
 	}
 
 	/** ui/02: a calm dark side under the rail that fades out where the world turns sharp; drawn under the HUD. */
@@ -311,6 +313,7 @@ public final class HubScreen extends Canvas {
 		float slide = exiting && travel ? -12 * (float) Ease.inCubic(exitP) : 0;
 		float mainLight = anim("mainLight", cur.kind() != Kind.SMALL ? 1 : 0, 200, false) * (exiting ? 1 : reveal(0, 140, 0, 260));
 		Ui.backlight(g, RAIL_X + 0.5f, bandY, BAND_W + 20, 22, mainLight * part(1 + selected));
+		if (rowEnd.length < items.size()) rowEnd = new float[items.size()];
 		for (int i = 0; i < items.size(); i++) {
 			Item it = items.get(i);
 			Ui.Rect b = boxes.get(i);
@@ -331,16 +334,18 @@ public final class HubScreen extends Canvas {
 				Ui.glyph(g, iconFor(it.label()), ICON_X - ICON / 2 + dx, cy - 0.4f, ICON, lit, it.enabled());
 				float w = Ui.text(g, it.label(), x, cy - 6.2f * k / Ui.H1, k, col, Ui.TITLE);
 				String hint = it.hint().get();
-				if (group != null && hint != null) {
-					if ("Esc".equals(hint)) Ui.keycap(g, x + w + 6, cy - 3.4f, hint, null);
-					else Ui.chip(g, hint, x + w + 6, cy, Math.max(32, W - x - w - 16), false);
-				} else if (hint != null) Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
+				float end = x + w;
+				if ("Esc".equals(hint)) end = Ui.keycap(g, x + w + 6, cy - 3.4f, hint, null) - 3; // a key, as everywhere else
+				else if (group != null && hint != null) end = x + w + 6 + Ui.chip(g, hint, x + w + 6, cy, Math.max(32, W - x - w - 16), false);
+				else if (hint != null) end = x + w + 6 + Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
+				rowEnd[i] = end;
 			} else {
 				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
 				float sl = anim("small" + i, on ? 1 : 0, 180, false);
 				Ui.backlight(g, b.x() + 2 + dx, cy, b.w() + 10, 15, sl);
 				Ui.glyph(g, iconFor(it.label()), b.x() + 2 + dx, cy - 0.2f, SMALL_ICON, lit, it.enabled());
 				Ui.text(g, it.label(), b.x() + 2 + SMALL_TEXT + dx, cy - 4f, Ui.BODY, col, Ui.STRONG);
+				rowEnd[i] = b.x() + b.w();
 			}
 			Fx.restore(prev);
 		}
@@ -349,10 +354,10 @@ public final class HubScreen extends Canvas {
 		long held = Fx.millis() - focusSince;
 		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty() && !exiting) {
 			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / 160f);
-			// beside the focused row, so the eye does not have to travel to the foot of the rail
-			float fy = rows.get(selected) - 10 + (Fx.travel() ? (1 - a) * 3 : 0);
+			// beside the focused row, 12 gu after its text, its node level with the row (it pointed at the sky)
+			float fx = rowEnd[selected] + 12 + (Fx.travel() ? (1 - a) * 3 : 0);
 			float prevA = Fx.fade(a);
-			Ui.tooltip(g, about, RAIL_X + BAND_W + 2, fy, 170, 1f, W);
+			Ui.tooltipBeside(g, about, fx, rows.get(selected), 170, 1f, W);
 			Fx.restore(prevA);
 		}
 		if (!exiting) narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
@@ -390,17 +395,23 @@ public final class HubScreen extends Canvas {
 	private void layout() {
 		boxes.clear();
 		rows.clear();
-		float y = 40, x = TEXT_X;
+		float y = 40;
 		Kind prev = null;
 		boolean first = true;
+		// the small links stand in a fixed grid of two columns (they wrapped 3 / 1 / 2), the second column after the
+		// widest link of the first
+		float start = ICON_X - SMALL_ICON / 2, col = 0;
+		int k = 0;
+		for (Item it : items) if (it.kind() == Kind.SMALL && k++ % 2 == 0) col = Math.max(col, SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4);
+		k = 0;
 		for (Item it : items) {
 			if (it.kind() == Kind.SMALL) {
 				float w = SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4;
-				float start = ICON_X - SMALL_ICON / 2;
-				if (prev != Kind.SMALL) { y += 24.5f; x = start; }
-				else if (it.breakBefore() || x + w > start + 200) { y += 15; x = start; }
+				if (prev != Kind.SMALL) { y += 24.5f; k = 0; }
+				else if (k % 2 == 0) y += 15;
+				float x = start + (k % 2 == 0 ? 0 : col + 10);
 				boxes.add(new Ui.Rect(x - 2, y - 7, w, 14));
-				x += w + 6; // 10 gu between links (the box already holds 4)
+				k++;
 			} else {
 				if (!first) y += prev == null ? 0 : prev == Kind.SMALL ? 25.5f : (items.indexOf(it) == 1 ? 26.5f : 20.5f);
 				boxes.add(new Ui.Rect(RAIL_X, y - 10, BAND_W, 20));

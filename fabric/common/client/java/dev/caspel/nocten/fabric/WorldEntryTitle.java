@@ -59,8 +59,14 @@ final class WorldEntryTitle {
 	private String key, name, caption, title;
 	private float[] advance = new float[0];
 	private Kind kind;
-	private boolean night;
+	private boolean night, rain, thunder;
 	private long start;
+	/**
+	 * The bottom of the compass block (strip, coordinates and the focused marker's label) in gu from the top of the
+	 * screen, set by the HUD each frame before the card draws; negative infinity when the compass is hidden. The cave's
+	 * ceiling hangs below it.
+	 */
+	static float compassFloor = Float.NEGATIVE_INFINITY;
 
 	private static final int SIMPLE_MS = 4200, FULL_MS = 5200;
 
@@ -93,14 +99,18 @@ final class WorldEntryTitle {
 			name = Component.translatableWithFallback("biome." + id.getNamespace() + "." + id.getPath(),
 				SettingsScreen.cap(id.getPath().replace('_', ' '))).getString();
 			String world = Waypoints.dimensionName(Waypoints.dimension(level)).toUpperCase(Locale.ROOT);
-			caption = world.codePoints().mapToObj(Character::toString).collect(java.util.stream.Collectors.joining(" "));
 			title = name.toUpperCase(Locale.ROOT);
+			// no caption that only repeats the name ("END" over "THE END"): the rules then meet in the middle
+			caption = title.contains(world) ? "" : world.codePoints().mapToObj(Character::toString).collect(java.util.stream.Collectors.joining(" "));
 			advance = new float[0];
 			kind = classify(level, pos, biome, id.getPath());
 			long time = Math.floorMod(level.getOverworldClockTime(), 24000L);
 			night = level.dimension() == Level.OVERWORLD && time >= 13000 && time < 23000;
 			start = now;
 		}
+		// the weather is read every frame: a shower that starts or stops during the card hides or brings back the sun
+		rain = level.dimension() == Level.OVERWORLD && level.isRaining();
+		thunder = rain && level.isThundering();
 		long age = now - start;
 		boolean contrast = Ui.highContrast();
 		if (mode == WorldEntry.FULL && !contrast) {
@@ -150,8 +160,11 @@ final class WorldEntryTitle {
 
 	// ---- Full: the title card ----
 
-	/** Card y (the caption's top) and the bottom of the canvas of art: its ground lies just under the lower rule. */
-	private static final float CARD_Y = 44, BAND_BOTTOM = 46;
+	/**
+	 * Card y (the caption's top) and the bottom of the canvas of art: its ground lies under the lower rule, and the
+	 * tallest things in the middle stop 3 gu short of it (the rule never runs through the scenery).
+	 */
+	private static final float CARD_Y = 44, BAND_BOTTOM = 49;
 	private static final int RED = 0xFF4D63, BLUE = 0x4DA8FF;
 	/** With Reduced motion the art is shown as it stands at this point of the card (fully built, nothing moving). */
 	private static final int HOLD = 2600;
@@ -384,6 +397,10 @@ final class WorldEntryTitle {
 
 	private int px;
 	private float artK, vis;
+	/** Art rows the cave's ceiling is lowered by this frame (to clear the compass block). */
+	private int drop;
+	/** The art row just above the caption, and the row under which nothing hangs at the sides (above the ground). */
+	private static final int CAPTION_ROW = (int) (Art.H - BAND_BOTTOM) - 1, HANG_ROW = 61;
 	// the run of columns waiting to be drawn as one quad (columns in the same state merge)
 	private int runX0 = -1, runX1, runY0, runY1, runV, runArgb;
 
@@ -411,7 +428,8 @@ final class WorldEntryTitle {
 		float drift = motion ? t / (float) FULL_MS : 0, sec = motion ? t / 1000f : HOLD / 1000f;
 		float sky = motion ? 1 - Ui.ease((t - (OUT + 380)) / 600f) : 1;
 		boolean dark = night && kind != Kind.CAVE;
-		int land = night ? NIGHT_TINT : 0xFFFFFF;
+		// a grey day dims the land a little, a storm a little more
+		int land = night ? NIGHT_TINT : thunder ? STORM_TINT : rain ? RAIN_TINT : 0xFFFFFF;
 		switch (kind) {
 			case FOREST -> {
 				sky(g, t, sec, drift, sky, true);
@@ -445,7 +463,18 @@ final class WorldEntryTitle {
 				drawSprite(g, Art.DRAGON, -60 + Math.max(0, t - 1200) * 0.065f, 1 + bob(sec, 0.5f, 1), 0.9f * sky);
 				layers(g, Art.END, t, drift, 0xFFFFFF, false);
 			}
-			case CAVE -> { layers(g, Art.CAVE, t, drift, 0xFFFFFF, true); drips(g, t, sec, sky); }
+			case CAVE -> {
+				// the ceiling hangs below the compass and the coordinates when it would cover them
+				float biomeDy = (float) NoctenState.offsets().get("biome").dy();
+				float clear = compassFloor - biomeDy - CARD_Y; // in card gu
+				drop = clear == Float.NEGATIVE_INFINITY ? 0 : Math.clamp((int) Math.ceil((clear - top) / artK), 0, CAPTION_ROW);
+				layers(g, Art.CAVE, t, drift, 0xFFFFFF, true);
+				g.pose().pushMatrix();
+				g.pose().translate(0, drop); // the drops fall from the lowered teeth
+				drips(g, t, sec, sky);
+				g.pose().popMatrix();
+				drop = 0;
+			}
 		}
 		if (dark && kind != Kind.FOREST && kind != Kind.END && kind != Kind.NETHER) fireflies(g, t, sec);
 		g.pose().popMatrix();
@@ -469,12 +498,15 @@ final class WorldEntryTitle {
 	private float edge(float x) { return Ui.ease((vis - Math.abs(x - Art.W / 2f)) / FADE); }
 
 	/** A sprite at art pixel (x, y), x rounded to whole screen pixels, faded where the canvas ends. */
-	private void drawSprite(GuiGraphicsExtractor g, int[] r, float x, int y, float a) {
+	private void drawSprite(GuiGraphicsExtractor g, int[] r, float x, int y, float a) { drawSprite(g, r, x, y, a, 0xFFFFFF); }
+
+	/** {@link #drawSprite}, multiplied by {@code rgb} (grey rain clouds). */
+	private void drawSprite(GuiGraphicsExtractor g, int[] r, float x, int y, float a, int rgb) {
 		a *= edge(x + r[2] / 2f);
 		if (a <= 0.004f) return;
 		g.pose().pushMatrix();
 		g.pose().translate(snapped(x), 0);
-		Art.blit(g, r[0], r[1], r[2], r[3], 0, y, Ui.alpha(Math.min(1, a), 0xFFFFFF));
+		Art.blit(g, r[0], r[1], r[2], r[3], 0, y, Ui.alpha(Math.min(1, a), rgb));
 		g.pose().popMatrix();
 	}
 
@@ -508,12 +540,17 @@ final class WorldEntryTitle {
 	 */
 	private void rise(GuiGraphicsExtractor g, int layer, Build b, long t, float shift, float alpha, int multiply, boolean down) {
 		int v = layer * Art.H;
+		int lowered = down ? drop : 0;
 		g.pose().pushMatrix();
-		g.pose().translate(-shift, 0);
+		g.pose().translate(-shift, lowered);
 		for (int c = 0; c < Art.CHUNKS; c++) {
 			int i = layer * Art.CHUNKS + c, top = Art.TOP[i], bottom = Art.BOTTOM[i];
-			if (top >= bottom) continue;
 			float centre = c * Art.CH + Art.CH / 2f, d = Math.min(1, Math.abs(centre - Art.W / 2f) / (Art.W / 2f));
+			if (lowered > 0) { // a lowered ceiling stops above the caption in the middle, above the ground at the sides
+				float side = Ui.ease((Math.abs(centre - Art.W / 2f) - 104) / 56f);
+				bottom = Math.min(bottom, Math.round(CAPTION_ROW + (HANG_ROW - CAPTION_ROW) * side) - lowered);
+			}
+			if (top >= bottom) continue;
 			float up = easeOut((t - b.in() - d * b.spread()) / (float) b.dur());
 			float sink = easeIn((t - b.out() - (1 - d) * b.outSpread()) / (float) b.outDur());
 			float p = up * (1 - sink);
@@ -522,7 +559,7 @@ final class WorldEntryTitle {
 			float a = alpha * edge(centre - shift) * Math.min(1, 0.35f + p);
 			if (a <= 0.004f) continue;
 			int argb = Ui.alpha(a, multiply);
-			if (rows >= bottom - top) column(g, c * Art.CH, c * Art.CH + Art.CH, 0, Art.H, v, argb);
+			if (rows >= bottom - top) column(g, c * Art.CH, c * Art.CH + Art.CH, 0, lowered > 0 ? bottom : Art.H, v, argb);
 			else if (down) column(g, c * Art.CH, c * Art.CH + Art.CH, top, top + rows, v, argb);
 			else column(g, c * Art.CH, c * Art.CH + Art.CH, bottom - rows, bottom, v, argb);
 		}
@@ -546,24 +583,39 @@ final class WorldEntryTitle {
 		runX0 = -1;
 	}
 
-	/** The sky of an Overworld scene: the sun (and clouds drifting in) by day, the moon and stars blinking in by night. */
+	/**
+	 * The sky of an Overworld scene: the sun (and clouds drifting in) by day, the moon and stars blinking in by night.
+	 * The sun and the moon stand well right of the middle, clear of the compass. In rain there is no sun, moon or star:
+	 * grey clouds drift in over every scene instead (darker in a thunderstorm).
+	 */
 	private void sky(GuiGraphicsExtractor g, long t, float sec, float drift, float sky, boolean clouds) {
 		float rise = easeOut((t - 850) / 900f), set = motion() ? easeIn((t - (OUT + 300)) / 700f) : 0;
 		int y = Math.round(12 * (1 - rise) + 10 * set);
 		float a = Math.min(1, rise * 1.6f) * (1 - set);
+		if (rain) {
+			int grey = thunder ? 0x7C8394 : 0xB4BAC8;
+			drawSprite(g, Art.CLOUD, -40 + 104 * easeOut((t - 700) / 1500f) + 12 * drift, 8, 0.85f * sky, grey);
+			drawSprite(g, Art.CLOUD, SKY_X - 14 + 6 * drift, 4 + y, 0.8f * a * sky, grey);
+			drawSprite(g, Art.CLOUD, Art.W + 4 - 92 * easeOut((t - 1050) / 1500f) - 8 * drift, 18, 0.7f * sky, grey);
+			return;
+		}
 		if (night) {
 			stars(g, t, sec, sky, motion());
-			Fx.glow(g, 266, 12 + y, 34, 34, Ui.alpha(0.2f * a, 0xD8E4FF));
-			drawSprite(g, Art.MOON, 256 - 3 * drift, 2 + y, a);
+			Fx.glow(g, SKY_X + 10, 12 + y, 34, 34, Ui.alpha(0.2f * a, 0xD8E4FF));
+			drawSprite(g, Art.MOON, SKY_X - 3 * drift, 2 + y, a);
 		} else {
-			Fx.glow(g, 268, 14 + y, 44, 44, Ui.alpha(0.22f * a, 0xFFE0A0));
-			drawSprite(g, Art.SUN, 256 - 3 * drift, 2 + y, 0.95f * a);
+			Fx.glow(g, SKY_X + 12, 14 + y, 44, 44, Ui.alpha(0.22f * a, 0xFFE0A0));
+			drawSprite(g, Art.SUN, SKY_X - 3 * drift, 2 + y, 0.95f * a);
 			if (clouds) {
 				drawSprite(g, Art.CLOUD, -40 + 104 * easeOut((t - 900) / 1500f) + 12 * drift, 9, 0.72f * sky);
 				drawSprite(g, Art.CLOUD, Art.W + 4 - 92 * easeOut((t - 1250) / 1500f) - 8 * drift, 20, 0.55f * sky);
 			}
 		}
 	}
+
+	/** Where the sun and the moon stand, in art pixels: about 110 right of the middle, out past the compass's SW label. */
+	private static final int SKY_X = 292;
+	private static final int RAIN_TINT = 0xD2D6E0, STORM_TINT = 0xB0B6C6;
 
 	private static boolean motion() { return Fx.travel(); }
 

@@ -173,8 +173,9 @@ public final class Waypoints {
 
 	/** Coordinates of the other side of a Nether portal, for the hint under the minimap and in the list. */
 	static String otherSide(String dim, int x, int z) {
-		if ("minecraft:the_nether".equals(dim)) return "Overworld " + MapMath.toOverworld(x) + ", " + MapMath.toOverworld(z);
-		if ("minecraft:overworld".equals(dim)) return "Nether " + MapMath.toNether(x) + ", " + MapMath.toNether(z);
+		// spaced like the coordinates everywhere else (no comma)
+		if ("minecraft:the_nether".equals(dim)) return "Overworld " + MapMath.toOverworld(x) + "  " + MapMath.toOverworld(z);
+		if ("minecraft:overworld".equals(dim)) return "Nether " + MapMath.toNether(x) + "  " + MapMath.toNether(z);
 		return null;
 	}
 }

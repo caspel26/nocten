@@ -327,6 +327,13 @@ class MinimapTest {
 			for (int i = 0; i < Waypoint.COLOURS; i++) seen.add(MapShade.waypointColour(i, t.colors()));
 			assertEquals(Waypoint.COLOURS, seen.size(), t.name());
 			assertEquals(MapShade.waypointColour(1, t.colors()), MapShade.waypointColour(7, t.colors()));
+			// distinct to the eye, not only to the bit: no two swatches nearly the same colour (Thread and Glow were)
+			for (int i = 0; i < Waypoint.COLOURS; i++)
+				for (int j = i + 1; j < Waypoint.COLOURS; j++) {
+					int a = MapShade.waypointColour(i, t.colors()), b = MapShade.waypointColour(j, t.colors());
+					double dr = ((a >> 16) & 255) - ((b >> 16) & 255), dg = ((a >> 8) & 255) - ((b >> 8) & 255), db = (a & 255) - (b & 255);
+					assertTrue(Math.sqrt(dr * dr + dg * dg + db * db) > 30, t.name() + ": " + MapShade.COLOUR_NAMES[i] + " vs " + MapShade.COLOUR_NAMES[j]);
+				}
 		}
 	}
 

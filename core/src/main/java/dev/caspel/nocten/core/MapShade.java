@@ -122,19 +122,22 @@ public final class MapShade {
 		return 0.2126 * ((rgb >> 16) & 255) + 0.7152 * ((rgb >> 8) & 255) + 0.0722 * (rgb & 255);
 	}
 
-	/** Fixed waypoint colours next to the theme's three: coral, teal and amber. */
-	public static final int CORAL = 0xFF7F6E, TEAL = 0x4FD6C6, AMBER = 0xFFC45E;
-	public static final String[] COLOUR_NAMES = {"Thread", "Light", "Glow", "Coral", "Teal", "Amber"};
+	/**
+	 * Fixed waypoint colours next to the theme's two: sky, coral, teal and amber. Sky took the place of the theme's
+	 * highlight ("Glow"), which was almost the thread's own colour in several themes.
+	 */
+	public static final int SKY = 0x7FB8FF, CORAL = 0xFF7F6E, TEAL = 0x4FD6C6, AMBER = 0xFFC45E;
+	public static final String[] COLOUR_NAMES = {"Thread", "Light", "Sky", "Coral", "Teal", "Amber"};
 
 	/**
-	 * The six waypoint colours: the theme's structure (thread), selection and highlight, then coral, teal and amber.
-	 * The theme's colours follow theme changes, so a waypoint keeps its place in the palette, not a fixed RGB.
+	 * The six waypoint colours: the theme's structure (thread) and selection, then sky, coral, teal and amber. The
+	 * theme's colours follow theme changes, so a waypoint keeps its place in the palette, not a fixed RGB.
 	 */
 	public static int waypointColour(int index, Themes.Colors c) {
 		return switch (Math.floorMod(index, Waypoint.COLOURS)) {
 			case 0 -> c.structure();
 			case 1 -> c.selection();
-			case 2 -> mix(c.highlight(), 0xFFFFFF, 0.18);
+			case 2 -> SKY;
 			case 3 -> CORAL;
 			case 4 -> TEAL;
 			default -> AMBER;
