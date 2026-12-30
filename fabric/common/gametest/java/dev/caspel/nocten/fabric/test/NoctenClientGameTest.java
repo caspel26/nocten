@@ -942,8 +942,20 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				context.takeScreenshot("spacing-" + sv.name().toLowerCase(java.util.Locale.ROOT) + "-" + r[0] + "x" + r[1] + "-s" + r[2]);
 			}
 		}
-		// Nexus and HUD Studio follow the spacing
 		size(context, 1920, 1080, 3);
+		var before = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features());
+		cmd(sp, "item replace entity @p armor.head with minecraft:iron_helmet");
+		cmd(sp, "item replace entity @p armor.legs with minecraft:iron_leggings");
+		for (var layout : dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.values()) {
+			prof(context, p -> p.withFeatures(before.withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE)
+					.withEquipment(true).withOffhand(true).withFullEquipmentSet(true).withEquipmentLayout(layout)));
+			lore(context);
+			context.takeScreenshot("equipment-layout-" + layout.name().toLowerCase(java.util.Locale.ROOT));
+		}
+		cmd(sp, "item replace entity @p armor.head with minecraft:air");
+		cmd(sp, "item replace entity @p armor.legs with minecraft:air");
+		prof(context, p -> p.withFeatures(before));
+		// Nexus and HUD Studio follow the spacing
 		prof(context, p -> p.withFeatures(p.features().withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.AIRY)));
 		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
 		context.waitTicks(4);

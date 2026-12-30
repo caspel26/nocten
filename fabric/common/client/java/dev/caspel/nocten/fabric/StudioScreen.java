@@ -1,5 +1,6 @@
 package dev.caspel.nocten.fabric;
 
+import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.Themes;
 import dev.caspel.nocten.core.WidgetOffsets;
 import java.util.List;
@@ -39,7 +40,7 @@ public final class StudioScreen extends Canvas {
 
 	/** Test hook: the GUI-unit centre of a widget's box (Studio draws in GUI units of a 360-tall screen). */
 	public float[] widgetPoint(String id) {
-		int[] b = placed(id, Math.round(W), 360);
+		int[] b = placed(id, Math.round(W), 360)[0];
 		return new float[] {b[0] + b[2] / 2f, b[1] + b[3] / 2f};
 	}
 
@@ -53,18 +54,37 @@ public final class StudioScreen extends Canvas {
 		return id.equals("equipment") || id.equals("offhand") ? gearScale : 1;
 	}
 
-	private int[] gearBox(String id) {
+	private record Placement(HotbarLayout.Gear row, int bits, HudExtras.GearBox bounds) {}
+
+	private Placement placement(String id) {
 		var profile = NoctenState.settings().active();
-		var row = NoctenHud.layout(360, W / gearScale, profile).gear(W / gearScale);
 		var player = net.minecraft.client.Minecraft.getInstance().player;
 		int mask = 0;
 		if (id.equals("equipment")) {
 			if (player != null) mask = HudExtras.equipment(player, profile.features(), Fx.millis());
 			if (mask == 0) mask = 15; // keep the empty widget selectable
 		}
-		var box = HudExtras.gearBox(row, player, mask);
-		return new int[] {(int) Math.round(W / 2 + box.x() * gearScale), (int) Math.round(360 + (box.y() - 360) * gearScale),
-				(int) Math.round(box.width() * row.scale() * gearScale), (int) Math.round(box.height() * row.scale() * gearScale)};
+		double width = W / gearScale;
+		var row = NoctenHud.layout(360, width, profile).gear(width, profile.features().equipmentLayout(), mask);
+		int bits = HudExtras.sockets(row, mask);
+		return new Placement(row, bits, HudExtras.gearBox(row, player, bits));
+	}
+
+	private int[][] gearBoxes(String id, boolean moved) {
+		var placement = placement(id);
+		var row = placement.row();
+		int bits = placement.bits();
+		var player = net.minecraft.client.Minecraft.getInstance().player;
+		var shift = HudExtras.gearShift(placement.bounds(), id, W / gearScale, 360 / gearScale);
+		boolean split = id.equals("equipment") && row.layout() == HotbarLayout.EquipmentLayout.SPLIT;
+		int[][] boxes = new int[split ? 2 : 1][];
+		for (int i = 0; i < boxes.length; i++) {
+			var box = HudExtras.gearBox(row, player, split ? bits & (i == 0 ? 3 : ~3) : bits);
+			double x = box.x() + (moved ? shift.dx() : 0), y = box.y() + (moved ? shift.dy() : 0);
+			boxes[i] = new int[] {(int) Math.round(W / 2 + x * gearScale), (int) Math.round(360 + (y - 360) * gearScale),
+					(int) Math.round(box.width() * gearScale), (int) Math.round(box.height() * gearScale)};
+		}
+		return boxes;
 	}
 
 	/** Default (offset zero) box of a widget in GUI units: x, y, w, h. */
@@ -72,7 +92,7 @@ public final class StudioScreen extends Canvas {
 		double u = h / 360.0;
 		int cx = w / 2;
 		return switch (id) {
-			case "equipment", "offhand" -> gearBox(id);
+			case "equipment", "offhand" -> gearBoxes(id, false)[0];
 			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
 			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
 			case "minimap" -> new int[] {w - (int) ((8 + Minimap.D) * u), (int) (Minimap.defaultTop() * u), (int) (Minimap.D * u), (int) (Minimap.D * u)};
@@ -80,11 +100,12 @@ public final class StudioScreen extends Canvas {
 		};
 	}
 
-	private int[] placed(String id, int w, int h) {
+	private int[][] placed(String id, int w, int h) {
+		if (id.equals("equipment") || id.equals("offhand")) return gearBoxes(id, true);
 		int[] b = box(id, w, h);
 		var o = NoctenState.offsets().get(id);
 		double u = h / 360.0 * offsetScale(id);
-		return new int[] {b[0] + (int) Math.round(o.dx() * u), b[1] + (int) Math.round(o.dy() * u), b[2], b[3]};
+		return new int[][] {{b[0] + (int) Math.round(o.dx() * u), b[1] + (int) Math.round(o.dy() * u), b[2], b[3]}};
 	}
 
 	private static final String[] NAMES = {"Compass", "Effects", "Equipment", "Offhand", "Biome title", "Minimap"};
@@ -148,23 +169,24 @@ public final class StudioScreen extends Canvas {
 		leave(g, fp);
 		java.util.List<float[]> tags = new java.util.ArrayList<>();
 		for (int i = 0; i < IDS.size(); i++) {
-			int[] b = placed(IDS.get(i), w, h);
-			boolean on = i == selected, shown = visible(IDS.get(i));
-			float bp = enter(g, reveal(i, 120, 45, 260), 0, 8);
-			Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
-			Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
-			String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
-			float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
-			// the name tag sits on the box's top edge; when another tag is already there it moves to the bottom edge
-			float tx = b[0] + 3, ty = b[1] - 6;
-			for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { ty = b[1] + b[3] - 6; break; }
-			tags.add(new float[] {tx, ty, lw});
-			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
-			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			leave(g, bp);
+			for (int[] b : placed(IDS.get(i), w, h)) {
+				boolean on = i == selected, shown = visible(IDS.get(i));
+				float bp = enter(g, reveal(i, 120, 45, 260), 0, 8);
+				Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
+				Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
+				String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
+				float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
+				// the name tag sits on the box's top edge; when another tag is already there it moves to the bottom edge
+				float tx = b[0] + 3, ty = b[1] - 6;
+				for (float[] t : tags) if (tx < t[0] + t[2] && t[0] < tx + lw && ty < t[1] + 12 && t[1] < ty + 12) { ty = b[1] + b[3] - 6; break; }
+				tags.add(new float[] {tx, ty, lw});
+				Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
+				Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+				leave(g, bp);
+			}
 		}
 		// Tool panel, top left inside the safe area.
-		float px = m + 8, py = m + 30, pw = 168, ph = 84;
+		float px = Math.max(m + 8, (float) (36 * gearScale)), py = m + 30, pw = 168, ph = IDS.get(selected).equals("equipment") ? 98 : 84;
 		float tp = enter(g, reveal(IDS.size() + 1, 120, 45, 260), -10, 0);
 		Ui.panel(g, px, py, pw, ph);
 		Ui.icon(g, "studio", px + 9, py + 8, 13, Ui.solid(c.structure()));
@@ -184,8 +206,10 @@ public final class StudioScreen extends Canvas {
 		Ui.keycap(g, x, ky, "Esc", "save");
 		ky += 14;
 		x = Ui.keycap(g, px + 9, ky, "H", visible(IDS.get(selected)) ? "hide" : "show");
-		if (IDS.get(selected).equals("equipment"))
+		if (IDS.get(selected).equals("equipment")) {
 			Ui.keycap(g, x, ky, "F", NoctenState.settings().active().features().fullEquipmentSet() ? "critical only" : "full set");
+			Ui.keycap(g, px + 9, ky + 14, "L", "layout · " + NoctenState.settings().active().features().equipmentLayout().label);
+		}
 		leave(g, tp);
 	}
 
@@ -202,6 +226,17 @@ public final class StudioScreen extends Canvas {
 			guideX = Math.abs(centre - w / 2.0) < SNAP * u;
 			if (guideX) nx = (w / 2.0 - (b[0] + b[2] / 2.0)) / u;
 		}
+		if (id.equals("equipment") || id.equals("offhand")) {
+			var bounds = placement(id).bounds();
+			var current = HudExtras.gearShift(bounds, id, W / u, 360 / u);
+			if (!snap) {
+				nx = current.dx() + dx;
+				ny = current.dy() + dy;
+			}
+			var limited = HudExtras.clampShift(bounds, nx, ny, W / u, 360 / u);
+			nx = limited.dx();
+			ny = limited.dy();
+		}
 		NoctenState.offsets().set(id, nx, ny, 0);
 	}
 
@@ -210,17 +245,24 @@ public final class StudioScreen extends Canvas {
 		if (button != LEFT) return false;
 		endNudges();
 		for (int i = IDS.size() - 1; i >= 0; i--) {
-			int[] b = placed(IDS.get(i), Math.round(W), 360);
-			if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 6 && y <= b[1] + b[3]) {
-				selected = i;
-				dragging = true;
-				grabX = x;
-				grabY = y;
-				var o = NoctenState.offsets().get(IDS.get(i));
-				startDx = o.dx();
-				startDy = o.dy();
-				NoctenState.offsets().beginGroup(); // the whole drag, press to release, is one undo step
-				return true;
+			for (int[] b : placed(IDS.get(i), Math.round(W), 360)) {
+				if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 6 && y <= b[1] + b[3]) {
+					selected = i;
+					dragging = true;
+					grabX = x;
+					grabY = y;
+					var o = NoctenState.offsets().get(IDS.get(i));
+					startDx = o.dx();
+					startDy = o.dy();
+					String id = IDS.get(i);
+					if (id.equals("equipment") || id.equals("offhand")) {
+						var shift = HudExtras.gearShift(placement(id).bounds(), id, W / gearScale, 360 / gearScale);
+						startDx = shift.dx();
+						startDy = shift.dy();
+					}
+					NoctenState.offsets().beginGroup(); // the whole drag, press to release, is one undo step
+					return true;
+				}
 			}
 		}
 		return false;
@@ -259,6 +301,10 @@ public final class StudioScreen extends Canvas {
 			case 89 -> { if (ctrl) NoctenState.offsets().redo(); }
 			case 82 -> NoctenState.offsets().reset(IDS.get(selected));
 			case 72 -> toggleVisible(IDS.get(selected));
+			case 76 -> {
+				if (IDS.get(selected).equals("equipment"))
+					NoctenState.update(null, p -> p.withFeatures(p.features().withEquipmentLayout(p.features().equipmentLayout().next())));
+			}
 			case 70 -> { if (IDS.get(selected).equals("equipment")) NoctenState.update(null, p -> p.withFeatures(p.features().withFullEquipmentSet(!p.features().fullEquipmentSet()))); }
 			default -> { return false; }
 		}

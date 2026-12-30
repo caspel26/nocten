@@ -98,27 +98,77 @@ public record HotbarLayout(int height, double curvature, double pitch) {
     public double foodY(int food) { return rowY(foodX(food)); }
     public double levelY() { return rowY(0); }
     public double levelBaselineY() { return levelY() + 3.6; }
-    /** Index zero is nearest the offhand. The points crest follows the last visible piece. */
-    public record Gear(double offhandX, double y, double scale) {
-        public static final int RADIUS = 10, STEP = 26;
-        static final int WIDTH = 2 * RADIUS + 5 * STEP;
+    public enum EquipmentLayout {
+        THREAD("Thread"), SPLIT("Split"), SQUARE("Square"), RAIL("Rail"), HALO("Halo");
 
-        public double equipmentX(int index) { return offhandX - STEP * (index + 1) * scale; }
+        public static final EquipmentLayout DEFAULT = THREAD;
+        public final String label;
+        EquipmentLayout(String label) { this.label = label; }
+        public EquipmentLayout next() { return values()[(ordinal() + 1) % values().length]; }
     }
 
-    public Gear gear(double widthGu) {
-        double room = widthGu / 2 - 6;
-        double right = slotX(1) - SLOT_CLEARANCE;
-        // Reserve the entire set even when only one warning is visible.
-        double fit = Math.min(1, (room + right) / Gear.WIDTH);
-        if (fit < 0.7) {
-            // Portrait windows: move together above the status rows, clear of the selected slot.
-            fit = Math.clamp(2 * room / Gear.WIDTH, 0.01, 1);
-            return new Gear(-room + (Gear.WIDTH - Gear.RADIUS) * fit, 248, fit);
+    /** Armour slots run head to feet. The hand and score have their own sockets. */
+    public record Socket(double x, double y) {}
+
+    public record Gear(EquipmentLayout layout, double scale, java.util.List<Socket> sockets) {
+        public static final int RADIUS = 10, HAND = 4, SCORE = 5;
+        static final int STEP = 26, WIDTH = 2 * RADIUS + 5 * STEP;
+        public Socket at(int id) { return sockets.get(id); }
+    }
+
+    public Gear gear(double widthGu) { return gear(widthGu, EquipmentLayout.DEFAULT, 15); }
+
+    /** Reserve space for all six sockets even while Thread is showing just one warning. */
+    public Gear gear(double widthGu, EquipmentLayout layout, int mask) {
+        double room = Math.max(1, widthGu / 2 - 6);
+        double edge = slotX(9) + SLOT_CLEARANCE;
+        int columns = switch (layout) {
+            case THREAD -> 6;
+            case SPLIT, SQUARE -> 3;
+            case HALO -> 4;
+            case RAIL -> 1;
+        };
+        double fit = Math.min(1, (room - edge) / (20 + Gear.STEP * (columns - 1)));
+        // A left-edge rail ends above the status rows, even in portrait.
+        if (fit < 0.7 || layout == EquipmentLayout.RAIL) {
+            double k = Math.min(1, room / 14);
+            double x = -room + 14 * k;
+            return new Gear(EquipmentLayout.RAIL, k, java.util.List.of(
+                    new Socket(x, 84), new Socket(x, 124), new Socket(x, 164), new Socket(x, 204),
+                    new Socket(x, 284), new Socket(x, 244)));
         }
-        // The thread is highest at its ends. Clear even the node margin (17 gu below centre).
-        return new Gear(right - Gear.RADIUS * fit, base(-threadExtent()) - 22, fit);
+        double x = -edge - Gear.RADIUS * fit, step = Gear.STEP * fit;
+        // Keep the bottom of a compact cluster clear of the rising thread.
+        double y = base(x - 2 * step) - 14.5;
+        Socket hand = hanging(x);
+        return switch (layout) {
+            case THREAD -> {
+                var sockets = new Socket[6];
+                sockets[Gear.HAND] = hand;
+                int n = 0;
+                for (int i = 3; i >= 0; i--) {
+                    if ((mask & (1 << i)) != 0) n++;
+                    sockets[i] = hanging(x - n * step);
+                }
+                sockets[Gear.SCORE] = hanging(x - (n + 1) * step);
+                yield new Gear(layout, fit, java.util.List.of(sockets));
+            }
+            case SPLIT -> new Gear(layout, fit, java.util.List.of(
+                    hanging(x - step), hand, hanging(-x), hanging(-x + step),
+                    hanging(x - 2 * step), hanging(-x + 2 * step)));
+            case SQUARE -> new Gear(layout, fit, java.util.List.of(
+                    new Socket(x - 2 * step, y - 40 * fit), new Socket(x - step, y - 40 * fit),
+                    new Socket(x - 2 * step, y), new Socket(x - step, y), hand,
+                    new Socket(x, y - 40 * fit)));
+            case HALO -> new Gear(layout, fit, java.util.List.of(
+                    new Socket(x - 2 * step, y - 80 * fit), new Socket(x - 3 * step, y - 40 * fit),
+                    new Socket(x - step, y - 40 * fit), new Socket(x - 2 * step, y),
+                    hand, new Socket(x - 2 * step, y - 40 * fit)));
+            case RAIL -> throw new AssertionError();
+        };
     }
+
+    private Socket hanging(double x) { return new Socket(x, base(x) - 14.5); }
 
     public double pennantBase(int slot, boolean absorption, boolean alt, boolean actionBar) {
         return base(slotX(slot)) - 46 - (absorption || alt ? 8 : 0) - (actionBar ? 17 : 0);

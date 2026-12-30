@@ -100,4 +100,29 @@ class SettingsTest {
 		java.nio.file.Files.writeString(f, text);
 		org.junit.jupiter.api.Assertions.assertEquals(HotbarLayout.Spacing.COMFORTABLE, Settings.load(f).profiles().get(Settings.EXPLORATION).features().spacing());
 	}
+
+	@Test void equipmentLayoutIsPerProfileAndMigrationSafe(@TempDir Path dir) throws IOException {
+		var defaults = Settings.defaults();
+		var thread = HotbarLayout.EquipmentLayout.THREAD;
+		assertEquals(thread, defaults.active().features().equipmentLayout());
+		assertEquals(thread, defaults.active().features().withEquipmentLayout(null).equipmentLayout());
+		var profiles = new java.util.HashMap<>(defaults.profiles());
+		var file = dir.resolve("equipment.properties");
+		for (var layout : HotbarLayout.EquipmentLayout.values()) {
+			var features = defaults.active().features().withEquipmentLayout(layout)
+					.withSpacing(HotbarLayout.Spacing.AIRY).withFullEquipmentSet(true).withMap(MapOptions.DEFAULT);
+			profiles.put(Settings.EXPLORATION, defaults.active().withFeatures(features));
+			new Settings(Settings.EXPLORATION, profiles).save(file);
+			var loaded = Settings.load(file);
+			assertEquals(features, loaded.active().features());
+			assertEquals(thread, loaded.profiles().get(Settings.COMBAT).features().equipmentLayout());
+		}
+		String saved = Files.readString(file);
+		for (String key : new String[] {"equipmentLayout=UNKNOWN", "oldKey=HALO"}) {
+			Files.writeString(file, saved.replace("equipmentLayout=HALO", key));
+			var features = Settings.load(file).active().features();
+			assertEquals(thread, features.equipmentLayout());
+			assertEquals(HotbarLayout.Spacing.AIRY, features.spacing());
+		}
+	}
 }

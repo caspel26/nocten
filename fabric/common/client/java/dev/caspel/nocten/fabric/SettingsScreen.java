@@ -1,6 +1,7 @@
 package dev.caspel.nocten.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.caspel.nocten.core.HotbarLayout.EquipmentLayout;
 import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
@@ -54,6 +55,7 @@ public final class SettingsScreen extends Canvas {
 	/** Words players use for a setting that its label does not contain (audit #23). */
 	private static final Map<String, String> ALIASES = Map.ofEntries(
 		Map.entry("Red edges at low health", "hp hearts health low critical danger"),
+		Map.entry("Equipment layout", "armor armour offhand shield crests thread split square rail halo"),
 		Map.entry("Equipment", "armor armour durability boots helmet broken"),
 		Map.entry("Full armour set", "armor armour durability"),
 		Map.entry("Performance", "fps ping frames lag latency"),
@@ -116,7 +118,7 @@ public final class SettingsScreen extends Canvas {
 			() -> f().effects(), v -> feat(x -> x.withEffects(v)));
 		toggle("HUD", "Performance", "Frames per second and, on a server, your ping, in the top left.", "Off",
 			() -> f().performance(), v -> feat(x -> x.withPerformance(v)));
-		toggle("HUD", "Equipment", "Armour appears on the left only when it is nearly broken or when it changes. "
+		toggle("HUD", "Equipment", "Armour appears only when it is nearly broken or when it changes. "
 				+ "HUD Studio can show the full set and hide the offhand or the biome title.", "On",
 			() -> f().equipment(), v -> feat(x -> x.withEquipment(v)));
 		choice("HUD", "Size", "Auto fits the HUD to the window height. 2×, 3× and 4× keep it at that many pixels per unit.", "Auto",
@@ -138,6 +140,10 @@ public final class SettingsScreen extends Canvas {
 				+ "Every click, shortcut and recipe works as in the game. Off shows the vanilla screens. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::inventory, null, null, () -> ClientPrefs.inventory() ? "On" : "Off", null, null,
 			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
+		choice("HUD", "Equipment layout", "Thread follows the hotbar. Split places a pair on each side. Square groups armour in two rows. "
+				+ "Rail runs down the left edge. Halo surrounds the armour score. The offhand moves with each layout.", EquipmentLayout.DEFAULT.label,
+			java.util.Arrays.stream(EquipmentLayout.values()).map(v -> v.label).toArray(String[]::new),
+			() -> f().equipmentLayout().ordinal(), i -> feat(x -> x.withEquipmentLayout(EquipmentLayout.values()[i])));
 		// Map: the minimap and waypoints, small and local; nothing is sent anywhere.
 		toggle("Map", "Minimap", "A small map of the ground around you, top right. Drawn only from what your game has loaded; "
 				+ "nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",

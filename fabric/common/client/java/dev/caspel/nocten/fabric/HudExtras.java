@@ -6,6 +6,7 @@ import dev.caspel.nocten.core.HitFeedback;
 import dev.caspel.nocten.core.LabelLayout;
 import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.HotbarLayout.Gear;
+import dev.caspel.nocten.core.HotbarLayout.EquipmentLayout;
 import dev.caspel.nocten.core.MapMath;
 import dev.caspel.nocten.core.MapOptions;
 import dev.caspel.nocten.core.Settings;
@@ -29,7 +30,7 @@ import net.minecraft.world.item.ItemStack;
 final class HudExtras {
 	private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 	private static final Identifier ARMOUR_ICON = Identifier.withDefaultNamespace("hud/armor_full");
-	private static final int HAND = 4;
+	private static final int HAND = Gear.HAND;
 	private static final Crest[] crests = {new Crest(), new Crest(), new Crest(), new Crest(), new Crest()};
 
 	// Keep the socket in the layout until the frame has faded away.
@@ -78,14 +79,12 @@ final class HudExtras {
 		boolean chrome = !(mc.gui.screen() instanceof Canvas cv) || cv.hudChrome();
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
-		handBounds = armorBounds = null;
-		var gear = lay.gear(g.guiWidth() / u);
+		handBounds = armorBounds = rightBounds = null;
+		int mask = f.equipment() ? equipment(p, f, now) : 0;
+		var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
 		if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
-			at(g, "offhand", u, () -> gearRow(g, mc, p, gear, c, cx, u, 0, now));
-		if (f.equipment()) {
-			int mask = equipment(p, f, now);
-			if (mask != 0) at(g, "equipment", u, () -> gearRow(g, mc, p, gear, c, cx, u, mask, now));
-		}
+			gearRow(g, mc, p, gear, c, cx, u, 0, now);
+		if (mask != 0) gearRow(g, mc, p, gear, c, cx, u, mask, now);
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.readout(g, p, lay, cx, u);
 		if (f.effects()) at(g, "effects", u, () -> effects(g, mc, p, lay, c, cx, u, true));
 		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
@@ -146,25 +145,52 @@ final class HudExtras {
 				: Ui.highContrast() ? Ui.WHITE : c.selection();
 	}
 
-	// Studio uses the same bounds. Adding a warning grows the box upwards around a fixed row.
-	record GearBox(double x, double y, int width, int height) {}
-
-	static GearBox gearBox(Gear row, Player p, int mask) {
-		int width = 2 * Gear.RADIUS + Gear.STEP * Integer.bitCount(mask);
-		boolean labels = mask == 0 && p != null && warning(p.getOffhandItem());
-		for (int i = 0; p != null && i < ARMOR.length; i++)
-			if ((mask & (1 << i)) != 0 && warning(p.getItemBySlot(ARMOR[i]))) labels = true;
-		double first = mask == 0 ? row.offhandX() : row.equipmentX(Integer.bitCount(mask));
-		int top = labels ? 21 : 11;
-		return new GearBox(first - Gear.RADIUS * row.scale(), row.y() - top * row.scale(), width, top + 17);
+	// Bounds in bottom-anchored gu. Split has two independent hit areas but one Studio offset.
+	record GearBox(double x, double y, double width, double height) {
+		Ui.Rect moved(double centre, double dx, double dy) {
+			return new Ui.Rect((float) (centre + x + dx), (float) (y + dy), (float) width, (float) height);
+		}
 	}
 
-	// Same gu space as the live pennant, including independently moved Studio widgets.
-	private static Ui.Rect handBounds, armorBounds;
+	static int sockets(Gear row, int mask) {
+		if (mask == 0) return 1 << HAND;
+		return (row.layout() == EquipmentLayout.THREAD ? mask : 15) | (1 << Gear.SCORE);
+	}
+
+	static GearBox gearBox(Gear row, Player p, int bits) {
+		double l = Double.POSITIVE_INFINITY, t = l, r = -l, b = -l;
+		for (; bits != 0; bits &= bits - 1) {
+			int i = Integer.numberOfTrailingZeros(bits);
+			var point = row.at(i);
+			boolean tab = p != null && i != Gear.SCORE && warning(i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]));
+			l = Math.min(l, point.x() - Gear.RADIUS * row.scale());
+			r = Math.max(r, point.x() + Gear.RADIUS * row.scale());
+			t = Math.min(t, point.y() - (tab ? 21 : 11) * row.scale());
+			b = Math.max(b, point.y() + 17 * row.scale());
+		}
+		if (row.layout() == EquipmentLayout.RAIL || row.layout() == EquipmentLayout.SQUARE)
+			l -= 3 * row.scale(); // include the spine beside the leftmost crest
+		return new GearBox(l, t, r - l, b - t);
+	}
+
+	record Shift(double dx, double dy) {}
+
+	static Shift gearShift(GearBox box, String id, double width, double height) {
+		var o = NoctenState.offsets().get(id);
+		return clampShift(box, o.dx(), o.dy(), width, height);
+	}
+
+	static Shift clampShift(GearBox box, double dx, double dy, double width, double height) {
+		return new Shift(Math.clamp(dx, -width / 2 - box.x(), width / 2 - box.x() - box.width()),
+				Math.clamp(dy, 360 - height - box.y(), 360 - box.y() - box.height()));
+	}
+
+	private static Ui.Rect handBounds, armorBounds, rightBounds;
 
 	static float clearGear(float x, float width, float bottom, float height) {
 		bottom = above(handBounds, x, width, bottom, height);
 		bottom = above(armorBounds, x, width, bottom, height);
+		bottom = above(rightBounds, x, width, bottom, height);
 		return above(handBounds, x, width, bottom, height);
 	}
 
@@ -176,25 +202,25 @@ final class HudExtras {
 
 	private static void gearRow(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout.Gear row, Themes.Colors c,
 			int cx, double u, int mask, long now) {
-		var box = gearBox(row, p, mask);
-		var offset = NoctenState.offsets().get(mask == 0 ? "offhand" : "equipment");
-		var bounds = new Ui.Rect((float) (cx / u + box.x() + offset.dx()), (float) (box.y() + offset.dy()),
-				(float) (box.width() * row.scale()), (float) (box.height() * row.scale()));
-		if (mask == 0) handBounds = bounds; else armorBounds = bounds;
+		int slots = sockets(row, mask);
+		var box = gearBox(row, p, slots);
+		var offset = gearShift(box, mask == 0 ? "offhand" : "equipment", g.guiWidth() / u, g.guiHeight() / u);
+		var bounds = box.moved(cx / u, offset.dx(), offset.dy());
+		if (mask == 0) handBounds = bounds;
+		else if (row.layout() == EquipmentLayout.SPLIT) {
+			armorBounds = gearBox(row, p, slots & 3).moved(cx / u, offset.dx(), offset.dy());
+			rightBounds = gearBox(row, p, slots & ~3).moved(cx / u, offset.dx(), offset.dy());
+		} else armorBounds = bounds;
 		g.pose().pushMatrix();
-		double pixels = mc.getWindow().getGuiScale();
-		g.pose().translate(cx + (float) (Math.round(row.offhandX() * u * pixels) / pixels),
-				(float) (Math.round(row.y() * u * pixels) / pixels));
+		g.pose().translate(cx + (float) (offset.dx() * u), (float) (offset.dy() * u));
 		float scale = (float) (u * row.scale());
 		g.pose().scale(scale, scale);
-		g.pose().translate((float) ((box.x() - row.offhandX()) / row.scale()), 0);
 		int fill = Ui.alpha(Ui.highContrast() ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
-		int step = Gear.STEP;
-		int slots = mask == 0 ? 1 << HAND : mask;
+		int active = mask == 0 ? 1 << HAND : mask;
 		int weakest = -1;
 		double min = 1;
 		float open = 0;
-		for (int bits = slots; bits != 0; bits &= bits - 1) {
+		for (int bits = active; bits != 0; bits &= bits - 1) {
 			int i = Integer.numberOfTrailingZeros(bits);
 			open = Math.max(open, crests[i].amount(now));
 			if (i == HAND) continue;
@@ -202,16 +228,14 @@ final class HudExtras {
 			if (left < min) { min = left; weakest = i; }
 		}
 		if (mask != 0 && open > 0) {
-			Ui.rect(g, Gear.RADIUS, 13.75f, (box.width() - 2 * Gear.RADIUS) * open, 0.5f, threadInk(Ui.link()));
-			// Bridge the default gap only while both Studio widgets share the same offset.
-			if (handBounds != null && offset.equals(NoctenState.offsets().get("offhand"))) {
-				float last = box.width() - Gear.RADIUS;
-				int link = threadInk(Ui.link());
-				Ui.rect(g, last, 13.75f, (step / 2f - 2) * open, 0.5f, link);
-				Ui.rect(g, last + step / 2f + 2, 13.75f, (step / 2f - 2) * open, 0.5f, link);
-			}
+			boolean attached = handBounds != null && offset.equals(gearShift(gearBox(row, p, 1 << HAND),
+					"offhand", g.guiWidth() / u, g.guiHeight() / u));
+			float prev = Fx.fade(open);
+			connect(g, row, mask, attached);
+			Fx.restore(prev);
 			g.pose().pushMatrix();
-			g.pose().translate(Gear.RADIUS, 14);
+			moveTo(g, row, Gear.SCORE);
+			g.pose().translate(0, 14);
 			float opacity = Fx.fade(open);
 			crest(g, ItemStack.EMPTY, 0, -14, true, fill, Ui.link(), false, now);
 			HudBridge.blit(g, ARMOUR_ICON, -4, -22, 8, 8, Ui.WHITE);
@@ -220,17 +244,19 @@ final class HudExtras {
 			Fx.restore(opacity);
 			g.pose().popMatrix();
 		}
-		int x = Gear.RADIUS + (mask == 0 ? 0 : step);
+		slots &= ~(1 << Gear.SCORE);
 		for (int bits = slots; bits != 0; bits &= bits - 1) {
 			int i = Integer.numberOfTrailingZeros(bits);
 			ItemStack st = i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]);
-			float amount = crests[i].amount(now);
+			boolean ghost = (active & (1 << i)) == 0;
+			float amount = ghost ? open * (Ui.highContrast() ? 0.65f : 0.32f) : crests[i].amount(now);
+			if (ghost) st = ItemStack.EMPTY;
 			if (amount > 0) {
 				g.pose().pushMatrix();
-				g.pose().translate(x, 0);
+				moveTo(g, row, i);
 				float opacity = Fx.fade(amount);
 				crest(g, st, 0, 0, true, fill, Ui.link(), i == weakest, now);
-				NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
+				if (!st.isEmpty()) NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
 				if (warning(st)) {
 					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
 					float k = Math.min(0.8f, 16 / Ui.width(label, Ui.STRONG));
@@ -243,9 +269,62 @@ final class HudExtras {
 				Fx.restore(opacity);
 				g.pose().popMatrix();
 			}
-			x += step;
 		}
 		g.pose().popMatrix();
+	}
+
+	private static void moveTo(GuiGraphicsExtractor g, Gear row, int id) {
+		var point = row.at(id);
+		g.pose().translate((float) (point.x() / row.scale()), (float) (point.y() / row.scale()));
+	}
+
+	private static void link(GuiGraphicsExtractor g, Gear row, int a, int b) {
+		var from = row.at(a);
+		var to = row.at(b);
+		float x = (float) (from.x() / row.scale()), y = (float) (from.y() / row.scale()) + 14;
+		float tx = (float) (to.x() / row.scale()), ty = (float) (to.y() / row.scale()) + 14;
+		int ink = threadInk(Ui.link());
+		if (x == tx) {
+			// Route vertical links around the gauge and the percentage tab.
+			Ui.bar(g, x, y, x - 12, y, 0.5f, ink);
+			Ui.bar(g, x - 12, y, x - 12, ty, 0.5f, ink);
+			Ui.bar(g, x - 12, ty, x, ty, 0.5f, ink);
+		} else Ui.bar(g, x, y, tx, ty, 0.5f, ink);
+	}
+
+	private static void connect(GuiGraphicsExtractor g, Gear row, int mask, boolean attached) {
+		switch (row.layout()) {
+			case THREAD -> {
+				int last = Gear.SCORE;
+				for (int i = 0; i < HAND; i++) if ((mask & (1 << i)) != 0) {
+					link(g, row, last, i);
+					last = i;
+				}
+				if (attached) link(g, row, last, HAND);
+			}
+			case SPLIT -> {
+				link(g, row, 0, 1);
+				link(g, row, 2, 3);
+				link(g, row, 3, Gear.SCORE);
+				if (attached) link(g, row, HAND, 0);
+			}
+			case SQUARE -> {
+				link(g, row, 0, 1);
+				link(g, row, 1, Gear.SCORE);
+				link(g, row, 0, 2);
+				link(g, row, 2, 3);
+				if (attached) link(g, row, 3, HAND);
+			}
+			case RAIL -> {
+				for (int i = 0; i < 3; i++) link(g, row, i, i + 1);
+				link(g, row, 3, Gear.SCORE);
+				if (attached) link(g, row, Gear.SCORE, HAND);
+			}
+			case HALO -> {
+				for (int i = 0; i < HAND; i++) link(g, row, Gear.SCORE, i);
+				if (attached) link(g, row, 3, HAND);
+			}
+		}
 	}
 
 	static int threadInk(int edge) { return Ui.highContrast() ? Ui.solid(edge) : Ui.alpha(150, edge); }
@@ -318,6 +397,7 @@ final class HudExtras {
 			// level with the end of the food row, continuing it to the right
 			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(lay.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
 			else { x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8); Minimap.topPills = (int) row; }
+			if (shortLeft && rightBounds != null) y = above(rightBounds, x, pw, y + ph, ph) - ph;
 			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, c, EffectPills.breath(now / 1000.0, reduced));
 		}
 		g.pose().popMatrix();

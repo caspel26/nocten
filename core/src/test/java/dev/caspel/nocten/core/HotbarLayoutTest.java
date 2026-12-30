@@ -1,6 +1,8 @@
 package dev.caspel.nocten.core;
 
 import org.junit.jupiter.api.Test;
+import dev.caspel.nocten.core.HotbarLayout.EquipmentLayout;
+import dev.caspel.nocten.core.HotbarLayout.Gear;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -94,47 +96,58 @@ class HotbarLayoutTest {
             assertTrue(hud.heartX(0) >= hud.slotX(1) - 8 && hud.foodX(9) + 9 <= hud.slotX(9) + 8 + 6);
             // offhand, equipment and the short-lived pills stay outside the thread's slots
             var gear = hud.gear(640);
-            assertEquals(hud.slotX(1) - 20, gear.offhandX() + 10);
-            assertEquals(hud.base(-hud.threadExtent()) - 22, gear.y());
-            assertEquals(6, gear.offhandX() - 10 - (gear.equipmentX(0) + 10));
+            assertEquals(hud.slotX(1) - 20, gear.at(Gear.HAND).x() + 10);
+            for (var socket : gear.sockets()) assertEquals(hud.base(socket.x()) - 14.5, socket.y());
+            assertEquals(6, gear.at(Gear.HAND).x() - 10 - (gear.at(3).x() + 10));
             assertTrue(hud.heartsLeft() < hud.heartX(0));
             assertTrue(hud.foodRight() > hud.foodX(9) + 9);
             assertEquals(hud.slotY(1), hud.slotY(9), 1e-9);
         }
         var compact = new HotbarLayout(720, 1);
-        assertEquals(-126, compact.gear(640).offhandX());
-        assertEquals(-152, compact.gear(640).equipmentX(0));
-        assertEquals(-230, compact.gear(640).equipmentX(3));
+        assertEquals(-126, compact.gear(640).at(Gear.HAND).x());
+        assertEquals(-152, compact.gear(640).at(3).x());
+        assertEquals(-230, compact.gear(640).at(0).x());
         assertEquals(-100, compact.heartsLeft());
         assertEquals(104, compact.foodRight());
     }
 
-    @Test void gearClearsThreadAtFixedHudSizes() {
-        for (int height : new int[]{480, 1080, 1440}) {
-            for (int size = 2; size <= 4; size++) {
-                double unit = Math.min(size, height / 320.0);
-                double width = (height == 480 ? 854 : height == 1080 ? 1920 : 2560) / unit;
+    @Test void equipmentFitsAtEverySpacingAndScale() {
+        for (int[] screen : new int[][] {{854,480}, {1920,1080}, {2560,1440}, {1024,768}, {96,360}}) {
+            for (double unit : new double[] {screen[1] / 360.0, 2, 3, 4}) {
+                double width = screen[0] / Math.min(unit, screen[1] / 320.0);
                 for (var spacing : HotbarLayout.Spacing.values()) {
-                    var hud = HotbarLayout.fitted(height, 1.6, spacing, width);
-                    var row = hud.gear(width);
-                    assertEquals(spacing.pitch, hud.pitch(), 1e-9);
-                    assertTrue(row.equipmentX(4) - 10 * row.scale() >= 6 - width / 2 - 1e-9);
-                    assertTrue(row.y() + 17 * row.scale() <= hud.base(-hud.threadExtent()) - 5);
-                    assertEquals(26 * row.scale(), row.equipmentX(3) - row.equipmentX(4), 1e-9);
+                    for (var layout : EquipmentLayout.values()) {
+                        var hud = HotbarLayout.fitted(screen[1], 1.6, spacing, width);
+                        var gear = hud.gear(width, layout, 15);
+                        if (width >= 560) assertEquals(layout, gear.layout());
+                        for (var point : gear.sockets()) {
+                            assertTrue(Math.abs(point.x()) + 10 * gear.scale() <= width / 2 - 6 + 1e-9);
+                            assertTrue(point.y() - 21 * gear.scale() >= 40);
+                            assertTrue(point.y() + 17 * gear.scale() <= 360);
+                            for (var other : gear.sockets()) {
+                                if (other.y() < point.y() || point == other) continue;
+                                assertTrue(Math.abs(point.x() - other.x()) >= 20 * gear.scale() ||
+                                        other.y() - point.y() >= 38 * gear.scale(), gear::toString);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    @Test void fullGearFitsNarrowWindows() {
-        for (int w = 96; w <= 640; w++) {
-            var hud = HotbarLayout.fitted(360, 1.6, HotbarLayout.Spacing.AIRY, w);
-            var row = hud.gear(w);
-            assertTrue(row.equipmentX(4) - 10 * row.scale() >= 6 - w / 2.0 - 1e-9);
-            assertEquals(26 * row.scale(), row.offhandX() - row.equipmentX(0), 1e-9);
-            assertTrue(row.offhandX() + 10 * row.scale() <= w / 2.0 - 6 + 1e-9);
-            assertTrue(row.y() < 260 || row.offhandX() + 10 * row.scale() <= hud.slotX(1) - 20 + 1e-9);
+    @Test void splitMirrorsPairsAndThreadClosesUnusedSockets() {
+        var hud = new HotbarLayout(480, 1, 28);
+        var split = hud.gear(640, EquipmentLayout.SPLIT, 1);
+        for (int i = 0; i < 2; i++) {
+            assertEquals(-split.at(i).x(), split.at(3 - i).x());
+            assertEquals(split.at(i).y(), split.at(3 - i).y());
         }
+        assertTrue(split.at(Gear.HAND).x() < split.at(0).x());
+        var thread = hud.gear(640, EquipmentLayout.THREAD, 1);
+        assertEquals(26, thread.at(Gear.HAND).x() - thread.at(0).x());
+        assertEquals(26, thread.at(0).x() - thread.at(Gear.SCORE).x());
+        assertEquals(EquipmentLayout.RAIL, hud.gear(240).layout());
     }
 
     @Test void spacingIsKeptOnCommonScreensAndNarrowedOnNarrowOnes() {
@@ -145,7 +158,7 @@ class HotbarLayoutTest {
                 var hud = HotbarLayout.fitted(sc[1] / sc[2], 1, s, w);
                 assertEquals(s.pitch, hud.pitch(), 1e-9, sc[0] + "x" + sc[1]);
                 // the bottom group (the equipment module's left edge) stays on the screen with a margin
-                assertTrue(w / 2 - (-hud.gear(w).equipmentX(4) + 10) >= 12 - 1e-9, sc[0] + "x" + sc[1] + " " + s);
+                assertTrue(w / 2 - (-hud.gear(w).at(Gear.SCORE).x() + 10) >= 12 - 1e-9, sc[0] + "x" + sc[1] + " " + s);
                 assertTrue(hud.threadExtent() < w / 2, sc[0] + "x" + sc[1]);
             }
         }
