@@ -92,8 +92,8 @@ final class HudExtras {
 		ItemStack st = p.getOffhandItem();
 		if (st.isEmpty()) return;
 		double ox = lay.offhandX();
-		int x = cx + (int) Math.round((ox - 8) * u), y = (int) Math.round((lay.base(ox) - 14.5 - 8) * u);
-		plate(g, x / u - 3, y / u - 3, 22, 22, u, NoctenState.colors(), false);
+		int x = cx + (int) Math.round((ox - 8) * u), y = (int) Math.round((lay.base(ox) - 14.5 - 8) * u); // the dock's baseline: equipment() uses this same y
+		slot(g, x / u - 2, y / u - 2, u, NoctenState.colors(), false, true);
 		item(g, Minecraft.getInstance(), st, x, y, u);
 	}
 
@@ -119,31 +119,70 @@ final class HudExtras {
 		}
 		if (changed) equipUntil = now + 4000;
 		boolean timed = now < equipUntil;
-		double cursor = lay.equipmentX(f.fullEquipmentSet()) - 11 + 0; // the pill's left edge of the first piece; the others follow to the left
-		boolean first = true;
+		// The equipment dock, in the style of an RPG equipment bar: four framed slots (helmet, chest, legs, boots) side by side
+		// on the offhand slot's baseline, each with a gauge under it; the percentage only for a piece that is nearly gone.
+		boolean any = false, anyCrit = false;
+		int[] lv = new int[4];
+		double[] left = new double[4];
 		for (int i = 0; i < 4; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
 			if (st.isEmpty()) continue;
-			// the same thresholds as the selected slot's durability ring (core Durability)
-			double left = Durability.left(st.getDamageValue(), st.getMaxDamage());
-			int level = st.isDamageableItem() ? Durability.level(left) : Durability.OK;
-			boolean crit = level != Durability.OK;
-			if (!(crit || timed || f.fullEquipmentSet())) continue;
-			String t = crit || f.fullEquipmentSet() ? Math.round(left * 100) + "%" : null;
-			double tw = t == null ? 0 : Ui.width(t, Ui.STRONG, 0.95f), w = 22 + (t == null ? 0 : tw + 5);
-			double pillLeft = first ? cursor : cursor - w;
-			first = false;
-			cursor = pillLeft - 5;
-			double gx = pillLeft + 11; // the item's centre
-			int x = cx + (int) Math.round((gx - 8) * u), y = (int) Math.round((lay.base(gx) - 14.5 - 8) * u);
-			plate(g, x / u - 3, y / u - 3, w, 22, u, c, crit);
-			item(g, mc, st, x, y, u);
-			if (t != null) {
-				int rgb = level == Durability.CRIT ? c.dangerText() : crit ? c.durabilityLow() : c.structure();
-				float a = crit ? (float) (0.72 + 0.28 * Durability.pulse(level, now / 1000.0, NoctenState.settings().active().reducedMotion())) : 1f;
-				NoctenHud.text(g, t, x / u + 18, y / u + 4.4, 0.95f, Ui.alpha(a, rgb), u);
+			any = true;
+			left[i] = Durability.left(st.getDamageValue(), st.getMaxDamage());
+			lv[i] = st.isDamageableItem() ? Durability.level(left[i]) : Durability.OK;
+			anyCrit |= lv[i] != Durability.OK;
+		}
+		if (!any || !(anyCrit || timed || f.fullEquipmentSet())) return;
+		double right = lay.offhandX() - 10 - 9, rowW = 4 * 20 + 3 * 4;
+		double x0 = Math.max(right - rowW, -cx / u + 6), by = lay.base(lay.offhandX());
+		int y = (int) Math.round((by - 14.5 - 8) * u);
+		for (int i = 0; i < 4; i++) {
+			ItemStack st = p.getItemBySlot(ARMOR[i]);
+			double sx = x0 + i * 24;
+			boolean crit = lv[i] != Durability.OK && !st.isEmpty();
+			slot(g, cx / u + sx, y / u - 2, u, c, crit, !st.isEmpty());
+			if (st.isEmpty()) continue;
+			item(g, mc, st, cx + (int) Math.round((sx + 2) * u), y, u);
+			if (st.isDamageableItem()) gauge(g, cx / u + sx + 2, y / u + 18.2, 16, left[i], lv[i], u, c);
+			if (crit) {
+				String t = Math.round(left[i] * 100) + "%";
+				float a = (float) (0.72 + 0.28 * Durability.pulse(lv[i], now / 1000.0, NoctenState.settings().active().reducedMotion()));
+				int rgb = lv[i] == Durability.CRIT ? c.dangerText() : c.durabilityLow();
+				NoctenHud.text(g, t, cx / u + sx + 10 - Ui.width(t, Ui.STRONG, 0.85f) / 2, y / u - 10.5, 0.85f, Ui.alpha(a, rgb), u);
 			}
 		}
+	}
+
+	/** One framed slot: a dark square, thin edge, corner brackets in the theme's thread colour and a small diamond on the top edge. */
+	private static void slot(GuiGraphicsExtractor g, double x, double y, double u, Themes.Colors c, boolean warn, boolean filled) {
+		boolean hc = Ui.highContrast();
+		int accent = warn ? c.dangerText() : c.structure();
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		float fx = (float) x, fy = (float) y;
+		Ui.rect(g, fx, fy, 20, 20, Ui.alpha(hc ? 0xF0 : Ui.tinted(filled ? 0xC8 : 0x88), Ui.mix(c.deep(), c.background(), 0.25f)));
+		int edge = Ui.alpha(hc ? 0xA0 : Ui.edge(filled ? 0x34 : 0x1C), 0xFFFFFF);
+		Ui.rect(g, fx, fy, 20, 0.7f, edge); Ui.rect(g, fx, fy + 19.3f, 20, 0.7f, edge);
+		Ui.rect(g, fx, fy, 0.7f, 20, edge); Ui.rect(g, fx + 19.3f, fy, 0.7f, 20, edge);
+		int br = Ui.alpha(filled ? 0.95f : 0.45f, accent);
+		for (int k = 0; k < 4; k++) { // corner brackets, 4 gu arms
+			float bx = (k & 1) == 0 ? fx - 0.6f : fx + 20.6f - 4, by = (k & 2) == 0 ? fy - 0.6f : fy + 20.6f - 1;
+			float cx2 = (k & 1) == 0 ? fx - 0.6f : fx + 20.6f - 1, cy2 = (k & 2) == 0 ? fy - 0.6f : fy + 20.6f - 4;
+			Ui.rect(g, bx, by, 4, 1, br);
+			Ui.rect(g, cx2, cy2, 1, 4, br);
+		}
+		Ui.diamond(g, fx + 10, fy - 0.6f, 2.6f, Ui.alpha(filled ? 1f : 0.5f, warn ? c.dangerText() : c.selection()));
+		g.pose().popMatrix();
+	}
+
+	/** The gauge under an armour piece: a dark track and a fill in the colour of its wear level. */
+	private static void gauge(GuiGraphicsExtractor g, double x, double y, double w, double left, int level, double u, Themes.Colors c) {
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		Ui.rect(g, (float) x, (float) y, (float) w, 1.6f, Ui.alpha(0xB0, 0x000000));
+		int rgb = level == Durability.CRIT ? c.dangerText() : level != Durability.OK ? c.durabilityLow() : c.structure();
+		Ui.rect(g, (float) x, (float) y, (float) (w * Math.max(0.04, Math.min(1, left))), 1.6f, Ui.solid(rgb));
+		g.pose().popMatrix();
 	}
 
 	/** The longest duration seen for each active effect, so a pill's ring can show how much is left. */

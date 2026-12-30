@@ -1761,6 +1761,13 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(3);
 		check(pressed[0] == 1, "a widget of another mod is clickable on the creative inventory, pressed " + pressed[0]);
+		// the creative screen keeps its selected tab between openings (26.3): go back to the blocks so later steps find the catalogue
+		float[] back = context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenCreativeScreen) c.gui.screen()).controlPoint("back"));
+		if (back != null) {
+			guiPoint(context, back);
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+			context.waitTicks(4);
+		}
 		context.setScreen(() -> null);
 		context.runOnClient(c -> c.player.inventoryMenu.slots.removeAll(added));
 		cmd(sp, "gamemode survival @p");

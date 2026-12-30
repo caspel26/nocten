@@ -300,8 +300,11 @@ public final class HubScreen extends Canvas {
 		long held = Fx.millis() - focusSince;
 		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty() && !exiting) {
 			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / 160f);
-			float ay = rows.get(rows.size() - 1) + 22 + (Fx.travel() ? (1 - a) * 3 : 0);
-			Ui.paragraph(g, about, TEXT_X, ay, Ui.BODY, 160, 10.5f, Ui.alpha(a * ((Ui.dim() >>> 24) / 255f), Ui.dim()), Ui.STRONG);
+			// beside the focused row, so the eye does not have to travel to the foot of the rail
+			float fy = rows.get(selected) - 10 + (Fx.travel() ? (1 - a) * 3 : 0);
+			float prevA = Fx.fade(a);
+			Ui.tooltip(g, about, RAIL_X + BAND_W + 2, fy, 170, 1f, W);
+			Fx.restore(prevA);
 		}
 		if (!exiting) narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
 		// The selector: a ringed diamond riding the thread, with a soft halo; it appears once the rail has drawn.

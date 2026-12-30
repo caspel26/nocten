@@ -491,3 +491,8 @@ Armour pieces and the offhand item now sit on the same glass pill as the effect 
 
 ### Signals test (2026-12-30, later)
 The hit check now waits on the server player's own `invulnerableTime` (read by reflection) instead of a fixed 24 ticks. The earlier failure showed the server taking no damage at all, which is what the game does inside the previous hit's immunity; this is the likely cause, not proven. After the change: 5 of 5 isolated runs and the full run on 26.4.1 passed.
+
+### Equipment dock, glass depth, pause descriptions, "You're set" (2026-12-30, evening)
+- **Armour and offhand as an RPG equipment bar.** Four framed slots (helmet, chest, legs, boots; empty ones as faint ghosts) and the offhand slot sit on one baseline, each with corner brackets in the thread colour, a small diamond on the top edge, a wear gauge under damageable pieces and the percentage above a piece that is nearly gone (warning colour and pulse; no pulse with Reduced motion). Replaces the per-piece pills of the morning, which were misaligned vertically. Checked in captures at 1920x1080 and 854x480 on 26.4.1, spacing scenario on 26.3 only for the run, not looked at.
+- Thread: hot core on the lit (experience) part; softer skirt on every `Ui.line` stroke. Panels: a sheen falling from the top edge and a darker foot. Pause: the description of the focused entry sits beside it. Introduction: after Finish a short "You're set." moment (Esc/N hint) before the card leaves; not with Reduced motion.
+- **Game tests**: full 26.4.1 and 26.3 runs passed on the previous commit. The signals "hit reached the client" check failed once in three full 26.4 runs (server health stayed 20.0), so the immunity explanation is incomplete: still intermittent, cause unknown.

@@ -265,6 +265,7 @@ final class Ui {
 		g.pose().translate(x0, y0);
 		g.pose().rotate((float) Math.atan2(dy, dx));
 		int a = argb >>> 24;
+		rect(g, -0.2f, -th / 2 - 0.8f, len + 0.4f, th + 1.6f, alpha(Math.round(a * 0.10f), argb)); // a wide soft skirt, then the tighter one: a smoother edge
 		rect(g, -0.15f, -th / 2 - 0.35f, len + 0.3f, th + 0.7f, alpha(Math.round(a * 0.28f), argb));
 		rect(g, -0.1f, -th / 2, len + 0.2f, th, argb);
 		g.pose().popMatrix();
@@ -345,6 +346,10 @@ final class Ui {
 		int a = hc ? 0xFF : Math.max(0xC0, tinted(0xE6));
 		glassShape(g, x, y, w, h, alpha(a, fill), alpha(hc ? 0x90 : edge(0x1A), 0xFFFFFF));
 		rect(g, x + 5, y + 0.5f, w - 10, 0.5f, alpha(edge(0x26), 0xFFFFFF));
+		if (!hc && w > 40 && h > 24) { // depth: a sheen falling from the top edge, and a darker foot
+			fadeDown(g, x + 3, y + 1, w - 6, Math.min(h * 0.5f, 70), alpha(edge(0x14), 0xFFFFFF));
+			rect(g, x + 4, y + h - 1.2f, w - 8, 0.7f, alpha(edge(0x12), c.shadow()));
+		}
 		if (!hc && w > 60) { // the signature: a short lit thread on the top edge, with its diamond node
 			float cx = x + w / 2, half = Math.min(w * 0.3f, 90);
 			if (Fx.lights()) Fx.glowLine(g, cx - half, y + 0.4f, cx + half, y + 0.4f, 4, alpha(0.16f, c.structure()));

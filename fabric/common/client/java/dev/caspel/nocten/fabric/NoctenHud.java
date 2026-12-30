@@ -354,6 +354,8 @@ final class NoctenHud {
 			boolean lit = mid >= -xe && mid <= xpEnd;
 			Fx.glowLine(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, lit ? 9 : 7,
 				alpha((lit ? 0.32f : 0.12f) * fade, c.structure()));
+			if (lit) // a hot core on the part that carries the experience: the thread reads as light, not as a line
+				Ui.line(g, cxg + x, (float) lay.base(x) + 0.5f, cxg + x1, (float) lay.base(x1) + 0.5f, 0.9f, alpha(0.55f * fade, Ui.mix(c.selection(), 0xFFFFFF, 0.5f)));
 		}
 		if (!travel) return;
 		long ph = Math.floorMod(now - (long) shimmerLag, (long) SHIMMER_PERIOD);
