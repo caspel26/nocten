@@ -414,3 +414,12 @@ in a client on this development machine (a desktop VM with software GL, so absol
 | Ctrl+Q | Passes: 26.x modifier bits are SDL's (left Control = 64), the earlier attempts used GLFW's 2. | Game test, 26.4 (26.3 in the full run below). |
 
 Still not done: GPU time, LabyMod in a window (the tint, Prism and blur mixins are compiled only), README `health.jpg` / `blocks.jpg` and the motion/signals sheets were not regenerated after the hotbar-fit change.
+
+
+## Session 2026-12-30
+
+- **Onboarding, step 1**: taller theme cards with a horizon glow in the theme's colour and stars, a hover lift, a light travelling the chosen card's thread, a ring leaving the node on pick. Real frames reviewed on 26.4.1; the continuous motion was not watched live (the test clock is frozen).
+- **Staggered entrance** on HUD Studio, Theme and Prism (Pulse, Echo and the introduction already had it). The settled Theme screen was checked in a capture; the entrance itself was not captured frame by frame.
+- **Minimap and inventory**: see their sections (four-neighbour relief, label layout, cave mode; tooltip placement, extras tray, foreign widgets, close fade).
+- Game test passes on 26.4.1 and 26.3 after the merge of all of the above; `:core:test` and the LabyMod build pass. The shared test no longer names `Slot.Section`, which does not exist on 26.3.
+- Not done this session: Theme/Prism/Studio entrance review frame by frame, hotbar anti-aliasing, signals-test tolerance, sounds and GPU time (see docs/NEXT.md).

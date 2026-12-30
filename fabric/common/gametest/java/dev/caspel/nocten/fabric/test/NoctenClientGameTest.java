@@ -1620,7 +1620,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				add.setAccessible(true);
 				var ctor = net.minecraft.world.inventory.Slot.class.getConstructors()[0];
 				for (int i = 0; i < 3; i++) {
-					Object[] a = ctor.getParameterCount() == 5 ? new Object[] {box, i, 0, 0, net.minecraft.world.inventory.Slot.Section.CONTAINER} : new Object[] {box, i, 0, 0};
+					Object[] a = ctor.getParameterCount() == 5 ? new Object[] {box, i, 0, 0, java.util.Arrays.stream(ctor.getParameterTypes()[4].getEnumConstants()).filter(e -> e.toString().equals("CONTAINER")).findFirst().orElseThrow()} : new Object[] {box, i, 0, 0};
 					added.add((net.minecraft.world.inventory.Slot) add.invoke(menu, ctor.newInstance(a)));
 				}
 				var screen = c.gui.screen();
