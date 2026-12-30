@@ -108,6 +108,9 @@ public final class StudioScreen extends Canvas {
 	}
 
 	@Override
+	protected boolean ownEntrance() { return true; }
+
+	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		if (nudging && net.minecraft.util.Util.getMillis() - lastNudge > NUDGE_IDLE) endNudges();
 		Themes.Colors c = Ui.colors();
@@ -116,16 +119,19 @@ public final class StudioScreen extends Canvas {
 		Ui.rect(g, 0, 0, W, H, Ui.alpha(0x30, c.background()));
 		// Safe area and centre guide: thin lilac threads with diamond corners.
 		int guide = Ui.alpha(0x60, c.structure());
+		float fp = enter(g, reveal(0, 0, 0, 260), 0, 0);
 		Ui.rect(g, m, m, w - 2 * m, 0.7f, guide);
 		Ui.rect(g, m, h - m, w - 2 * m, 0.7f, guide);
 		Ui.rect(g, m, m, 0.7f, h - 2 * m, guide);
 		Ui.rect(g, w - m, m, 0.7f, h - 2 * m, guide);
 		for (float[] p : new float[][] {{m, m}, {w - m, m}, {m, h - m}, {w - m, h - m}}) Ui.diamond(g, p[0] + 0.35f, p[1] + 0.35f, 4, Ui.solid(c.structure()));
 		if (guideX) Ui.rect(g, w / 2f - 0.4f, 0, 0.8f, h, Ui.solid(c.selection()));
+		leave(g, fp);
 		java.util.List<float[]> tags = new java.util.ArrayList<>();
 		for (int i = 0; i < IDS.size(); i++) {
 			int[] b = placed(IDS.get(i), w, h);
 			boolean on = i == selected, shown = visible(IDS.get(i));
+			float bp = enter(g, reveal(i, 120, 45, 260), 0, 8);
 			Ui.sprite(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
 			Ui.sprite(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
 			String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
@@ -136,9 +142,11 @@ public final class StudioScreen extends Canvas {
 			tags.add(new float[] {tx, ty, lw});
 			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
 			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			leave(g, bp);
 		}
 		// Tool panel, top left inside the safe area.
 		float px = m + 8, py = m + 30, pw = 168, ph = 84;
+		float tp = enter(g, reveal(IDS.size() + 1, 120, 45, 260), -10, 0);
 		Ui.glass(g, px, py, pw, ph);
 		Ui.icon(g, "studio", px + 9, py + 8, 13, Ui.solid(c.structure()));
 		Ui.text(g, "HUD Studio", px + 27, py + 9, Ui.H2, Ui.WHITE, Ui.TITLE);
@@ -158,6 +166,7 @@ public final class StudioScreen extends Canvas {
 		x = Ui.keycap(g, px + 9, ky, "H", visible(IDS.get(selected)) ? "hide" : "show");
 		if (IDS.get(selected).equals("equipment"))
 			Ui.keycap(g, x, ky, "F", NoctenState.settings().active().features().fullEquipmentSet() ? "critical only" : "full set");
+		leave(g, tp);
 	}
 
 	private void move(double dx, double dy, boolean snap) {

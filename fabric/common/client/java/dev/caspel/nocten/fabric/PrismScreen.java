@@ -426,6 +426,9 @@ public final class PrismScreen extends Canvas {
 
 	// ---- drawing ----
 	@Override
+	protected boolean ownEntrance() { return true; }
+
+	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		PrismRuntime.tick();
 		Themes.Colors c = Ui.colors();
@@ -457,7 +460,10 @@ public final class PrismScreen extends Canvas {
 		}
 		scrollX = Math.clamp(scrollX, 0, maxScroll);
 		hover();
+		float hp = enter(g, reveal(0, 0, 0, 240), 0, -6);
 		header(g, c, left, right);
+		leave(g, hp);
+		float gp = enter(g, reveal(1, 90, 0, 300), 0, 0);
 		gridBox = new Ui.Rect(col0 - 36, 56, avail + 72, KINDS.length * ROW_STEP + 40);
 		boolean clip = maxScroll > 0;
 		if (clip) g.enableScissor(Math.round(col0 - 36), 50, Math.round(trackEnd), Math.round(ROW0 + KINDS.length * ROW_STEP));
@@ -540,8 +546,11 @@ public final class PrismScreen extends Canvas {
 			}
 			Ui.text(g, clip(title(win), right - lx, T), lx, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
 		}
+		leave(g, gp);
+		float fp = enter(g, reveal(2, 180, 0, 260), 0, 6);
 		footer(g, c, left, right);
 		bar(g, c, left, right);
+		leave(g, fp);
 		if (presetsOpen) presets(g, c);
 		if (drawer) drawer(g, c, left);
 		cellTooltip(g);

@@ -290,17 +290,26 @@ public final class ThemeScreen extends Canvas {
 
 	// ---- drawing ----
 	@Override
+	protected boolean ownEntrance() { return true; }
+
+	@Override
 	protected void paint(GuiGraphicsExtractor g) {
 		Themes.Colors c = NoctenState.colors();
 		hover();
 		frosted.clear();
 		// ui/09: the upper part of the world darkens a little behind the palette, fading out by y = 80 (audit #25).
 		Ui.fadeDown(g, 0, 0, W, 80, Ui.alpha(Ui.highContrast() ? 0xD0 : 0x78, c.background()));
+		float pp = enter(g, reveal(0, 0, 0, 260), -10, 0);
 		panel(g, c);
+		leave(g, pp);
 		float l = 153, r = Math.min(524, W - 115);
+		float tp = enter(g, reveal(1, 90, 0, 280), 0, -6);
 		thread(g, c, l, r);
 		inspector(g, c, (l + r) / 2 - 81, 66.6f);
+		leave(g, tp);
+		float np = enter(g, reveal(2, 180, 0, 280), 0, 8);
 		thumbnails(g, c);
+		leave(g, np);
 		NoctenHud.previewPennant(g, W / 2f, W);
 		if (picker) picker(g, c);
 		menu(g, c);
