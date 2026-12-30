@@ -27,7 +27,30 @@ import net.minecraft.world.item.ItemStack;
  */
 final class HudExtras {
 	private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
-	private static final int[] armorHash = new int[4];
+	private static final Identifier ARMOUR_ICON = Identifier.withDefaultNamespace("hud/armor_full");
+	private static final int HAND = 4;
+	private static final Crest[] crests = {new Crest(), new Crest(), new Crest(), new Crest(), new Crest()};
+
+	// Keep the socket in the layout until its tip has folded back into the thread.
+	private static final class Crest {
+		Object item;
+		boolean visible;
+		long changedAt;
+
+		boolean update(ItemStack stack, boolean show, long now) {
+			Object next = stack.isEmpty() ? null : stack.getItem();
+			if (visible != show || (show && next != item)) changedAt = now;
+			item = next;
+			visible = show;
+			return show || (changedAt != 0 && Fx.travel() && now - changedAt < 160);
+		}
+
+		float amount(long now) {
+			if (!Fx.travel()) return visible ? 1 : 0;
+			float t = Ui.ease(Math.clamp((now - changedAt) / 160f, 0f, 1f));
+			return visible ? t : 1 - t;
+		}
+	}
 	private static long equipUntil;
 	private static String lastBiome;
 	private static long biomeUntil;
@@ -54,7 +77,7 @@ final class HudExtras {
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		var gear = lay.gear(g.guiWidth() / u);
-		if (f.offhand() && !p.getOffhandItem().isEmpty())
+		if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
 			at(g, "offhand", u, () -> gearRow(g, mc, p, gear, c, cx, u, 0, now));
 		if (f.equipment()) {
 			int mask = equipment(p, f, now);
@@ -92,76 +115,142 @@ final class HudExtras {
 	}
 
 	static int equipment(Player p, Settings.Features f, long now) {
-		boolean changed = false;
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0; i < ARMOR.length; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
-			int h = st.isEmpty() ? 0 : st.getItem().hashCode() * 31 + (st.getMaxDamage() > 0 ? 1 : 0);
-			if (h != armorHash[i]) { armorHash[i] = h; changed = true; }
+			if (crests[i].item != (st.isEmpty() ? null : st.getItem())) equipUntil = now + 4000;
 		}
-		if (changed) equipUntil = now + 4000;
-		boolean timed = now < equipUntil;
 		int mask = 0;
 		for (int i = 0; i < ARMOR.length; i++) {
 			ItemStack st = p.getItemBySlot(ARMOR[i]);
-			if (!st.isEmpty() && (timed || f.fullEquipmentSet() || warning(st))) mask |= 1 << i;
+			boolean show = !st.isEmpty() && (now < equipUntil || f.fullEquipmentSet() || warning(st));
+			if (crests[i].update(st, show, now)) mask |= 1 << i;
 		}
 		return mask;
 	}
 
-	private static boolean warning(ItemStack st) {
-		return st.isDamageableItem() && Durability.level(Durability.left(st.getDamageValue(), st.getMaxDamage())) != Durability.OK;
+	private static double remaining(ItemStack st) {
+		return st.isDamageableItem() ? Durability.left(st.getDamageValue(), st.getMaxDamage()) : 1;
 	}
 
-	// A zero mask denotes the single offhand pill. Armour reads head to feet from left to right.
+	private static boolean warning(ItemStack st) {
+		return Durability.level(remaining(st)) != Durability.OK;
+	}
+
+	private static int wearColor(Themes.Colors c, int level) {
+		return level == Durability.CRIT ? c.dangerText() : level == Durability.LOW ? c.durabilityLow()
+				: Ui.highContrast() ? Ui.WHITE : c.selection();
+	}
+
+	// One linked row, with the armour value in the leading 16 gu. Keep the 80-gu Studio envelope.
 	record GearBox(double x, double y, int width, int height) {}
 
+	private static int pitch(int mask) { return Integer.bitCount(mask) == 4 ? 16 : 20; }
+
 	static GearBox gearBox(HotbarLayout.Gear row, Player p, int mask) {
-		int count = Integer.bitCount(mask);
+		int width = mask == 0 ? 22 : 16 + pitch(mask) * Integer.bitCount(mask);
 		boolean labels = mask == 0 && p != null && warning(p.getOffhandItem());
 		for (int i = 0; p != null && i < ARMOR.length; i++)
 			if ((mask & (1 << i)) != 0 && warning(p.getItemBySlot(ARMOR[i]))) labels = true;
-		double x = mask == 0 ? row.offhandX() - 11 * row.scale() : row.equipmentX(count - 1) - 10 * row.scale();
-		return new GearBox(x, row.y() - 12 * row.scale(), mask == 0 ? 22 : count * 20, labels ? 33 : 24);
+		double right = mask == 0 ? row.offhandX() + 11 * row.scale() : row.equipmentX(0) + 10 * row.scale();
+		return new GearBox(right - width * row.scale(), row.y() - 12 * row.scale(), width, labels ? 33 : 24);
 	}
 
 	private static void gearRow(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout.Gear row, Themes.Colors c,
 			int cx, double u, int mask, long now) {
 		var box = gearBox(row, p, mask);
-		boolean hc = Ui.highContrast();
 		g.pose().pushMatrix();
 		g.pose().translate(cx + (float) Math.round(box.x() * u), (float) Math.round(box.y() * u));
 		float scale = (float) (u * row.scale());
 		g.pose().scale(scale, scale);
-		int fill = Ui.alpha(hc ? 255 : Ui.tinted(0xB0), Ui.mix(c.background(), c.deep(), 0.4f));
-		Ui.spriteN(g, "pill", 0, 0, box.width(), box.height(), fill);
-		Ui.spriteN(g, "pill_ring", 0, 0, box.width(), box.height(), hc ? Ui.WHITE : Ui.alpha(Ui.edge(0x24), 0xFFFFFF));
-		if (mask == 0) gearItem(g, mc, p.getOffhandItem(), 11, c, now);
-		else {
-			int x = 10;
-			for (int i = 0; i < ARMOR.length; i++) {
-				if ((mask & (1 << i)) == 0) continue;
-				gearItem(g, mc, p.getItemBySlot(ARMOR[i]), x, c, now);
-				x += 20;
+		int fill = Ui.alpha(Ui.highContrast() ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
+		int step = pitch(mask);
+		int slots = mask == 0 ? 1 << HAND : mask;
+		int weakest = -1;
+		double min = 1;
+		float open = 0;
+		for (int bits = slots; bits != 0; bits &= bits - 1) {
+			int i = Integer.numberOfTrailingZeros(bits);
+			open = Math.max(open, crests[i].amount(now));
+			if (i == HAND) continue;
+			double left = remaining(p.getItemBySlot(ARMOR[i]));
+			if (left < min) { min = left; weakest = i; }
+		}
+		if (mask != 0 && open > 0) {
+			Ui.rect(g, 8, 21, (box.width() - step / 2 - 8) * open, 1, Ui.link());
+			g.pose().pushMatrix();
+			g.pose().translate(8, 21);
+			g.pose().scale(open, open);
+			crest(g, ItemStack.EMPTY, 0, -10, 8, fill, Ui.link(), false, now);
+			HudBridge.blit(g, ARMOUR_ICON, -4, -18, 8, 8, Ui.WHITE);
+			String value = Integer.toString(p.getArmorValue());
+			Ui.textCenter(g, value, 0, -10, Math.min(0.9f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
+			Ui.diamond(g, 0, 0, 4, Ui.link());
+			g.pose().popMatrix();
+		}
+		int x = mask == 0 ? 11 : 16 + step / 2;
+		for (int bits = slots; bits != 0; bits &= bits - 1) {
+			int i = Integer.numberOfTrailingZeros(bits);
+			ItemStack st = i == HAND ? p.getOffhandItem() : p.getItemBySlot(ARMOR[i]);
+			float amount = crests[i].amount(now);
+			if (amount > 0) {
+				g.pose().pushMatrix();
+				g.pose().translate(x, 21);
+				g.pose().scale(amount, amount);
+				g.pose().translate(0, -10);
+				crest(g, st, 0, 0, step / 2, fill, Ui.link(), i == weakest, now);
+				int r = step == 16 ? 7 : 8;
+				NoctenHud.item(g, mc, st, -r, -r - 1, r / 8.0, true);
+				if (warning(st)) {
+					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
+					Ui.rect(g, -step / 2, 13, step, 9, fill);
+					Ui.textCenter(g, label, 0, 13, Math.min(0.86f, (step - 1) / Ui.width(label, Ui.STRONG)),
+							Ui.solid(wearColor(c, Durability.level(remaining(st)))), Ui.STRONG);
+				}
+				g.pose().popMatrix();
 			}
+			x += step;
 		}
 		g.pose().popMatrix();
 	}
 
-	private static void gearItem(GuiGraphicsExtractor g, Minecraft mc, ItemStack st, int x, Themes.Colors c, long now) {
-		boolean gauge = Durability.shown(st.isDamageableItem(), st.getDamageValue(), st.getMaxDamage());
-		NoctenHud.item(g, mc, st, x - 8, 4, 1, gauge);
-		if (!gauge) return;
-		double left = Durability.left(st.getDamageValue(), st.getMaxDamage());
-		int level = Durability.level(left);
-		int rgb = level == Durability.CRIT ? c.dangerText() : level == Durability.LOW ? c.durabilityLow() : c.structure();
-		boolean hc = Ui.highContrast();
-		float a = level == Durability.OK || hc || !Fx.travel() ? 1f : (float) (0.75 + 0.25 * Durability.pulse(level, now / 1000.0, false));
-		Ui.rect(g, x - 7, 20, 14, 1.5f, hc ? Ui.solid(0x555555) : Ui.alpha(0x40, 0xFFFFFF));
-		Ui.rect(g, x - 7, 20, Math.max(1f, (float) (14 * left)), 1.5f, Ui.alpha(a, rgb));
-		if (level != Durability.OK) {
-			String label = Math.max(1, Math.round(left * 100)) + "%";
-			Ui.textCenter(g, label, x, 23, Math.min(0.86f, 16 / Ui.width(label, Ui.STRONG)), Ui.solid(rgb), Ui.STRONG);
+	// Shared shield silhouette. The two sloping edges form a single gauge, drained from the right.
+	static void crest(GuiGraphicsExtractor g, ItemStack st, float x, float y, int radius, int fill, int edge,
+			boolean marked, long now) {
+		int r = radius - 1;
+		Ui.rect(g, x - r + 2, y - 10, 2 * r - 4, 1, edge);
+		Ui.rect(g, x - r + 1, y - 9, 2 * r - 2, 1, fill);
+		Ui.rect(g, x - r, y - 8, 2 * r, 13, fill);
+		for (int j = 0; j < 5; j++) {
+			int w = Math.round(r * (4.5f - j) / 5);
+			Ui.rect(g, x - w, y + 5 + j, 2 * w, 1, fill);
 		}
+		double left = remaining(st);
+		int level = Durability.level(left);
+		int ink = Ui.solid(wearColor(Ui.colors(), level));
+		int track = Ui.solid(Ui.mix(fill, edge, Ui.highContrast() ? 0.44f : 0.32f));
+		for (int side = -1; side <= 1; side += 2) {
+			float end = x + side * r;
+			Ui.bar(g, end - side * 2, y - 9.5f, end, y - 7.5f, 1, edge);
+			Ui.rect(g, end - 0.5f, y - 8, 1, 13, edge);
+			Ui.bar(g, end, y + 5, x, y + 10, 2, track);
+			if (st.isEmpty() || !st.isDamageableItem()) continue;
+			float t = (float) Math.clamp(2 * left - (side > 0 ? 1 : 0), 0, 1);
+			if (side < 0) {
+				t = Math.max(0.14f, t);
+				Ui.bar(g, end, y + 5, end + r * t, y + 5 + 5 * t, 2, ink);
+			}
+			else Ui.bar(g, x, y + 10, x + r * t, y + 10 - 5 * t, 2, ink);
+		}
+		if (!st.isEmpty() && st.getRarity() != net.minecraft.world.item.Rarity.COMMON) {
+			var color = net.minecraft.network.chat.Style.EMPTY.withColor(st.getRarity().color()).getColor();
+			if (color != null) Ui.diamond(g, x, y - 9, 4, Ui.solid(color.getValue()));
+		}
+		float size = marked || level == Durability.CRIT ? 6 : 4;
+		if (level != Durability.OK && Fx.travel() && Fx.lights())
+			size -= (float) Durability.pulse(level, now / 1000.0, false);
+		Ui.diamond(g, x, y + 10, size, Ui.solid(fill));
+		if (st.isEmpty()) Ui.diamondRing(g, x, y + 10, size, edge);
+		else Ui.diamond(g, x, y + 10, size - 1, ink);
 	}
 
 	/** The longest duration seen for each active effect, so a pill's ring can show how much is left. */

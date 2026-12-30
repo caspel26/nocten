@@ -837,7 +837,8 @@ final class InventorySkin {
 				}
 			}
 			if (st.isEmpty()) {
-				if (kind[i] == K_ARMOUR || kind[i] == K_OFFHAND) ghost(g, sl, sx[i], sy[i]);
+				if ((kind[i] == K_ARMOUR || kind[i] == K_OFFHAND)
+						&& (carried.isEmpty() || i != hoveredIdx || sl.mayPlace(carried))) ghost(g, sl, sx[i], sy[i]);
 				if (kind[i] == K_DESTROY) Ui.icon2(g, "close", sx[i] - 5, sy[i] - 5, 10, Ui.alpha(0x96, pal.ink2()));
 				continue;
 			}
@@ -848,7 +849,10 @@ final class InventorySkin {
 				lift = 0.8f * hot + 0.7f * settle;
 				zoom += 0.045f * hot + 0.12f * settle;
 			}
-			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256, zoom, lift);
+			boolean gear = kind[i] == K_ARMOUR || kind[i] == K_OFFHAND;
+			if (gear) gearPose(g, i);
+			item(g, st, sx[i], sy[i], sl.isFake(), countOverride, sl.x + sl.y * 256, zoom, lift, gear);
+			if (gear) g.pose().popMatrix();
 		}
 		if (!creative) ghosts(g);
 		g.pose().popMatrix();
@@ -988,7 +992,8 @@ final class InventorySkin {
 			ItemStack st = slots.get(i).getItem();
 			int c = st.isEmpty() ? 0 : st.getCount();
 			Object it = st.isEmpty() ? null : st.getItem();
-			if (lastCount[i] >= 0 && (c > lastCount[i] || (it != null && it != lastItem[i])) && kind[i] != K_CATALOGUE) flashAt[i] = now;
+			boolean removed = (kind[i] == K_ARMOUR || kind[i] == K_OFFHAND) && lastCount[i] > 0 && c == 0;
+			if (lastCount[i] >= 0 && (removed || c > lastCount[i] || (it != null && it != lastItem[i])) && kind[i] != K_CATALOGUE) flashAt[i] = now;
 			lastCount[i] = c;
 			lastItem[i] = it;
 		}
@@ -1226,12 +1231,36 @@ final class InventorySkin {
 	}
 
 	// ---- slots ----
+	private void gearPose(GuiGraphicsExtractor g, int i) {
+		g.pose().pushMatrix();
+		g.pose().translate(sx[i], sy[i]);
+		g.pose().scale((float) lay.scale, (float) lay.scale);
+		g.pose().translate(-sx[i], -sy[i]);
+	}
+
 	private void well(GuiGraphicsExtractor g, int i, java.util.Set<?> dragSet, ItemStack carried, int insp) {
 		float x = sx[i] - 10.5f, y = sy[i] - 10.5f, w = 21;
 		var c = Ui.colors();
 		float hot = Ui.ease(hover[i]);
 		Slot sl = host.screen().getMenu().slots.get(i);
 		boolean eligible = i == insp && !carried.isEmpty() && sl.mayPlace(carried);
+		if (kind[i] == K_ARMOUR || kind[i] == K_OFFHAND) {
+			gearPose(g, i);
+			boolean invalid = !carried.isEmpty() && i == hoveredIdx && !eligible && !sl.hasItem();
+			boolean focus = i == insp && (carried.isEmpty() || eligible);
+			boolean visited = dragSet != null && contains(dragSet, sl);
+			long now = Fx.millis();
+			float flash = Fx.travel() && flashAt[i] > 0 ? 1 - Ui.ease((now - flashAt[i]) / 175f) : 0;
+			int edge = invalid ? pal.danger() : focus ? pal.focus() : visited ? c.structure() : pal.wellRim();
+			int fill = Ui.mix(pal.light() ? c.deep() : pal.well(), pal.link(), hot * 0.22f + flash * 0.25f);
+			if (kind[i] == K_ARMOUR && gidx[i] > 0)
+				Ui.rect(g, sx[i] - 0.5f, sy[i] - 14, 1, 4, Ui.solid(pal.link()));
+			HudExtras.crest(g, sl.getItem(), sx[i], sy[i], 10, Ui.solid(fill), Ui.solid(edge), focus || flash > 0.4f, now);
+			if (focus || visited) Ui.diamond(g, sx[i] - 9, sy[i], focus && keyboard ? 6 : 4, Ui.solid(edge));
+			if (invalid) Ui.spriteF(g, "inventory_invalid", sx[i] - 4, sy[i] - 4, 8, 8, Ui.solid(pal.danger()));
+			g.pose().popMatrix();
+			return;
+		}
 		// A reflected lower lip and a darker recess. Keep the output distinct even at rest.
 		int base = pal.well(), edge = pal.wellRim();
 		if (!palHc) {
@@ -1301,6 +1330,11 @@ final class InventorySkin {
 
 	/** Item at 16 gu centred on (cx, cy), with vanilla's bar and cooldown, and Nocten's count (Plex 7, keyline). */
 	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride, int seed, float zoom, float lift) {
+		item(g, st, cx, cy, fake, countOverride, seed, zoom, lift, false);
+	}
+
+	private void item(GuiGraphicsExtractor g, ItemStack st, float cx, float cy, boolean fake, String countOverride,
+			int seed, float zoom, float lift, boolean crest) {
 		// a soft light under uncommon, rare and epic stacks (enchanted ones count as at least rare), in the rarity's own colour
 		var rarity = st.getRarity();
 		if (Fx.lights() && rarity != net.minecraft.world.item.Rarity.COMMON && !fake) {
@@ -1313,7 +1347,11 @@ final class InventorySkin {
 		g.pose().translate(cx - 8 * zoom, cy - lift - 8 * zoom);
 		g.pose().scale(zoom, zoom);
 		if (fake) g.fakeItem(st, 0, 0, seed); else g.item(st, 0, 0, seed);
-		g.itemDecorations(Ui.f(), st, 0, 0, "");
+		if (!crest || !st.isDamageableItem()) g.itemDecorations(Ui.f(), st, 0, 0, "");
+		else if (mc.player != null) {
+			float cooldown = mc.player.getCooldowns().getCooldownPercent(st, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+			if (cooldown > 0) g.fill(0, (int) Math.floor(16 * (1 - cooldown)), 16, 16, 0x7FFFFFFF);
+		}
 		g.pose().popMatrix();
 		veil(g, cx, cy - lift, 16 * zoom);
 		String n = countOverride != null ? countOverride : st.getCount() > 1 ? Integer.toString(st.getCount()) : null;
@@ -1332,9 +1370,11 @@ final class InventorySkin {
 		Identifier icon = sl.getNoItemIcon();
 		if (icon == null) return;
 		g.pose().pushMatrix();
-		g.pose().translate(cx - 6.5f, cy - 6.5f);
+		g.pose().translate(cx, cy);
+		g.pose().scale((float) lay.scale, (float) lay.scale);
+		g.pose().translate(-6.5f, -6.5f);
 		g.pose().scale(13 / 16f, 13 / 16f);
-		HudBridge.blit(g, icon, 0, 0, 16, 16, Ui.alpha(0x94, pal.ink()));
+		HudBridge.blit(g, icon, 0, 0, 16, 16, Ui.alpha(palHc ? 255 : 0x94, pal.light() ? Ui.WHITE : pal.ink()));
 		g.pose().popMatrix();
 	}
 
