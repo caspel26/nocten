@@ -50,6 +50,10 @@ public class NoctenInventoryScreen extends InventoryScreen implements InventoryS
 	@Override public void drawBook(GuiGraphicsExtractor g, int mx, int my) { ((InventoryAccess.Book) this).nocten$recipeBook().extractRenderState(g); }
 	@Override public void drawGhosts(GuiGraphicsExtractor g) { ((InventoryAccess.Book) this).nocten$recipeBook().extractGhostRecipe(g, 0, 0, false); }
 	@Override public List<Component> tooltip(Slot slot, ItemStack stack) { return getTooltipFromItem(minecraft, stack); }
+	@Override public void finishClose() { super.onClose(); }
+	@Override public void onClose() { if (!skin.requestClose()) super.onClose(); }
+	@Override public boolean visible(net.minecraft.client.gui.components.events.GuiEventListener w) { return ((net.minecraft.client.gui.components.AbstractWidget) w).isVisible(); }
+	@Override public void drawForeign(GuiGraphicsExtractor g, net.minecraft.client.gui.components.events.GuiEventListener w, int mx, int my) { ((net.minecraft.client.gui.components.AbstractWidget) w).extractRenderState(g); }
 	@Override public void hovered(Slot slot) { }
 
 	@Override
@@ -68,7 +72,7 @@ public class NoctenInventoryScreen extends InventoryScreen implements InventoryS
 	// ---- input, mapped onto the native layout ----
 	@Override public boolean mouseClicked(MouseButtonEvent e, boolean dbl) { return skin.click(e, dbl) || super.mouseClicked(skin.mapped(e), dbl); }
 	@Override public boolean mouseReleased(MouseButtonEvent e) { return skin.release(e) || super.mouseReleased(skin.mapped(e)); }
-	@Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) { return skin.drag(e) || super.mouseDragged(skin.mapped(e), dx, dy); }
+	@Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) { return skin.drag(e, dx, dy) || super.mouseDragged(skin.mapped(e), dx, dy); }
 	@Override public boolean mouseScrolled(double x, double y, double sx, double sy) { double[] m = skin.mapPoint(x, y); return super.mouseScrolled(m[0], m[1], sx, sy); }
 	@Override public void mouseMoved(double x, double y) { double[] m = skin.mapPoint(x, y); super.mouseMoved(m[0], m[1]); }
 	@Override public boolean keyPressed(KeyEvent e) { return skin.key(e) || super.keyPressed(e); }

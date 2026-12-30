@@ -16,6 +16,7 @@ import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -77,6 +78,12 @@ final class InventorySkin {
 		List<Component> tooltip(Slot slot, ItemStack stack);
 		/** Makes {@code slot} the native "hovered" slot (26.3 field, 26.4 override), or null. */
 		void hovered(Slot slot);
+		/** Draws one widget another mod added to the screen (version-specific render signature). */
+		/** Whether a widget of another mod is shown (isVisible on 26.4, the public field on 26.3). */
+		default boolean visible(GuiEventListener w) { return false; }
+		default void drawForeign(GuiGraphicsExtractor g, net.minecraft.client.gui.components.events.GuiEventListener w, int mx, int my) { }
+		/** The real close after the fade-out (the screen's own onClose). */
+		default void finishClose() { }
 	}
 
 	private final Host host;
@@ -153,7 +160,10 @@ final class InventorySkin {
 	private long poseT;
 
 	private static final int K_HIDDEN = 0, K_ARMOUR = 1, K_OFFHAND = 2, K_CRAFT = 3, K_RESULT = 4, K_STORAGE = 5, K_HOTBAR = 6,
-		K_CATALOGUE = 7, K_DESTROY = 8;
+		K_CATALOGUE = 7, K_DESTROY = 8, K_EXTRA = 9;
+	/** The tray of slots other mods add beyond vanilla's 46, and how many wells it holds (0: none, no tray). */
+	private Box tray;
+	private int extras;
 
 	// ---- keyboard ----
 	private final InventoryNav nav = new InventoryNav();
@@ -235,6 +245,7 @@ final class InventorySkin {
 		}
 		boolean invTab = creative && inventoryTab();
 		Slot destroy = creative ? ((InventoryAccess.Creative) host.screen()).nocten$destroySlot() : null;
+		int nExtra = 0;
 		for (int i = 0; i < n; i++) {
 			Slot sl = slots.get(i);
 			int k = K_HIDDEN, gi = 0;
@@ -251,6 +262,7 @@ final class InventorySkin {
 				else if (ix >= 9 && ix <= 35) { k = K_STORAGE; gi = ix - 9; }
 				else if (ix >= 36 && ix <= 44) { k = K_HOTBAR; gi = ix - 36; }
 				else if (ix == 45) k = K_OFFHAND;
+				else if (!creative && ix > 45) { k = K_EXTRA; gi = nExtra++; } // another mod's slot: never lose it
 			}
 			kind[i] = k;
 			gidx[i] = gi;
@@ -263,10 +275,29 @@ final class InventorySkin {
 				case K_STORAGE -> { sx[i] = (float) lay.slotX(Group.STORAGE, gi); sy[i] = (float) lay.slotY(Group.STORAGE, gi); }
 				case K_CATALOGUE -> { sx[i] = (float) lay.slotX(Group.CATALOGUE, gi); sy[i] = (float) lay.slotY(Group.CATALOGUE, gi); }
 				case K_HOTBAR -> { sx[i] = hx[gi]; sy[i] = hy[gi]; }
+				case K_EXTRA -> { }
 				default -> { sx[i] = -9999; sy[i] = -9999; }
 			}
 		}
+		extras = nExtra;
+		tray = null;
+		if (nExtra > 0) {
+			// left of the card, or right of it when the recipe book (or no room) takes the left
+			boolean book = bookBounds() != null;
+			Box left = lay.extrasTray(nExtra, true, 0);
+			boolean useLeft = !book && left.x() > 4.5 && left.right() <= lay.card().x() - 7;
+			double clear = !useLeft && mc.player != null && !mc.player.getActiveEffects().isEmpty() ? 124 / s : 0;
+			tray = useLeft ? left : lay.extrasTray(nExtra, false, clear);
+			for (int i = 0; i < n; i++) {
+				if (kind[i] != K_EXTRA) continue;
+				sx[i] = (float) InventoryLayout.extraX(tray, gidx[i]);
+				sy[i] = (float) InventoryLayout.extraY(tray, gidx[i]);
+			}
+		}
 	}
+
+	/** True when the tray sits right of the card (the tooltip then keeps clear of it). */
+	private boolean trayRight() { return tray != null && tray.x() > lay.card().x(); }
 
 	private boolean inventoryTab() {
 		CreativeModeTab t = ((InventoryAccess.Creative) host.screen()).nocten$selectedTab();
@@ -337,7 +368,7 @@ final class InventorySkin {
 	private boolean insideCard(double gx, double gy) {
 		float l = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = 0;
 		for (int i = 0; i < 9; i++) { l = Math.min(l, hx[i] - 12); r = Math.max(r, hx[i] + 12); b = Math.max(b, hy[i] + 14); }
-		return lay.inside(gx, gy, l, r, b);
+		return lay.inside(gx, gy, l, r, b) || (tray != null && tray.hit(gx, gy));
 	}
 
 	private final double[] tmp = new double[2];
@@ -383,6 +414,13 @@ final class InventorySkin {
 	/** Handles a click on a Nocten control (Recipes, tabs, search, pages, scroll rail). True if consumed. */
 	boolean click(MouseButtonEvent e, boolean dbl) {
 		if (forced != null) return false; // a keyboard action replayed as a click: straight to the native handler
+		if (closing()) return true;
+		GuiEventListener fw = foreignAt(e.x(), e.y());
+		if (fw != null && fw.mouseClicked(e, dbl)) {
+			foreignDown = fw;
+			host.screen().setFocused(fw);
+			return true;
+		}
 		keyboard = false;
 		double gx = e.x() / s, gy = e.y() / s;
 		if (bookBounds() != null && bookNarrow()) return false; // the overlay book owns the pointer
@@ -440,7 +478,16 @@ final class InventorySkin {
 		return false;
 	}
 
-	boolean drag(MouseButtonEvent e) {
+	boolean drag(MouseButtonEvent e, double dx, double dy) {
+		if (closing()) return true;
+		if (foreignDown != null) {
+			foreignDown.mouseDragged(e, dx, dy);
+			return true;
+		}
+		return drag(e);
+	}
+
+	private boolean drag(MouseButtonEvent e) {
 		if (pose.dragging()) {
 			long now = Fx.nanos();
 			pose.dragBy(e.x() - poseX, (now - poseT) / 1e9);
@@ -454,6 +501,8 @@ final class InventorySkin {
 	}
 
 	boolean release(MouseButtonEvent e) {
+		if (foreignDown != null) { GuiEventListener f = foreignDown; foreignDown = null; f.mouseReleased(e); return true; }
+		if (closing()) return true;
 		if (pose.dragging()) { pose.release(Ui.reducedMotion()); return true; }
 		if (forced != null || !thumbDrag) return false;
 		thumbDrag = false;
@@ -499,6 +548,7 @@ final class InventorySkin {
 	// ---- keyboard ----
 	/** Tab / Shift+Tab between groups, arrows inside them, Enter or Space acts, Shift+Enter quick-moves. */
 	boolean key(KeyEvent e) {
+		if (closing()) return true;
 		Screen sc = host.screen();
 		if (sc.getFocused() instanceof EditBox box && box.isFocused()) return false; // text fields own typing first
 		int k = e.key();
@@ -574,6 +624,7 @@ final class InventorySkin {
 		String group = switch (kind[target]) {
 			case K_ARMOUR -> "Equipment"; case K_OFFHAND -> "Offhand"; case K_CRAFT -> "Crafting"; case K_RESULT -> "Crafting result";
 			case K_STORAGE -> "Inventory"; case K_HOTBAR -> "Hotbar"; case K_CATALOGUE -> "Items"; case K_DESTROY -> "Destroy item";
+			case K_EXTRA -> "Extra slots";
 			default -> "";
 		};
 		ItemStack st = sl.getItem();
@@ -627,10 +678,47 @@ final class InventorySkin {
 	private float entrance() {
 		if (openedAt < 0) return Ui.reducedMotion() ? 1 : 0;
 		if (Ui.reducedMotion()) return 1;
-		return (float) Ease.outCubic(Ease.progress(Fx.millis() - openedAt, 0, 150));
+		return (float) Ease.outCubic(Ease.progress(Fx.millis() - openedAt, 0, 150)) * closeFactor();
+	}
+
+	// ---- close: a 90 ms fade-out (none with Reduced motion) before the real close ----
+	private long closeAt = -1;
+	private boolean closeSent;
+	private static final int CLOSE_MS = 90;
+
+	/** True once a fade-out has begun: input is ignored until the screen closes. */
+	boolean closing() { return closeAt >= 0; }
+
+	/**
+	 * Asks for the close fade. Returns true when it started (the shim must not close yet; {@code finishClose} follows
+	 * after the fade), false when the screen should close at once (Reduced motion, never drawn, setting off).
+	 */
+	boolean requestClose() {
+		if (closeAt >= 0) return true;
+		if (Ui.reducedMotion() || openedAt < 0) return false;
+		closeAt = Fx.millis();
+		return true;
+	}
+
+	private float closeFactor() {
+		if (closeAt < 0) return 1;
+		return 1 - (float) Ease.outCubic(Ease.progress(Fx.millis() - closeAt, 0, CLOSE_MS));
 	}
 
 	void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		float outer = Fx.fade(closeFactor());
+		try {
+			renderBody(g, mouseX, mouseY);
+		} finally {
+			Fx.restore(outer);
+		}
+		if (closeAt >= 0 && !closeSent && Fx.millis() - closeAt >= CLOSE_MS) {
+			closeSent = true;
+			mc.execute(host::finishClose);
+		}
+	}
+
+	private void renderBody(GuiGraphicsExtractor g, int mouseX, int mouseY) {
 		if (openedAt < 0) openedAt = Fx.millis();
 		long now = Fx.nanos();
 		dt = lastNanos == 0 ? 0 : Math.clamp((now - lastNanos) / 1e9, 0, 0.1);
@@ -669,6 +757,12 @@ final class InventorySkin {
 			Fx.restore(prev);
 		}
 		if (creative && !inventoryTab()) creativeShell(g); else playerShell(g);
+		if (tray != null && (!creative || inventoryTab())) {
+			Ui.spriteN(g, "soft", (float) tray.x() - 8, (float) tray.y() - 4 + 3, (float) tray.w() + 16, (float) tray.h() + 16,
+				Ui.alpha(Math.round(pal.shadowA() * (float) Ui.material().shadowScale() * 0.8f), pal.shadow()));
+			card(g, (float) tray.x(), (float) tray.y(), (float) tray.w(), (float) tray.h(), Ui.alpha(pal.cardA(), pal.card()),
+				Ui.alpha(Ui.highContrast() ? 0xFF : 0xC8, pal.edge()));
+		}
 
 		// ---- hover glow and the connector (behind wells and counts, on glass) ----
 		int insp = inspected(carried);
@@ -755,11 +849,14 @@ final class InventorySkin {
 			g.pose().popMatrix();
 		}
 
+		// ---- widgets other mods added to the screen: drawn where they put them, above the card ----
+		drawForeign(g, mouseX, mouseY);
+
 		// ---- tooltip ----
 		g.nextStratum();
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		if (insp >= 0 && carried.isEmpty()) tooltip(g, insp, effects, b != null && b.isVisible(), mouseX, mouseY);
+		if (insp >= 0 && carried.isEmpty()) tooltip(g, insp, effects || trayRight(), b != null && b.isVisible(), mouseX, mouseY);
 		else if (creative && hoveredIdx < 0) tabTooltip(g);
 		// ---- the carried stack: at the pointer, or above the focused slot with the keyboard ----
 		if (!carried.isEmpty()) {
@@ -770,6 +867,38 @@ final class InventorySkin {
 			if (!show.isEmpty()) item(g, show, cx, cy, false, show.getCount() <= 0 ? ChatFormatting.YELLOW + "0" : null, 0);
 		}
 		g.pose().popMatrix();
+	}
+
+	// ---- widgets of other mods (degrade gracefully: native position, drawn above, clickable) ----
+	private GuiEventListener foreignDown;
+
+	private static boolean foreign(GuiEventListener c) {
+		if (!(c instanceof AbstractWidget)) return false;
+		// vanilla's own children of the inventory: slot groups and widgets, the recipe book toggle, the portrait
+		String n = c.getClass().getName();
+		return !n.startsWith("net.minecraft.client.gui.components.inventory.") && !n.startsWith("net.minecraft.client.gui.screens.");
+	}
+
+	private void drawForeign(GuiGraphicsExtractor g, int mx, int my) {
+		boolean any = false;
+		for (GuiEventListener c : host.screen().children()) {
+			if (!foreign(c) || !host.visible(c)) continue;
+			if (!any) { g.nextStratum(); any = true; }
+			try {
+				host.drawForeign(g, c, mx, my);
+			} catch (RuntimeException ex) {
+				// a broken widget of another mod never takes the inventory down
+			}
+		}
+	}
+
+	private GuiEventListener foreignAt(double x, double y) {
+		List<? extends GuiEventListener> cs = host.screen().children();
+		for (int i = cs.size() - 1; i >= 0; i--) {
+			GuiEventListener c = cs.get(i);
+			if (foreign(c) && host.visible(c) && c.isMouseOver(x, y)) return c;
+		}
+		return null;
 	}
 
 	/** The glass card: radius 9 and a 0.5-gu inner edge (sharp corners when the theme's Shape asks for them). */
@@ -1173,10 +1302,10 @@ final class InventorySkin {
 		float x = (float) lay.tooltipX(w, effectsRight, bookLeft), y = (float) InventoryLayout.tooltipY(sy[i], h);
 		if (kind[i] == K_HOTBAR) y = Math.min(y, sy[i] - 24 - h);
 		boolean beside = x >= lay.card().right() + 6 || x + w <= lay.card().x() - 6;
-		if (!beside) { // neither side has room: native cursor placement, clear of the slot, clamped 6 gu inside
-			x = Math.clamp(sx[i] + 14, 6, Math.max(6, W - 6 - w));
-			if (x < sx[i] + 12 && sx[i] - 14 - w >= 6) x = sx[i] - 14 - w;
-			y = Math.clamp(sy[i] - 12 - h, 6, Math.max(6, 360 - 6 - h));
+		if (!beside) { // neither side has room (recipe book open, narrow window): over the slot, clear of it
+			double[] p = InventoryLayout.tooltipOver(W, sx[i], sy[i], w, h);
+			x = (float) p[0];
+			y = (float) p[1];
 		}
 		y = Math.max(6, y);
 		Ui.spriteN(g, "soft", x - 10, y - 6, w + 20, h + 20, Ui.alpha(Math.round(pal.shadowA() * 0.8f), pal.shadow()));
@@ -1273,6 +1402,7 @@ final class InventorySkin {
 			if (id >= 0) navTarget[id] = creative ? N_BACK : N_RECIPES;
 			addSlots(3, K_STORAGE);
 			addSlots(4, K_HOTBAR);
+			addSlots(5, K_EXTRA);
 		} else {
 			Box sr = lay.search();
 			int id = nav.add(0, sr.cx(), sr.cy());

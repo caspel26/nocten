@@ -1471,6 +1471,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).bookOpen()), "Recipes opens the recipe book");
 		guiPoint(context, invSlot(context, 9 + 25));
 		context.takeScreenshot("inventory-recipe-book");
+		guiPoint(context, invSlot(context, 36 + 1));
+		context.takeScreenshot("inventory-recipe-book-hotbar-tooltip");
 		invClick(context, 9 + 10, InputConstants.MOUSE_BUTTON_LEFT); // slots still work beside the book
 		check("18 iron_ingot".equals(carried(context)), "a slot beside the open book still picks up, carried " + carried(context));
 		invClick(context, 9 + 10, InputConstants.MOUSE_BUTTON_LEFT);
@@ -1497,6 +1499,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check("empty".equals(carried(context)), "and Enter puts it back: carried " + carried(context) + ", slot " + invItem(context, 10) + ", focus "
 			+ context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).focusedTarget()));
+		inventoryExtras(context);
 		// themes and access
 		guiPoint(context, invSlot(context, 9 + 25));
 		var theme = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
@@ -1603,6 +1606,65 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	}
 
 	/** Double-click gather, Q drop, creative middle-click clone and the creative destroy slot, through the Nocten skin. */
+	/** Slots and widgets of other mods on the Nocten inventory, then the close fade. Client-side only: nothing is clicked on the fake slots. */
+	private static void inventoryExtras(ClientGameTestContext context) {
+		int[] pressed = {0};
+		java.util.List<net.minecraft.world.inventory.Slot> added = new java.util.ArrayList<>();
+		context.runOnClient(c -> {
+			var menu = c.player.inventoryMenu;
+			var box = new net.minecraft.world.SimpleContainer(3);
+			box.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENDER_PEARL, 3));
+			box.setItem(1, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COMPASS));
+			try {
+				var add = net.minecraft.world.inventory.AbstractContainerMenu.class.getDeclaredMethod("addSlot", net.minecraft.world.inventory.Slot.class);
+				add.setAccessible(true);
+				var ctor = net.minecraft.world.inventory.Slot.class.getConstructors()[0];
+				for (int i = 0; i < 3; i++) {
+					Object[] a = ctor.getParameterCount() == 5 ? new Object[] {box, i, 0, 0, net.minecraft.world.inventory.Slot.Section.CONTAINER} : new Object[] {box, i, 0, 0};
+					added.add((net.minecraft.world.inventory.Slot) add.invoke(menu, ctor.newInstance(a)));
+				}
+				var screen = c.gui.screen();
+				var addW = net.minecraft.client.gui.screens.Screen.class.getDeclaredMethod("addRenderableWidget", net.minecraft.client.gui.components.events.GuiEventListener.class);
+				addW.setAccessible(true);
+				// a widget of another mod: a class outside net.minecraft
+				addW.invoke(screen, net.minecraft.client.gui.components.Button.builder(net.minecraft.network.chat.Component.literal("Mod button"), b -> pressed[0]++)
+					.bounds(40, 28, 90, 20).build());
+			} catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+		});
+		context.waitTicks(4);
+		int first = context.computeOnClient(c -> c.player.inventoryMenu.slots.indexOf(added.get(0)));
+		check(invSlot(context, first) != null, "a slot added by another mod is placed on the Nocten inventory");
+		guiPoint(context, invSlot(context, first));
+		check(context.computeOnClient(c -> ((dev.caspel.nocten.fabric.NoctenInventoryScreen) c.gui.screen()).hoveredIndex()) == first, "and hovering it finds it");
+		context.takeScreenshot("inventory-extra-slots");
+		guiPoint(context, new float[] {85, 38});
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		check(pressed[0] == 1, "a widget of another mod on the screen is still clickable, pressed " + pressed[0]);
+		context.takeScreenshot("inventory-mod-widget");
+		context.runOnClient(c -> c.player.inventoryMenu.slots.removeAll(added));
+		// the close fade: still open half way, closed after, immediate with Reduced motion
+		freeze(context);
+		context.getInput().pressKey(o -> o.keyInventory);
+		context.waitTicks(2);
+		check(screen(context, dev.caspel.nocten.fabric.NoctenInventoryScreen.class) != null, "the screen is still open while it fades");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(40));
+		context.waitTicks(2);
+		context.takeScreenshot("inventory-closing");
+		check(screen(context, dev.caspel.nocten.fabric.NoctenInventoryScreen.class) != null, "still fading at 40 ms");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(80));
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "closed after the fade, got " + screenName(context));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.release());
+		prof(context, p -> p.withReducedMotion(true));
+		openInventory(context);
+		context.getInput().pressKey(o -> o.keyInventory);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "with Reduced motion it closes at once, got " + screenName(context));
+		prof(context, p -> p.withReducedMotion(false));
+		openInventory(context);
+	}
+
 	private static void inventoryInput(ClientGameTestContext context, TestSingleplayerContext sp) {
 		cmd(sp, "gamemode survival @p");
 		cmd(sp, "clear @p");
@@ -1871,6 +1933,35 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(40);
 		sp.getConnection().waitForChunksRender();
 		mapWait(context, x, z, "back from the Nether (the dimension change reset the map)");
+		// crowded waypoint labels must not overlap; one that belongs to the Nether must not show here at all
+		context.runOnClient(c -> {
+			dev.caspel.nocten.fabric.Waypoints.clearWorldForTest();
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Camp", x - 1, top + 2, z + 14, "minecraft:overworld", 3);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Farm", x + 1, top + 2, z + 15, "minecraft:overworld", 4);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Mine", x, top + 2, z + 16, "minecraft:overworld", 5);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Portal", x + 2, top + 2, z + 17, "minecraft:overworld", 0);
+			dev.caspel.nocten.fabric.Waypoints.addForTest("Nether base", x, top + 2, z + 10, "minecraft:the_nether", 3);
+		});
+		mapLook(sp, context, 0, 10);
+		context.waitTicks(20);
+		shot(context, "labels-crowded");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.clearWorldForTest());
+		// caves: a sealed chamber under a thick roof turns the map to the cave; leaving it turns it back
+		int cx = x + 25, cz = z + 25;
+		cmd(sp, String.format("fill %d %d %d %d %d %d stone", cx - 8, top + 1, cz - 8, cx + 8, top + 8, cz + 8));
+		cmd(sp, String.format("fill %d %d %d %d %d %d air", cx - 4, g + 2, cz - 3, cx + 4, g + 4, cz + 3));
+		cmd(sp, String.format("fill %d %d %d %d %d %d air", cx + 5, g + 2, cz - 1, cx + 7, g + 3, cz + 1));
+		cmd(sp, String.format("fill %d %d %d %d %d %d lava", cx - 2, g + 1, cz - 2, cx - 1, g + 1, cz - 1));
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 60 20", cx, g + 2, cz));
+		context.waitTicks(80);
+		sp.getConnection().waitForChunksRender();
+		context.waitTicks(80);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "the minimap knows it is underground");
+		shot(context, "cave");
+		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
+		context.waitTicks(80);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "back on the surface the minimap is not in cave mode");
+		mapWait(context, x, z, "back on the surface after the cave");
 		// a turning sequence and the three zooms, for the contact sheet
 		for (int yaw = 0; yaw <= 150; yaw += 30) {
 			mapLook(sp, context, yaw, 30);
@@ -1934,35 +2025,6 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-map-only"))) { // quick iteration on the minimap
 				minimap(context, sp);
-		// crowded waypoint labels must not overlap; one that belongs to the Nether must not show here at all
-		context.runOnClient(c -> {
-			dev.caspel.nocten.fabric.Waypoints.clearWorldForTest();
-			dev.caspel.nocten.fabric.Waypoints.addForTest("Camp", x - 1, top + 2, z + 14, "minecraft:overworld", 3);
-			dev.caspel.nocten.fabric.Waypoints.addForTest("Farm", x + 1, top + 2, z + 15, "minecraft:overworld", 4);
-			dev.caspel.nocten.fabric.Waypoints.addForTest("Mine", x, top + 2, z + 16, "minecraft:overworld", 5);
-			dev.caspel.nocten.fabric.Waypoints.addForTest("Portal", x + 2, top + 2, z + 17, "minecraft:overworld", 0);
-			dev.caspel.nocten.fabric.Waypoints.addForTest("Nether base", x, top + 2, z + 10, "minecraft:the_nether", 3);
-		});
-		mapLook(sp, context, 0, 10);
-		context.waitTicks(20);
-		shot(context, "labels-crowded");
-		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.clearWorldForTest());
-		// caves: a sealed chamber under a thick roof turns the map to the cave; leaving it turns it back
-		int cx = x + 25, cz = z + 25;
-		cmd(sp, String.format("fill %d %d %d %d %d %d stone", cx - 8, top + 1, cz - 8, cx + 8, top + 8, cz + 8));
-		cmd(sp, String.format("fill %d %d %d %d %d %d air", cx - 4, g + 2, cz - 3, cx + 4, g + 4, cz + 3));
-		cmd(sp, String.format("fill %d %d %d %d %d %d air", cx + 5, g + 2, cz - 1, cx + 7, g + 3, cz + 1));
-		cmd(sp, String.format("fill %d %d %d %d %d %d lava", cx - 2, g + 1, cz - 2, cx - 1, g + 1, cz - 1));
-		cmd(sp, String.format("tp @p %d.5 %d %d.5 60 20", cx, g + 2, cz));
-		context.waitTicks(80);
-		sp.getConnection().waitForChunksRender();
-		context.waitTicks(80);
-		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "the minimap knows it is underground");
-		shot(context, "cave");
-		cmd(sp, String.format("tp @p %d.5 %d %d.5 0 30", x, top + 1, z));
-		context.waitTicks(80);
-		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.underground()), "back on the surface the minimap is not in cave mode");
-		mapWait(context, x, z, "back on the surface after the cave");
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory

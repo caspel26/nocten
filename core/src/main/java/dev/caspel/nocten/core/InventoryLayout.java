@@ -203,6 +203,42 @@ public final class InventoryLayout {
 		return Math.clamp(right, 6, Math.max(6, width - 6 - w));
 	}
 
+	// ---- slots other mods add (beyond vanilla's 46): a small tray beside the card ----
+	/** Wells per tray column and the well pitch in gu. */
+	public static final int EXTRA_ROWS = 6;
+	public static final double EXTRA_PITCH = 24, EXTRA_PAD = 6;
+
+	/**
+	 * The tray for {@code n} extra slots, in screen gu: 8 gu left of the card, or right of it when the left is taken
+	 * (recipe book). {@code rightClear} reserves room on the right (status effects). Kept inside the window.
+	 */
+	public Box extrasTray(int n, boolean left, double rightClear) {
+		int cols = (Math.max(n, 1) + EXTRA_ROWS - 1) / EXTRA_ROWS, rows = Math.min(Math.max(n, 1), EXTRA_ROWS);
+		double w = cols * EXTRA_PITCH + 2 * EXTRA_PAD - (EXTRA_PITCH - 21), h = rows * EXTRA_PITCH + 2 * EXTRA_PAD - (EXTRA_PITCH - 21);
+		Box c = card();
+		double x = left ? c.x() - 8 - w : c.right() + 8 + rightClear;
+		x = Math.clamp(x, 4, Math.max(4, width - 4 - w));
+		return new Box(x, c.y() + 40, w, h);
+	}
+
+	/** Centre x of extra well {@code i} in a tray from {@link #extrasTray}. */
+	public static double extraX(Box tray, int i) { return tray.x() + EXTRA_PAD + 10.5 + (i / EXTRA_ROWS) * EXTRA_PITCH; }
+
+	/** Centre y of extra well {@code i} in a tray from {@link #extrasTray}. */
+	public static double extraY(Box tray, int i) { return tray.y() + EXTRA_PAD + 10.5 + (i % EXTRA_ROWS) * EXTRA_PITCH; }
+
+	/**
+	 * Tooltip position when neither side of the card has room: centred over the slot at ({@code sx}, {@code sy}), 16 gu
+	 * above it (below it when there is no room above), clamped {@code 6} gu inside. Returns {x, y}.
+	 */
+	public static double[] tooltipOver(double width, double sx, double sy, double w, double h) {
+		double x = Math.clamp(sx - w / 2, 6, Math.max(6, width - 6 - w));
+		double y = sy - 16 - h;
+		if (y < 6) y = sy + 16;
+		y = Math.clamp(y, 6, Math.max(6, H - 6 - h));
+		return new double[] {x, y};
+	}
+
 	/** Top of the tooltip ({@code h} tall) for a slot centred at {@code slotY}: 40 gu above it, clamped 6 gu inside. */
 	public static double tooltipY(double slotY, double h) {
 		return Math.clamp(slotY - 40, 6, Math.max(6, H - 6 - h));

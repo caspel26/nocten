@@ -335,9 +335,18 @@ Captures: `docs/assets/ingame/inventory/`.
 - Creative tooltips use the plain item tooltip on 26.4 (vanilla's creative extras such as the tab names in Search are
   missing there); 26.3 uses the creative screen's own lines.
 - Ghost-recipe tooltips on 26.4 and the vanilla effect boxes beside the card are vanilla-styled.
-- Not implemented: the 90 ms close fade, the 120 ms focus/thread crossfade (the connector snaps), long-translation
-  title/pill collision beyond moving the pills up, slots that mods add to the player inventory (beyond vanilla's 46
-  they are not shown), modded widgets added to the vanilla inventory screen (not drawn).
+- Added later (2026-12-30): a 90 ms **close fade** (glass, text and veil; none with Reduced motion; input is ignored while
+  it runs, then the screen's own `onClose` runs). The vanilla item icons themselves do not fade (the item renderer takes
+  no alpha), so they stay solid until the screen goes. **Slots other mods add** (menu index above 45) get a small glass
+  tray beside the card (left, or right when the recipe book takes the left), clickable through vanilla's own slot
+  widgets; checked in game with client-side fake slots (hover, draw; not clicked, the server has no such slots).
+  **Widgets other mods add** to the screen (anything that is not vanilla's slot groups, recipe book or toggle) are drawn
+  at the position they chose, above the card, and receive clicks, drags and releases unmapped (checked with a button).
+  They are not re-laid out, so one placed for vanilla's 176-wide panel may sit over the card; only the survival
+  inventory does this (not creative). **Tooltips** with no room beside the card (recipe book open, narrow windows) now sit
+  centred above the slot (below when there is no room) instead of beside the cursor.
+- Not implemented: the 120 ms focus/thread crossfade (the connector snaps), long-translation
+  title/pill collision beyond moving the pills up.
 - Double-click gather, Q, creative middle-click clone and the creative destroy slot are now exercised by the game test
   (`inventoryInput`, 26.4). Ctrl+Q (whole stack) is not asserted: the harness's held Control did not reach vanilla's
   drop handler (the stack lost one item), so that case is unproven either way. Number keys and F were tested before.

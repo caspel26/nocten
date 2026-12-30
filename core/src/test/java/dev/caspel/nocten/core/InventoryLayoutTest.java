@@ -118,6 +118,32 @@ class InventoryLayoutTest {
 		assertEquals(360 - 6 - 64, InventoryLayout.tooltipY(400, 64), E);
 	}
 
+	@Test void extraSlotsGetATrayBesideTheCard() {
+		var l = new InventoryLayout(640, 24);
+		var left = l.extrasTray(8, true, 0);
+		assertTrue(left.right() <= l.card().x() - 8 + E && left.x() >= 4);
+		var right = l.extrasTray(8, false, 0);
+		assertTrue(right.x() >= l.card().right() + 8 - E);
+		// two columns for eight slots; every well lies inside the tray
+		for (int i = 0; i < 8; i++) {
+			double x = InventoryLayout.extraX(left, i), y = InventoryLayout.extraY(left, i);
+			assertTrue(x - 10.5 >= left.x() && x + 10.5 <= left.right() && y - 10.5 >= left.y() && y + 10.5 <= left.bottom());
+		}
+		assertTrue(InventoryLayout.extraX(left, 6) > InventoryLayout.extraX(left, 0));
+		// a window with no room still keeps the tray on screen
+		var narrow = new InventoryLayout(300, 24).extrasTray(3, true, 0);
+		assertTrue(narrow.x() >= 4 && narrow.right() <= 296);
+	}
+
+	@Test void tooltipOverTheSlotStaysClearOfIt() {
+		double[] p = InventoryLayout.tooltipOver(640, 320, 238, 130, 80);
+		assertEquals(255, p[0], E);
+		assertTrue(p[1] + 80 <= 238 - 10); // above the slot
+		double[] q = InventoryLayout.tooltipOver(640, 10, 40, 130, 80);
+		assertEquals(6, q[0], E);
+		assertTrue(q[1] >= 40 + 10); // no room above: below
+	}
+
 	@Test void connectorFollowsTheStudyCurveFromTheBottomRow() {
 		var l = new InventoryLayout(640, 24);
 		float[] xs = new float[InventoryLayout.CONNECTOR_POINTS], ys = new float[InventoryLayout.CONNECTOR_POINTS];
