@@ -42,20 +42,20 @@ Thresholds: 4.5:1 for text, 3:1 for graphics and large accents (WCAG 1.4.3 / 1.4
 | Tide | Highlight (needs 3.0:1) | 9.7 | 6.7 | 5.1 | 3.3 | 5.7 | 6.9 |
 | Tide | Danger (graphic) (needs 3.0:1) | 7.0 | 4.8 | 3.7 | 2.4 **fail** | 4.1 | 5.0 |
 | Tide | Danger text (needs 4.5:1) | 9.6 | 6.6 | 5.0 | 3.2 **fail** | 5.6 | 6.8 |
-| Orchard | Text (white) (needs 4.5:1) | 19.2 | 15.2 | 10.7 | 6.6 | 11.3 | 14.1 |
-| Orchard | Secondary text (needs 4.5:1) | 15.1 | 12.0 | 8.4 | 5.2 | 8.9 | 12.3 |
-| Orchard | Structure (thread, links) (needs 3.0:1) | 11.7 | 9.3 | 6.5 | 4.0 | 6.9 | 8.6 |
-| Orchard | Selection (needs 3.0:1) | 18.6 | 14.8 | 10.3 | 6.4 | 11.0 | 13.7 |
-| Orchard | Highlight (needs 3.0:1) | 6.6 | 5.3 | 3.7 | 2.3 **fail** | 3.9 | 4.9 |
-| Orchard | Danger (graphic) (needs 3.0:1) | 7.0 | 5.5 | 3.9 | 2.4 **fail** | 4.1 | 5.1 |
-| Orchard | Danger text (needs 4.5:1) | 9.5 | 7.6 | 5.3 | 3.3 **fail** | 5.6 | 7.0 |
-| Paper | Text (white) (needs 4.5:1) | 18.9 | 15.2 | 10.4 | 6.5 | 10.9 | 13.7 |
-| Paper | Secondary text (needs 4.5:1) | 15.0 | 12.1 | 8.3 | 5.1 | 8.7 | 11.9 |
-| Paper | Structure (thread, links) (needs 3.0:1) | 12.7 | 10.2 | 7.0 | 4.3 | 7.3 | 9.2 |
-| Paper | Selection (needs 3.0:1) | 18.9 | 15.2 | 10.4 | 6.5 | 10.9 | 13.7 |
-| Paper | Highlight (needs 3.0:1) | 6.5 | 5.3 | 3.6 | 2.2 **fail** | 3.8 | 4.8 |
+| Orchard | Text (white) (needs 4.5:1) | 19.2 | 14.6 | 10.4 | 6.5 | 11.2 | 14.0 |
+| Orchard | Secondary text (needs 4.5:1) | 15.1 | 11.5 | 8.2 | 5.1 | 8.9 | 12.1 |
+| Orchard | Structure (thread, links) (needs 3.0:1) | 11.7 | 8.9 | 6.3 | 4.0 | 6.8 | 8.5 |
+| Orchard | Selection (needs 3.0:1) | 18.6 | 14.2 | 10.1 | 6.3 | 10.9 | 13.6 |
+| Orchard | Highlight (needs 3.0:1) | 10.9 | 8.3 | 5.9 | 3.7 | 6.4 | 7.9 |
+| Orchard | Danger (graphic) (needs 3.0:1) | 7.0 | 5.3 | 3.8 | 2.4 **fail** | 4.1 | 5.1 |
+| Orchard | Danger text (needs 4.5:1) | 9.5 | 7.3 | 5.2 | 3.2 **fail** | 5.6 | 6.9 |
+| Paper | Text (white) (needs 4.5:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 13.8 |
+| Paper | Secondary text (needs 4.5:1) | 15.0 | 12.0 | 8.2 | 5.2 | 8.7 | 12.0 |
+| Paper | Structure (thread, links) (needs 3.0:1) | 12.7 | 10.1 | 6.9 | 4.4 | 7.3 | 9.2 |
+| Paper | Selection (needs 3.0:1) | 18.9 | 15.1 | 10.3 | 6.5 | 10.9 | 13.8 |
+| Paper | Highlight (needs 3.0:1) | 11.7 | 9.3 | 6.4 | 4.0 | 6.8 | 8.5 |
 | Paper | Danger (graphic) (needs 3.0:1) | 6.9 | 5.5 | 3.8 | 2.4 **fail** | 4.0 | 5.0 |
-| Paper | Danger text (needs 4.5:1) | 9.4 | 7.6 | 5.2 | 3.2 **fail** | 5.4 | 6.8 |
+| Paper | Danger text (needs 4.5:1) | 9.4 | 7.5 | 5.1 | 3.2 **fail** | 5.4 | 6.9 |
 
 ## Reading the results
 
@@ -114,3 +114,15 @@ of fades, the cards do not travel and the thread of Pulse and Echo is drawn at o
 Turning the character is a pointer-only extra: drag in the portal, double click to face front. Nothing depends on it.
 With Reduced motion the breathing, the flick inertia and the return spring are off: the character stays where it was
 left until a double click. The keyboard cannot turn it (a documented gap; there is no information in the rotation).
+
+## Changes of 2026-12-30
+
+- The introduction no longer overwrites Reduced motion: "Use defaults" and Finish keep each profile's own motion setting
+  unless the Motion row was touched in the introduction. Its theme cards use opaque white outlines with High contrast.
+- Theme card motion (hover lift, travelling light, ring on pick) and the staggered entrances of Studio, Theme and Prism
+  follow Reduced motion (no travel, short fades). The lit signature line on panels is off with High contrast.
+- A modal (Save / Discard / Continue editing) now swallows typing, scrolling and dragging, so nothing changes behind it.
+- Unmapped keys no longer behave like letters or arrows in Nocten menus.
+- Inventory close fade: 90 ms, none with Reduced motion.
+- Orchard and Paper have their own colours; the contrast table above is regenerated from them (menu veil over snow still
+  fails for a few accent graphics, as before; text passes).

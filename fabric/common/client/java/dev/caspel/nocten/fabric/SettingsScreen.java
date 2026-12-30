@@ -26,12 +26,12 @@ import net.minecraft.client.gui.screens.Screen;
 /**
  * Settings as in ui/08-settings.png, made compact (audit #21): a 640-gu composition (16 margins, 88 navigation, 12 gaps,
  * a 290-gu settings column with the control right next to its label, the rest for help), centred on wide windows.
- * The search across the top is a real field (audit #23); "Change for" is a real dropdown; toggles are switches (#22).
+ * The search across the top is a real field (audit #23); "Applies to" is a real dropdown; toggles are switches (#22).
  *
  * <p>Editing contract (audit #09): simple settings apply at once and a short toast offers Undo (Ctrl+Z, Ctrl+Y redoes);
  * sliders change the HUD live while dragged and are written once, on release or 300 ms after the last key (#24).
  *
- * <p>Keyboard (audit #11): Tab and Shift+Tab move between the search, "Change for", the categories, the rows and Back;
+ * <p>Keyboard (audit #11): Tab and Shift+Tab move between the search, "Applies to", the categories, the rows and Back;
  * arrows move inside each; Enter or Space acts; Ctrl+F searches; Esc clears the search first, then leaves. Typing
  * anywhere starts a search. PageUp and PageDown change category.
  */
@@ -122,12 +122,12 @@ public final class SettingsScreen extends Canvas {
 		choice("HUD", "Size", "Auto fits the HUD to the window height. 2×, 3× and 4× keep it at that many pixels per unit.", "Auto",
 			new String[] {"Auto", "2×", "3×", "4×"}, () -> Math.max(0, f().size() - 1),
 			i -> feat(x -> x.withSize(i == 0 ? 0 : i + 1)));
-		slider("HUD", "Hotbar curve", "At 0% the hotbar is a straight line; 100% is the gentle arc of the design.", "100%",
+		slider("HUD", "Hotbar curve", "At 0% the hotbar is a straight line; 100% is the full signature arc.", "100%",
 			() -> p().curvature() / 1.6, t -> live(x -> x.withCurvature(Math.round(t * 16) / 10.0)), () -> Math.round(p().curvature() * 100) + "%");
 		choice("HUD", "Hotbar spacing", "Room between the nine slots. Comfortable gives each item a little more air; Airy the most. "
 				+ "On a narrow window it closes up as far as it has to.", "Comfortable",
 			SPACINGS, () -> f().spacing().ordinal(), i -> feat(x -> x.withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.values()[i])));
-		toggle("HUD", "Strong selection", "A bolder ring and a lit inside on the selected slot.", "Off",
+		toggle("HUD", "Strong selection", "A bolder ring and a lit inside on the active slot.", "Off",
 			() -> f().strongSelection(), v -> feat(x -> x.withStrongSelection(v)));
 		toggle("HUD", "Follow the world", "The accent leans a little warmer at dawn and dusk, cooler at night, greyer in rain, warmer in the Nether "
 				+ "and more violet in the End. Never more than a tint; off with High contrast.", "On",
@@ -419,7 +419,7 @@ public final class SettingsScreen extends Canvas {
 		List<String> ids = profileIds();
 		target = i <= 0 ? null : ids.get(Math.min(i - 1, ids.size() - 1));
 		scopeOpen = false;
-		narrate("Change for " + targetLabel());
+		narrate("Applies to " + targetLabel());
 	}
 
 	/** Kept for callers that step the active profile directly. */
@@ -532,7 +532,7 @@ public final class SettingsScreen extends Canvas {
 		// Change for: a real dropdown.
 		String tl = targetLabel();
 		float pw = Ui.width(tl, Ui.STRONG, Ui.BODY) + 9;
-		Ui.text(g, "Change for", W - MARGIN - pw - 6 - Ui.width("Change for", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.text(g, "Applies to", W - MARGIN - pw - 6 - Ui.width("Applies to", Ui.STRONG, Ui.BODY), 13.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		profileBox = Ui.dropdown(g, W - MARGIN - pw, 13.6f, tl, Ui.BODY);
 		ring(g, "scope", profileBox, zone == SCOPE);
 		leave(g, hp);
@@ -672,7 +672,7 @@ public final class SettingsScreen extends Canvas {
 		}
 		leave(g, hlp);
 		// Keys hint, by input device (audit #11).
-		String hint = keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z undoes";
+		String hint = keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z to undo";
 		float hintIn = Fx.fade(reveal(0, 200, 0, 260));
 		Ui.text(g, hint, MARGIN, H - 16, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		Fx.restore(hintIn);
