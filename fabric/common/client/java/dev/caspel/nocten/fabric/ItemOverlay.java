@@ -10,7 +10,21 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
 
-/** Both callers have already transformed the pose into the icon's 16 by 16 space. */
+/**
+ * Item decorations Nocten draws itself: the durability bar where no gauge shows it, and the item cooldown.
+ *
+ * <p>The cooldown speaks the thread's language. What is left of the wait is a veil swept clockwise from 12 o'clock and
+ * clipped to the slot's own shape: the node's diamond for the selected item, a soft rounded tile for every other slot
+ * (hotbar, offhand, inventory wells, armour). A thin lit arc runs along that shape's edge over the part still to come
+ * and unwinds with it, led by a small diamond. Waits longer than 2 s show the seconds left in the item's top-left
+ * corner (the count keeps the bottom right). When the wait ends, the slot gives a short bloom of light in the theme's
+ * selection colour (none with Reduced motion). High contrast: an opaque veil, a hard white edge, no glow.
+ *
+ * <p>Per frame a cooled item costs at most two sprites for the veil, a handful of strokes and one short text; the
+ * veil's shapes are pre-cut masks (tools/gen_cooldown_sprites.py), no per-pixel work.
+ *
+ * <p>Both callers have already transformed the pose into the icon's 16 by 16 space.
+ */
 final class ItemOverlay {
 	private ItemOverlay() {}
 
@@ -20,13 +34,68 @@ final class ItemOverlay {
 		static Shape hotbar(boolean selected, boolean square) {
 			return !selected ? CORE : square ? SQUARE : DIAMOND;
 		}
+
+		/** The veil's half size in icon units: the diamond sits inside the node's knot, the tiles inside their slot. */
+		float radius() {
+			return switch (this) {
+				case DIAMOND -> 13.6f;
+				case SQUARE -> 9.4f;
+				case WELL -> 9.6f;
+				case CORE -> 8.6f;
+				case CREST -> 7.8f;
+			};
+		}
+
+		boolean diamond() { return this == DIAMOND; }
 	}
 
-	private static final int SHINE_MS = 180;
-	private static final Map<Identifier, Shine> shines = new HashMap<>();
-	private static ItemCooldowns owner;
+	/** Wedge frames per quarter turn (see tools/gen_cooldown_sprites.py). */
+	private static final int FRAMES = 40;
+	private static final String[] D_WEDGE = new String[FRAMES], T_WEDGE = new String[FRAMES];
+	private static final String[] D_BLOCK = new String[4], T_BLOCK = new String[4];
+	static {
+		for (int k = 0; k < FRAMES; k++) {
+			D_WEDGE[k] = String.format("cooldown/d_w%02d", k);
+			T_WEDGE[k] = String.format("cooldown/t_w%02d", k);
+		}
+		for (int b = 0; b < 4; b++) {
+			D_BLOCK[b] = "cooldown/d_b" + b;
+			T_BLOCK[b] = "cooldown/t_b" + b;
+		}
+	}
 
-	private static final class Shine {
+	/** The tile's edge: a superellipse of exponent 4, sampled every 7.5 degrees (clockwise from 12 o'clock). */
+	private static final int EDGE_STEPS = 48;
+	private static final float[] TILE_X = new float[EDGE_STEPS + 1], TILE_Y = new float[EDGE_STEPS + 1];
+	static {
+		for (int i = 0; i <= EDGE_STEPS; i++) {
+			double a = 2 * Math.PI * i / EDGE_STEPS;
+			double r = tileRadius(a);
+			TILE_X[i] = (float) (Math.sin(a) * r);
+			TILE_Y[i] = (float) (-Math.cos(a) * r);
+		}
+	}
+
+	private static double tileRadius(double a) {
+		double s = Math.abs(Math.sin(a)), c = Math.abs(Math.cos(a));
+		return Math.pow(s * s * s * s + c * c * c * c, -0.25);
+	}
+
+	private static double diamondRadius(double a) {
+		return 1 / (Math.abs(Math.sin(a)) + Math.abs(Math.cos(a)));
+	}
+
+	private static final int BLOOM_MS = 460;
+	private static final Map<Identifier, Track> tracks = new HashMap<>();
+	private static ItemCooldowns owner;
+	private static final String[] SECONDS = new String[100];
+
+	/** One cooldown group, followed across duplicate stacks and surfaces (hotbar, offhand, inventory). */
+	private static final class Track {
+		/** Game ticks (player tick count plus the partial tick) and share left when the measure started. */
+		float t0, left0, last;
+		/** The whole wait in ticks, once it can be told from the speed of the sweep; negative until then. */
+		float total = -1;
 		long seen;
 		long finished = -1;
 	}
@@ -35,12 +104,12 @@ final class ItemOverlay {
 		if (mc.player != null) {
 			var cooldowns = mc.player.getCooldowns();
 			if (owner != cooldowns) {
-				shines.clear();
+				tracks.clear();
 				owner = cooldowns;
 			}
-			float left = cooldowns.getCooldownPercent(stack, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
-			if (left > 0) veil(g, mc, left, shape, palette);
-			if (left > 0 || !shines.isEmpty()) shine(g, cooldowns, stack, left, shape, palette);
+			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+			float left = cooldowns.getCooldownPercent(stack, partial);
+			if (left > 0 || !tracks.isEmpty()) cooldown(g, cooldowns, stack, Math.clamp(left, 0f, 1f), mc.player.tickCount + partial, shape, palette);
 		}
 		// Vanilla itemDecorations would also draw its white cooldown rectangle.
 		boolean gauged = shape == Shape.CREST && stack.isDamageableItem()
@@ -52,60 +121,122 @@ final class ItemOverlay {
 		}
 	}
 
-	// The pose includes HUD fit, inventory zoom and GUI scaling. Keep the rim one device pixel.
-	private static void veil(GuiGraphicsExtractor g, Minecraft mc, float left, Shape shape,
-			InventoryPalette palette) {
-		boolean paper = palette != null && palette.light() && shape == Shape.WELL;
-		int shade = Ui.highContrast() ? 0xFF000000 : paper ? Ui.alpha(102, palette.ink())
-				: Ui.alpha(148, Ui.mix(Ui.glassFill(), Ui.colors().shadow(), 0.6f));
-		int rim = Ui.highContrast() ? Ui.WHITE : Ui.alpha(204, paper ? palette.focus() : Ui.focusColor());
-		float radius = shape == Shape.CORE || shape == Shape.CREST ? 7 : 8;
-		float top = 8 - radius, edge = top + 2 * radius * Math.clamp(left, 0f, 1f);
-		float pixel = 1f / Math.max(1f, Math.abs(g.pose().m00()) * mc.getWindow().getGuiScale());
-		float line = Math.max(top, edge - pixel);
-		for (float y = top; y < line; ) {
-			float next = Math.min(line, y + (shape == Shape.DIAMOND || shape == Shape.CORE ? 0.5f : 1));
-			band(g, shape, radius, y, next, shade);
-			y = next;
-		}
-		band(g, shape, radius, line, edge, rim);
-	}
-
-	private static void band(GuiGraphicsExtractor g, Shape shape, float r, float y, float end, int color) {
-		float d = Math.abs((y + end) / 2 - 8);
-		float half = switch (shape) {
-			// Intersect the icon with the inside of the 15-gu knot, leaving room for its keyline.
-			case DIAMOND -> Math.min(r, 12 - d);
-			case WELL, SQUARE -> d > 7 ? 6 : d > 6 ? 7 : 8;
-			// the hotbar's other items: the veil is cut to the slot's diamond (corners at 45 degrees), not a hard square
-			case CORE -> Math.max(0, Math.min(7, 11.5f - d));
-			case CREST -> d > 6 ? 6 : 7;
-		};
-		Ui.rect(g, 8 - half, y, 2 * half, end - y, color);
-	}
-
-	// Track groups across duplicate stacks and surfaces. Ignore finishes while an item was out of view.
-	private static void shine(GuiGraphicsExtractor g, ItemCooldowns cooldowns, ItemStack stack, float left, Shape shape, InventoryPalette palette) {
-		if (!Fx.travel() || !Fx.lights()) {
-			shines.clear();
-			return;
-		}
+	private static void cooldown(GuiGraphicsExtractor g, ItemCooldowns cooldowns, ItemStack stack, float left, float ticks,
+			Shape shape, InventoryPalette palette) {
 		var group = cooldowns.getCooldownGroup(stack);
-		Shine state = shines.get(group);
+		Track track = tracks.get(group);
 		long now = Fx.millis();
+		boolean paper = palette != null && palette.light() && shape == Shape.WELL;
+		int accent = paper ? Ui.solid(palette.focus()) : Ui.focusColor();
 		if (left > 0) {
-			if (state == null) {
-				if (shines.size() >= 128) shines.clear();
-				state = new Shine();
-				shines.put(group, state);
+			if (track == null || left > track.last + 0.02f) { // new, or started again
+				if (track == null) {
+					if (tracks.size() >= 128) tracks.clear();
+					tracks.put(group, track = new Track());
+				}
+				track.t0 = ticks;
+				track.left0 = left;
+				track.total = -1;
+			} else if (track.left0 - left > 0.03f && ticks > track.t0) {
+				track.total = (ticks - track.t0) / (track.left0 - left);
 			}
-			state.seen = now;
-			state.finished = -1;
-		} else if (state != null) {
-			if (state.finished < 0) state.finished = now - state.seen <= 250 ? now : state.seen;
-			float fade = 1 - (now - state.finished) / (float) SHINE_MS;
-			if (fade <= 0 || fade > 1) shines.remove(group);
-			else Ui.diamond(g, 8, shape == Shape.CORE || shape == Shape.CREST ? 1 : 0, 2, Ui.alpha(fade, palette != null && palette.light() && shape == Shape.WELL ? palette.focus() : Ui.focusColor()));
+			track.last = left;
+			track.seen = now;
+			track.finished = -1;
+			veil(g, shape, left, paper, palette, accent);
+			if (shape != Shape.CREST && track.total > 40) seconds(g, shape, left * track.total / 20f, paper, palette);
+		} else if (track != null) {
+			// a wait seen ending now blooms; one that ended out of view is just forgotten
+			if (track.finished < 0) track.finished = now - track.seen <= 250 ? now : track.seen - BLOOM_MS;
+			float t = (now - track.finished) / (float) BLOOM_MS;
+			if (t >= 1 || t < 0) tracks.remove(group);
+			else if (Fx.travel() && Fx.lights()) bloom(g, shape, t, accent);
 		}
+	}
+
+	/** The veil over what is left (a clockwise sector from 12 o'clock, clipped to the shape) and the lit arc on its edge. */
+	private static void veil(GuiGraphicsExtractor g, Shape shape, float left, boolean paper, InventoryPalette palette, int accent) {
+		boolean hc = Ui.highContrast();
+		var c = Ui.colors();
+		int shade = hc ? 0xFF000000 : paper ? Ui.alpha(0.42f, palette.ink())
+				: Ui.alpha(0.6f, Ui.mix(Ui.mix(c.shadow(), c.deep(), 0.45f), c.selection(), 0.12f));
+		float r = shape.radius(), deg = (1 - left) * 360;
+		int q = Math.min(3, (int) (deg / 90));
+		int k = Math.round((deg - 90 * q) / 90 * FRAMES);
+		String[] wedge = shape.diamond() ? D_WEDGE : T_WEDGE, block = shape.diamond() ? D_BLOCK : T_BLOCK;
+		if (k < FRAMES) {
+			g.pose().pushMatrix();
+			g.pose().translate(8, 8);
+			if (q > 0) g.pose().rotate((float) (q * Math.PI / 2));
+			Ui.spriteF(g, wedge[k], -r, -r, 2 * r, 2 * r, shade);
+			g.pose().popMatrix();
+		}
+		if (q < 3) Ui.spriteF(g, block[q + 1], 8 - r, 8 - r, 2 * r, 2 * r, shade);
+		arc(g, shape, Math.toRadians(deg), hc, paper, accent);
+	}
+
+	/** The lit arc along the shape's edge from {@code from} (radians, clockwise from 12 o'clock) to the top, led by a diamond. */
+	private static void arc(GuiGraphicsExtractor g, Shape shape, double from, boolean hc, boolean paper, int accent) {
+		if (from >= 2 * Math.PI - 1e-3) return;
+		float r = shape.radius() * (shape.diamond() ? 0.93f : 0.95f);
+		float th = Math.max(shape == Shape.CREST ? 0.7f : 0.85f, Ui.pixel(g) * 1.2f);
+		int ink = hc ? Ui.WHITE : Ui.alpha(0.95f, accent);
+		int under = hc ? 0 : Ui.alpha(paper ? 0.35f : 0.55f, paper ? 0x241F31 : Ui.colors().shadow());
+		double hr = shape.diamond() ? diamondRadius(from) : tileRadius(from);
+		float hx = 8 + (float) (Math.sin(from) * hr) * r, hy = 8 - (float) (Math.cos(from) * hr) * r;
+		for (int pass = under == 0 ? 1 : 0; pass < 2; pass++) {
+			float w = pass == 0 ? th + 0.9f : th;
+			int col = pass == 0 ? under : ink;
+			float px = hx, py = hy;
+			if (shape.diamond()) {
+				// straight edges: from the head to each vertex still ahead, ending at the top vertex
+				for (int v = (int) Math.floor(from / (Math.PI / 2)) + 1; v <= 4; v++) {
+					double a = v * Math.PI / 2;
+					float x = 8 + (float) Math.sin(a) * r, y = 8 - (float) Math.cos(a) * r;
+					Ui.line(g, px, py, x, y, w, col);
+					px = x;
+					py = y;
+				}
+			} else {
+				for (int i = (int) Math.floor(from / (2 * Math.PI) * EDGE_STEPS) + 1; i <= EDGE_STEPS; i++) {
+					float x = 8 + TILE_X[i] * r, y = 8 + TILE_Y[i] * r;
+					Ui.line(g, px, py, x, y, w, col);
+					px = x;
+					py = y;
+				}
+			}
+		}
+		if (shape != Shape.CREST) {
+			if (!hc) Ui.diamond(g, hx, hy, 3.6f, under);
+			Ui.diamond(g, hx, hy, 2.6f, hc ? Ui.WHITE : Ui.solid(Ui.mix(accent, 0xFFFFFF, 0.55f)));
+		}
+	}
+
+	/** The seconds left in the icon's top-left corner, in the data face on a dark keyline (readable on any item). */
+	private static void seconds(GuiGraphicsExtractor g, Shape shape, float s, boolean paper, InventoryPalette palette) {
+		int whole = Math.clamp((int) Math.ceil(s - 0.05f), 1, SECONDS.length - 1);
+		String t = SECONDS[whole];
+		if (t == null) t = SECONDS[whole] = whole + "s";
+		float k = 0.62f, x = shape.diamond() ? 1.8f : -0.4f, y = shape.diamond() ? 1.4f : -0.6f;
+		boolean hc = Ui.highContrast();
+		int key = hc ? 0xFF000000 : Ui.alpha(0xD8, paper ? 0x241F31 : 0x0B0910);
+		for (int d = 0; d < 4; d++) Ui.text(g, t, x + KEY_X[d], y + KEY_Y[d], k, key, Ui.STRONG);
+		int ink = hc ? Ui.WHITE : Ui.solid(Ui.mix(paper ? palette.focus() : Ui.colors().selection(), 0xFFFFFF, 0.7f));
+		Ui.text(g, t, x, y, k, ink, Ui.STRONG);
+	}
+
+	private static final float[] KEY_X = {-0.45f, 0.45f, 0, 0}, KEY_Y = {0, 0, -0.45f, 0.5f};
+
+	/** The wait is over: a soft light swells out of the slot's shape and fades, a small diamond rises from its top. */
+	private static void bloom(GuiGraphicsExtractor g, Shape shape, float t, int accent) {
+		float e = Ui.ease(t), fade = (1 - t) * (1 - t), r = shape.radius();
+		if (shape.diamond()) {
+			Fx.glowDiamond(g, 8, 8, 2 * r * (1.25f + 0.55f * e), Ui.alpha(0.55f * fade, accent));
+			Ui.diamondRing(g, 8, 8, 2 * r * (0.96f + 0.16f * e), Ui.alpha(0.85f * fade, Ui.mix(accent, 0xFFFFFF, 0.4f)));
+		} else {
+			Fx.glow(g, 8, 8, 2 * r * (1.5f + 0.7f * e), 2 * r * (1.5f + 0.7f * e), Ui.alpha(0.5f * fade, accent));
+		}
+		if (shape != Shape.CREST)
+			Ui.diamond(g, 8, 8 - r * 0.95f - 3 * e, 2.8f * (1 - 0.4f * e), Ui.alpha(fade, Ui.mix(accent, 0xFFFFFF, 0.5f)));
 	}
 }

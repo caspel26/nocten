@@ -146,12 +146,12 @@ public final class SettingsScreen extends Canvas {
 			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
 		choice("HUD", "Equipment layout", "Ward, the default, is one diamond beside the hotbar: its four edges show your helmet, chestplate, leggings and boots, "
 				+ "the armour score sits inside, and the offhand has its own round medallion on the other side (both swap sides with Main Hand: Left). "
-				+ "Branch grows a vine up from the left end of the hotbar, a bud for each piece. Thread follows the curve. Split places a pair on each side. Square groups armour in two rows. "
+				+ "Thread follows the curve. Split places a pair on each side. Square groups armour in two rows. "
 				+ "Rail runs down the left edge. Halo surrounds the armour score.", EquipmentLayout.DEFAULT.label,
 			java.util.Arrays.stream(EquipmentLayout.values()).map(v -> v.label).toArray(String[]::new),
 			() -> f().equipmentLayout().ordinal(), i -> feat(x -> x.withEquipmentLayout(EquipmentLayout.values()[i])));
 		choice("HUD", "World entry title", "Show the biome name when joining a world, changing dimension or entering a biome. "
-				+ "Simple draws the name and thread. Full adds local details. Move or hide Biome title in HUD Studio.", "Full",
+				+ "Simple draws the name and thread. Full shows a title card with pixel art of the place. Move or hide Biome title in HUD Studio.", "Full",
 			new String[] {"Off", "Simple", "Full"}, () -> f().worldEntry().ordinal(),
 			i -> feat(x -> x.withWorldEntry(Settings.WorldEntry.values()[i])));
 		// Map: the minimap and waypoints, small and local; nothing is sent anywhere.

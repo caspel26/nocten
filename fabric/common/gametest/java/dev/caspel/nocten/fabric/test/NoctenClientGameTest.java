@@ -952,7 +952,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			lore(context);
 			String name = layout.name().toLowerCase(java.util.Locale.ROOT);
 			context.takeScreenshot("equipment-layout-" + name);
-			if (layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.WARD || layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.BRANCH) {
+			if (layout == dev.caspel.nocten.core.HotbarLayout.EquipmentLayout.WARD) {
 				size(context, 854, 480, 2);
 				for (var spacing : dev.caspel.nocten.core.HotbarLayout.Spacing.values()) {
 					prof(context, p -> p.withFeatures(p.features().withSpacing(spacing)));
@@ -1048,9 +1048,17 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		until(context, c -> c.gui.screen() == null && c.level != null && c.player != null
 			&& c.level.hasChunk(c.player.getBlockX() >> 4, c.player.getBlockZ() >> 4), 200, kind + " entry");
 		context.waitTicks(4);
-		context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(1450));
-		context.waitTicks(2);
-		context.takeScreenshot("world-entry-" + kind);
+		// forest and nether: the card through time as well (the art building itself, the hold, the dissolve), with
+		// world-entry-<kind> at 1450 ms among them
+		boolean timeline = kind.equals("forest") || kind.equals("nether");
+		long at = 0;
+		for (long t : timeline ? new long[] {500, 1200, 1450, 2200, 4300} : new long[] {1450}) {
+			long step = t - at;
+			context.runOnClient(c -> dev.caspel.nocten.fabric.Fx.advance(step));
+			context.waitTicks(2);
+			at = t;
+			context.takeScreenshot(t == 1450 ? "world-entry-" + kind : String.format(java.util.Locale.ROOT, "world-entry-%s-t%04d", kind, t));
+		}
 	}
 
 	private static void entryBiomes(ClientGameTestContext context, TestSingleplayerContext sp) {
@@ -1059,9 +1067,12 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		String fill = "execute at @p run fillbiome ~-8 ~-4 ~-8 ~8 ~8 ~8 ";
 		freeze(context);
 		try {
-			for (String kind : new String[] {"forest", "desert"}) {
-				cmd(sp, fill + "minecraft:" + kind);
-				until(context, c -> c.level.getBiome(c.player.blockPosition()).getRegisteredName().equals("minecraft:" + kind),
+			// capture name, biome: the Full card's scenes (pines or grove, dunes, sea, snowy peaks, a cave's teeth)
+			for (String[] entry : new String[][] {{"forest", "forest"}, {"desert", "desert"}, {"ocean", "ocean"},
+					{"snow", "snowy_plains"}, {"cave", "dripstone_caves"}}) {
+				String kind = entry[0], biome = "minecraft:" + entry[1];
+				cmd(sp, fill + biome);
+				until(context, c -> c.level.getBiome(c.player.blockPosition()).getRegisteredName().equals(biome),
 					100, kind + " biome update");
 				entryCapture(context, kind);
 			}

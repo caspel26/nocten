@@ -124,9 +124,9 @@ class SettingsTest {
 
 	@Test void equipmentLayoutIsPerProfileAndMigrationSafe(@TempDir Path dir) throws IOException {
 		var defaults = Settings.defaults();
-		var branch = HotbarLayout.EquipmentLayout.WARD;
-		assertEquals(branch, defaults.active().features().equipmentLayout());
-		assertEquals(branch, defaults.active().features().withEquipmentLayout(null).equipmentLayout());
+		var ward = HotbarLayout.EquipmentLayout.WARD;
+		assertEquals(ward, defaults.active().features().equipmentLayout());
+		assertEquals(ward, defaults.active().features().withEquipmentLayout(null).equipmentLayout());
 		var profiles = new java.util.HashMap<>(defaults.profiles());
 		var file = dir.resolve("equipment.properties");
 		for (var layout : HotbarLayout.EquipmentLayout.values()) {
@@ -136,20 +136,23 @@ class SettingsTest {
 			new Settings(Settings.EXPLORATION, profiles).save(file);
 			var loaded = Settings.load(file);
 			assertEquals(features, loaded.active().features());
-			assertEquals(branch, loaded.profiles().get(Settings.COMBAT).features().equipmentLayout());
+			assertEquals(ward, loaded.profiles().get(Settings.COMBAT).features().equipmentLayout());
 		}
 		String saved = Files.readString(file);
 		for (String key : new String[] {"equipmentLayout=UNKNOWN", "oldKey=HALO"}) {
 			Files.writeString(file, saved.replace("equipmentLayout=HALO", key));
 			var features = Settings.load(file).active().features();
-			assertEquals(branch, features.equipmentLayout());
+			assertEquals(ward, features.equipmentLayout());
 			assertEquals(HotbarLayout.Spacing.AIRY, features.spacing());
 		}
-		// A file from before the Ward holds Branch only because it was the default: it moves to the Ward. Saved since,
-		// Branch is a choice and stays.
+		// Branch was retired: a file that names it, from before the Ward or saved since, loads as the Ward; the other
+		// profiles and the rest of the file are untouched.
+		assertTrue(java.util.Arrays.stream(HotbarLayout.EquipmentLayout.values()).noneMatch(l -> l.name().equals("BRANCH")));
 		Files.writeString(file, saved.replace("equipmentLayout=HALO", "equipmentLayout=BRANCH").replaceAll("(?m)^" + Settings.LAYOUT_REVISION + "=.*$", ""));
-		assertEquals(HotbarLayout.EquipmentLayout.WARD, Settings.load(file).active().features().equipmentLayout());
+		assertEquals(ward, Settings.load(file).active().features().equipmentLayout());
 		Files.writeString(file, saved.replace("equipmentLayout=HALO", "equipmentLayout=BRANCH"));
-		assertEquals(HotbarLayout.EquipmentLayout.BRANCH, Settings.load(file).active().features().equipmentLayout());
+		var migrated = Settings.load(file).active().features();
+		assertEquals(ward, migrated.equipmentLayout());
+		assertEquals(HotbarLayout.Spacing.AIRY, migrated.spacing());
 	}
 }

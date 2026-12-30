@@ -111,27 +111,22 @@ class HotbarLayoutTest {
         assertEquals(104, compact.foodRight());
     }
 
-    @Test void branchGrowsFromThreadAndPacksVisiblePieces() {
+    @Test void railIsAPlainColumnAndBranchIsGone() {
+        assertEquals(java.util.List.of(EquipmentLayout.WARD, EquipmentLayout.THREAD, EquipmentLayout.SPLIT, EquipmentLayout.SQUARE,
+                EquipmentLayout.RAIL, EquipmentLayout.HALO), java.util.List.of(EquipmentLayout.values()));
+        var cycle = EquipmentLayout.DEFAULT;
+        for (int i = 0; i < EquipmentLayout.values().length; i++) cycle = cycle.next();
+        assertEquals(EquipmentLayout.DEFAULT, cycle);
         for (var spacing : HotbarLayout.Spacing.values()) {
-            for (double curve : new double[] {0, 1, 1.6}) {
-                double width = 854 * 360.0 / 480;
-                var hud = HotbarLayout.fitted(480, curve, spacing, width);
-                var full = hud.gear(width, EquipmentLayout.BRANCH, 15);
-                assertEquals(EquipmentLayout.BRANCH, full.layout());
-                assertTrue(full.branching());
-                assertEquals(hud.base(full.root().x()), full.root().y());
-                assertTrue(full.root().x() > -hud.threadExtent());
-                for (int mask = 1; mask <= 15; mask++) {
-                    var gear = hud.gear(width, EquipmentLayout.BRANCH, mask);
-                    assertEquals(full.at(Gear.HAND), gear.at(Gear.HAND));
-                    int rank = 0;
-                    for (int i = 3; i >= 0; i--) if ((mask & (1 << i)) != 0) {
-                        assertEquals(full.at(3 - rank++), gear.at(i));
-                        assertTrue(gear.at(i).x() + Gear.RADIUS < hud.slotX(1));
-                    }
-                    assertTrue(gear.at(Gear.SCORE).y() + 38 <= full.at(4 - rank).y());
-                }
-                assertTrue(hud.gear(width, EquipmentLayout.RAIL, 15).branching());
+            for (double width : new double[] {854 * 360.0 / 480, 640, 240}) {
+                var hud = HotbarLayout.fitted(480, 1, spacing, width);
+                var rail = hud.gear(width, EquipmentLayout.RAIL, 15);
+                assertEquals(EquipmentLayout.RAIL, rail.layout());
+                // one straight column at the left edge: no vine, no offset crown
+                for (var socket : rail.sockets()) assertEquals(rail.at(0).x(), socket.x(), 1e-9);
+                assertTrue(rail.at(0).x() < 0);
+                for (int i = 0; i < 3; i++) assertTrue(rail.at(i + 1).y() > rail.at(i).y());
+                assertTrue(rail.at(Gear.SCORE).y() > rail.at(3).y() && rail.at(Gear.HAND).y() > rail.at(Gear.SCORE).y());
             }
         }
     }
@@ -172,7 +167,7 @@ class HotbarLayoutTest {
         var thread = hud.gear(640, EquipmentLayout.THREAD, 1);
         assertEquals(26, thread.at(Gear.HAND).x() - thread.at(0).x());
         assertEquals(26, thread.at(0).x() - thread.at(Gear.SCORE).x());
-        assertEquals(EquipmentLayout.RAIL, hud.gear(240, EquipmentLayout.BRANCH, 15).layout());
+        assertEquals(EquipmentLayout.RAIL, hud.gear(240, EquipmentLayout.THREAD, 15).layout());
     }
 
     @Test void wardIsTheDefaultAndRestsOnTheThreadOutsideTheEndSlots() {

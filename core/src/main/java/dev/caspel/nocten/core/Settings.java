@@ -272,16 +272,15 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                 ThemeStyle.read(data, p + "style.", theme));
     }
 
-    /**
-     * Files written before the Ward existed hold the old default, Branch, for every profile, chosen or not: they get
-     * the new default. A file that carries {@link #LAYOUT_REVISION} keeps whatever it names, Branch included.
-     */
+    /** Written with every file; the layout list it describes no longer holds Branch. */
     static final String LAYOUT_REVISION = "equipmentLayoutRevision";
+    /** The retired Branch layout (a vine above the hotbar): a file that still names it gets the Ward. */
+    static final String RETIRED_BRANCH = "BRANCH";
 
     private static HotbarLayout.EquipmentLayout equipmentLayout(Properties data, String p, HotbarLayout.EquipmentLayout fallback) {
-        var layout = enumValue(data, p + "equipmentLayout", fallback);
-        if (layout == HotbarLayout.EquipmentLayout.BRANCH && data.getProperty(LAYOUT_REVISION) == null) return HotbarLayout.EquipmentLayout.DEFAULT;
-        return layout;
+        String raw = data.getProperty(p + "equipmentLayout");
+        if (raw != null && raw.trim().equalsIgnoreCase(RETIRED_BRANCH)) return HotbarLayout.EquipmentLayout.WARD;
+        return enumValue(data, p + "equipmentLayout", fallback);
     }
 
     public void save(Path file) throws IOException {
