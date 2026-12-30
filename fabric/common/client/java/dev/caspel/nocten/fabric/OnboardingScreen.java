@@ -31,6 +31,10 @@ public final class OnboardingScreen extends Canvas {
 	private static final int STEPS = 3;
 	/** Paper's own card and ink (core InventoryPalette's light mapping), for its miniature among the theme cards. */
 	private static final dev.caspel.nocten.core.InventoryPalette PAPER_PAL = dev.caspel.nocten.core.InventoryPalette.of(Themes.PAPER.colors(), true, false, true);
+
+	/** Only the card is paper (it lights itself); the cinematic around it stays on the night. */
+	@Override
+	protected boolean lightSurface() { return false; }
 	private static final int PAPER_CARD = PAPER_PAL.card(), PAPER_INK = PAPER_PAL.ink();
 	private static final String[] TITLES = {"Pick your night", "Shape the HUD", "Try it"};
 	private static final String[] MOODS = {"Violet dusk, the default.", "Warm embers.", "Cold, clear water.", "Orchard green.", "Light, for daytime."};

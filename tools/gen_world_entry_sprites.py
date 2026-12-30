@@ -418,21 +418,35 @@ def end(far, near, ground, rnd):
 
 
 def cave(far, near, ground, rnd):
-    # the ceiling: a thin rock edge in the middle, heavy teeth on the sides (the card grows it down)
-    stone, hi, dark = hexc("#4c4c58"), hexc("#6a6a78"), hexc("#383842")
-    heights = [3 + side(x) * 8 + wave(x, [(1.5, 9, 0), (1, 3, 1)]) for x in range(W)]
+    # the ceiling: an unbroken rock band (never thinner than two rows, so it reads as one roof), thin in the middle and
+    # heavy at the sides, with dripstone hanging on a steady rhythm: a long tooth, then a short one, a middling one and
+    # a short one again, every 7 columns, longer towards the sides. The teeth over the falling drops (WorldEntryTitle
+    # drips: x = 22 + 56 i, from row 14) end just above row 14 with a wet glint, so the drops fall from their tips.
+    stone, hi, dark, shade = hexc("#4c4c58"), hexc("#6a6a78"), hexc("#383842"), hexc("#30303a")
+    heights = [max(2.0, 3 + side(x) * 8 + wave(x, [(0.8, 9, 0), (0.4, 3, 1)])) for x in range(W)]
     for x, h in enumerate(heights):
         far.column(x, 0, int(h), dark)
         far.put(x, int(h) - 1, stone)
-    for x in spots(rnd, 4, 9, 2):
-        top = int(heights[min(W - 1, x)])
-        length = rnd.randint(2, 7) + int(side(x) * rnd.randint(8, 30))
-        w = rnd.randint(2, 5) + int(side(x) * 2)
+
+    def tooth(x, length, w, glint=None):
+        top = int(heights[max(0, min(W - 1, x))]) - 1
         for r in range(length):
             half = int((w / 2) * (1 - r / length) + 0.5)
-            for dx in range(-half, half + 1): far.put(x + dx, top + r, hi if dx == -half else stone)
-    for x in rnd.sample(range(6, W - 6, 7), 10):
-        far.put(x, int(heights[x]) + 1, hexc("#4fe0c8"))
+            for dx in range(-half, half + 1):
+                far.put(x + dx, top + r, hi if dx == -half else shade if dx == half and half > 0 else stone)
+        if glint is not None: far.put(x, top + length, glint)
+
+    drips = [22 + 56 * i for i in range(7)]
+    rhythm = (1.0, 0.35, 0.7, 0.3)
+    for k, x in enumerate(range(3, W - 2, 7)):
+        if any(abs(x - d) < 4 for d in drips): continue
+        s = side(x)
+        length = 2 + int(rhythm[k % 4] * rnd.uniform(0.85, 1.1) * (4 + s * 26))
+        tooth(x + rnd.randint(-1, 1), length, 2 + int(rhythm[k % 4] * 2) + int(s * 3))
+    for d in drips:
+        tooth(d, 13 - int(heights[d]) + 1, 3 + int(side(d) * 2), hexc("#9ad8ff"))
+    for x in range(8, W - 8, 37):
+        far.put(x, int(heights[x]), hexc("#4fe0c8"))
     # stalagmites, glowing mushrooms, crystals
     nstone, nhi = hexc("#3e3e4a"), hexc("#5a5a68")
     for x in spots(rnd, 7, 16, 4):

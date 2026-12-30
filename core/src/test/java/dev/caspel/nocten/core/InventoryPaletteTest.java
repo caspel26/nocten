@@ -69,6 +69,27 @@ class InventoryPaletteTest {
 		}
 	}
 
+	@Test void paperMenusDrawInkOnAPaleSheet() {
+		int[] grounds = {0x000000, 0x202020, 0x808080, 0xFFFFFF, 0x4A7A3A, 0x1A2A4A};
+		for (boolean hc : new boolean[] {false, true}) {
+			var p = InventoryPalette.of(Themes.PAPER.colors(), true, hc, true);
+			assertTrue(Contrast.luminance(p.screenVeil()) > 0.75, Integer.toHexString(p.screenVeil()));
+			if (hc) assertEquals(0xFF, p.screenVeilA());
+			for (int ground : grounds) {
+				int sheet = p.screenVeilOver(ground);
+				String where = (hc ? "hc " : "") + "over " + Integer.toHexString(ground);
+				assertTrue(Contrast.ratio(p.ink(), sheet) >= 7, "ink " + where);
+				assertTrue(Contrast.ratio(p.ink2(), sheet) >= 4.5, "secondary " + where);
+				assertTrue(Contrast.ratio(p.link(), sheet) >= 4.5, "link " + where);
+				assertTrue(Contrast.ratio(p.ink(), p.cardOver(sheet)) >= 7, "ink on a panel " + where);
+			}
+		}
+		// the night menus keep their dark veil
+		var night = InventoryPalette.of(Themes.LILAC_NIGHTS.colors(), false, false, true);
+		assertEquals(night.veil(), night.screenVeil());
+		assertEquals(0xB0, night.screenVeilA());
+	}
+
 	@Test void highContrastIsOpaqueWithWhiteOutlines() {
 		var p = InventoryPalette.of(Themes.LILAC_NIGHTS.colors(), false, true, true);
 		assertEquals(0xFF, p.cardA());

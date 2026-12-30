@@ -38,11 +38,16 @@ public final class PulseScreen extends Canvas {
 		float tw = Ui.section(g, "What's new", left, 43);
 		float x = left + tw + 10;
 		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
-		Ui.textRight(g, "Read from the mod, never online", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-
 		// The thread: one peak per release, oldest on the left; the running release is the tall lit one.
 		float base = 123, top = 64;
 		int n = versions.size();
+		// the note shares the header line when there is room; otherwise it takes its own line under the header (or, above
+		// the timeline's peaks, is shortened), so it never runs into "What's new" and the version
+		String note = "Read from the mod, never online";
+		float noteW = Ui.width(note, Ui.STRONG, Ui.BODY);
+		if (x + noteW <= right) Ui.textRight(g, note, right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+		else if (n < 3) Ui.text(g, Ui.fitLabel(note, Ui.STRONG, Ui.BODY, right - left), left, 58, Ui.BODY, Ui.dim(), Ui.STRONG);
+		else if (right - x >= 48) Ui.textRight(g, Ui.fitLabel(note, Ui.STRONG, Ui.BODY, right - x), right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
 		if (n >= 3) {
 			float[] px = new float[n], py = new float[n];
 			for (int i = 0; i < n; i++) {
@@ -60,14 +65,14 @@ public final class PulseScreen extends Canvas {
 					y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
 				}
 				Ui.rect(g, sx, y - 0.6f, Ui.hair(g, 0.5f), 2.2f, Ui.alpha(0x40, c.shadow()));
-				Ui.rect(g, sx, y, Ui.hair(g, 0.5f), 1, Ui.solid(c.structure()));
+				Ui.rect(g, sx, y, Ui.hair(g, 0.5f), 1, Ui.solid(Ui.thread()));
 			}
 			for (int i = 0; i < n; i++) {
 				if (px[i] < edge - 5) continue;
 				Ui.timelineNode(g, px[i], py[i], i == focus);
 				Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			}
-		} else base = 56;
+		} else base = x + noteW <= right ? 56 : 66;
 		if (n == 0) Ui.textCenter(g, "No changelog in this build", (left + right) / 2, base + 9, 1f, Ui.dim(), Ui.STRONG);
 
 		// The focused release.

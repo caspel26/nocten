@@ -461,12 +461,40 @@ public final class SettingsScreen extends Canvas {
 	// ---- layout ----
 	/** Horizontal offset of the centred 640-gu composition on wide windows. */
 	private float ox;
-	private static final float NAV = 88, GAP = Ui.GUTTER, COL = 290, MARGIN = Ui.MARGIN, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
+	private static final float NAV = 88, GAP = Ui.GUTTER, FULL_COL = 290, MIN_COL = 200, MARGIN = Ui.MARGIN, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
 	/** The Keys page's key column: caps end on the right edge, "Change" stands this far before it (wider keys push it). */
 	private static final float KEY_COL = 40;
 
+	/**
+	 * The list's width: 290 gu, narrower on near-square and narrow windows (the help column goes first, then the list
+	 * shrinks so its controls end inside the window; each row then fits its label to the room its control leaves).
+	 */
+	private float col = FULL_COL;
+
 	private float rowsX() { return MARGIN + NAV + GAP; }
-	private float rowsRight() { return rowsX() + COL; }
+	private float rowsRight() { return rowsX() + col; }
+
+	/** The type size of a choice row's options: 1, or the body size when the options would crowd the label out. */
+	private float choiceSize(Row r, String address, float room) {
+		if (address != null || r.opts().length >= 6) return Ui.BODY;
+		return Ui.choicesWidth(r.opts(), 1f) + Math.min(Ui.width(r.label(), Ui.STRONG, 1f), 60) + 12 <= room ? 1f : Ui.BODY;
+	}
+
+	/** How much of the row, from its right edge, the control takes (the label is fitted to what is left of {@code room}). */
+	private float controlWidth(Row r, float room) {
+		return switch (r.type()) {
+			case TOGGLE -> 30;
+			case SLIDER -> 108;
+			case CHOICE -> Ui.choicesWidth(r.opts(), choiceSize(r, null, room)) + 3;
+			case CYCLE -> Ui.width(r.value().get(), Ui.STRONG) + 26;
+			case LINK -> Ui.width(r.value().get() + "  →", Ui.STRONG) + 4;
+			case KEY -> {
+				String v = listening == r ? "Press a key" : r.value().get();
+				yield Math.max(KEY_COL, Ui.width(v, Ui.STRONG, Ui.SMALL) + 6) + 8 + Ui.width("Change", Ui.STRONG, Ui.BODY);
+			}
+			case NOTE -> 0;
+		};
+	}
 
 	/** Gu centre of a row's control (toggle, slider...), after the first frame; for the game test's real clicks. */
 	public float[] controlPoint(int row) {
@@ -508,7 +536,10 @@ public final class SettingsScreen extends Canvas {
 
 	/** The toast sits in the lower part of the help column, clear of the HUD. */
 	@Override
-	protected float[] toastAnchor() { return new float[] {ox + rowsRight() + GAP + Math.max(60, Math.min(640, W) - MARGIN - rowsRight() - GAP) / 2, H - 132}; }
+	protected float[] toastAnchor() {
+		float helpW = Math.min(640, W) - MARGIN - rowsRight() - GAP;
+		return new float[] {ox + (helpW > 60 ? rowsRight() + GAP + helpW / 2 : rowsX() + col / 2), H - 132};
+	}
 
 	/** The veil sits under the HUD (ui/08 keeps the HUD crisp and bright). */
 	@Override
@@ -530,6 +561,7 @@ public final class SettingsScreen extends Canvas {
 	}
 
 	private void layoutAndDraw(GuiGraphicsExtractor g, Themes.Colors c) {
+		col = Math.clamp(W - MARGIN - rowsX() - 4, MIN_COL, FULL_COL);
 		float rowsX = rowsX(), right = rowsRight() - 6;
 		float helpX = rowsRight() + GAP + Ui.PAD, helpW = W - MARGIN - helpX;
 		// Entrance: the header first, then the categories and the rows 25 to 28 ms apart, the help last.
@@ -538,12 +570,12 @@ public final class SettingsScreen extends Canvas {
 		// One grid: the search field starts on the list card's left edge, and the help card, the hairline and the scope
 		// dropdown all end on the right margin.
 		float cardX = rowsX - 4;
-		if (!serverPage()) Ui.card(g, cardX, TOP - 2, COL + 8, LIST_BOTTOM - TOP + 4, false);
+		if (!serverPage()) Ui.card(g, cardX, TOP - 2, col + 8, LIST_BOTTOM - TOP + 4, false);
 		if (helpW > 60) Ui.card(g, helpX - 6, TOP - 2, W - MARGIN - (helpX - 6), LIST_BOTTOM - TOP + 4, false);
 		// Reserve the scope control before sizing the search field on narrower windows.
 		float scopeWidth = serverPage() ? Ui.width("Per server", Ui.STRONG, Ui.BODY) + 12
 				: Ui.width("Applies to", Ui.STRONG, Ui.BODY) + 6 + Ui.dropdownWidth(targetLabel(), Ui.BODY) + 12;
-		float searchWidth = Math.clamp(W - MARGIN - cardX - scopeWidth, 96, COL + 8);
+		float searchWidth = Math.clamp(W - MARGIN - cardX - scopeWidth, 96, col + 8);
 		Ui.Rect[] sf = Ui.field(g, cardX, 9, searchWidth, 17, query, "Search " + searchable() + " settings",
 			zone == SEARCH, caret, selectAll, Ui.BODY);
 		searchBox = sf[0];
@@ -589,14 +621,14 @@ public final class SettingsScreen extends Canvas {
 		hover();
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
 		if (shown.isEmpty()) {
-			Ui.text(g, Ui.fitLabel("Nothing matches \"" + query + "\".", Ui.STRONG, Ui.BODY, COL - 16), rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, Ui.fitLabel("Nothing matches \"" + query + "\".", Ui.STRONG, Ui.BODY, col - 16), rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
 			// the tip goes in the help column when there is one (it stood empty), else under the message
 			String tip = "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates.";
 			if (helpW > 60) {
 				float y = Ui.paragraph(g, "No results", helpX, TOP + 8, Ui.H1, helpW, 14, Ui.WHITE, Ui.TITLE) + 4;
 				Ui.hairline(g, helpX, y, helpW);
 				Ui.paragraph(g, tip, helpX, y + Ui.PAD, Ui.BODY, helpW, 12, Ui.dim(), Ui.STRONG);
-			} else Ui.paragraph(g, tip, rowsX + 8, TOP + 19, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
+			} else Ui.paragraph(g, tip, rowsX + 8, TOP + 19, Ui.BODY, col - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
 		// the list ends above the HUD (pennant, hearts and hotbar stay visible and untouched under the veil)
 		float rowHeight = serverPage() ? 52 : ROW_H;
@@ -613,8 +645,8 @@ public final class SettingsScreen extends Canvas {
 			float bp = Fx.fade(reveal(0, 60, 0, 240));
 			// the selector: a backlight that glides to the row (it jumps with Reduced motion) and eases in after a page change
 			float lit = anim("rowLight", zone == ROWS || zone == SEARCH ? 1 : 0.55f, 180, false);
-			if (!serverPage()) Ui.selectedRow(g, rowsX, (float) bandY, COL, rowHeight, lit);
-			else Ui.backlight(g, rowsX, (float) bandY, COL, 46, lit);
+			if (!serverPage()) Ui.selectedRow(g, rowsX, (float) bandY, col, rowHeight, lit);
+			else Ui.backlight(g, rowsX, (float) bandY, col, 46, lit);
 			Fx.restore(bp);
 		}
 		if (selected != heard) { if (heard >= 0) Fx.sound(Fx.Sound.HOVER); heard = selected; }
@@ -624,9 +656,9 @@ public final class SettingsScreen extends Canvas {
 			if (vi < 0 || vi >= visible) { rowBoxes.add(new Ui.Rect(-999, -999, 0, 0)); controlBoxes.add(null); choiceBoxes.add(null); continue; }
 			float cy = TOP + rowHeight / 2 + vi * rowHeight;
 			boolean on = i == selected;
-			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - rowHeight / 2 + 1, COL, rowHeight - 2);
+			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - rowHeight / 2 + 1, col, rowHeight - 2);
 			float rp = enter(g, reveal(vi, 70, 28, 240), 0, 7);
-			if (serverPage()) Ui.card(g, rowsX, cy - 24, COL, 48, false);
+			if (serverPage()) Ui.card(g, rowsX, cy - 24, col, 48, false);
 			// Hover: a lighter band on rows other than the selected one (the selected row has the gliding band).
 			float band = anim("band" + i, !on && rowRect.hit(mx, my) ? 0.5f : 0, Ui.HOVER_MS, false);
 			if (band > 0.01f) Ui.glassShape(g, rowRect.x(), rowRect.y(), rowRect.w(), rowRect.h(), Ui.alpha(band * (Ui.highContrast() ? 0.3f : 0.1f), c.selection()), 0);
@@ -649,7 +681,7 @@ public final class SettingsScreen extends Canvas {
 				for (String opt : r.opts()) room -= Ui.width(opt, Ui.STRONG, Ui.BODY) + 7;
 				Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1, room), lx, cy - 9, 1, Ui.WHITE, Ui.STRONG);
 				Ui.text(g, Ui.fitLabel(address, Ui.STRONG, Ui.SMALL, room), lx, cy + 1, Ui.SMALL, Ui.dim(), Ui.STRONG);
-			} else Ui.text(g, r.label(), lx, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
+			} else Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1f, Math.max(24, right - controlWidth(r, right - lx) - 8 - lx)), lx, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
 			rowBoxes.add(rowRect);
 			Ui.Rect box = null;
 			Ui.Rect[] opts = null;
@@ -663,7 +695,7 @@ public final class SettingsScreen extends Canvas {
 					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
 					box = Ui.slider(g, right - 34 - 70, cy, 70, r.t().getAsDouble(), on);
 				}
-				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f + (serverPage() ? 12 : 0), r.opts(), r.chosen().getAsInt(), address == null && r.opts().length < 6 ? 1f : Ui.BODY, mx, my);
+				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f + (serverPage() ? 12 : 0), r.opts(), r.chosen().getAsInt(), choiceSize(r, address, right - lx), mx, my);
 				case CYCLE -> {
 					// no box (no outlines, like the segments): dim arrows around the lit value, ending on the right edge
 					String v = r.value().get();
@@ -698,9 +730,9 @@ public final class SettingsScreen extends Canvas {
 			choiceBoxes.add(opts);
 			leave(g, rp);
 		}
-		if (scroll > 0) Ui.chip(g, "↑ " + scroll + " more", rowsX + COL / 2 - 20, TOP - 5, 64, false);
+		if (scroll > 0) Ui.chip(g, "↑ " + scroll + " more", rowsX + col / 2 - 20, TOP - 5, 64, false);
 		int below = shown.size() - scroll - visible;
-		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + COL / 2, TOP + visible * rowHeight + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + col / 2, TOP + visible * rowHeight + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
 		// Help: the focused setting, its state and its default.
 		float helpIn = reveal(0, 160, 0, 260);
 		float hlp = enter(g, helpIn, 10, 0);
@@ -751,7 +783,7 @@ public final class SettingsScreen extends Canvas {
 		Fx.restore(hintIn);
 		if (NoctenState.lastError() != null) { // danger text needs its backing over a bright world (docs/accessibility.md)
 			Ui.protect(g, MARGIN, H - 28, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
-			Ui.text(g, NoctenState.lastError(), MARGIN, H - 28, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+			Ui.text(g, NoctenState.lastError(), MARGIN, H - 28, Ui.SMALL, Ui.dangerText(), Ui.STRONG);
 		}
 		if (scopeOpen) scopeMenu(g, c);
 	}
@@ -764,7 +796,7 @@ public final class SettingsScreen extends Canvas {
 		for (String item : items) w = Math.max(w, Ui.width(item, Ui.STRONG, Ui.BODY) + 24);
 		// right-aligned with the button it drops from, and opaque: the rows under it never show through
 		float x = Math.max(MARGIN, profileBox.x() + profileBox.w() - w), y = profileBox.y() + 17 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), h = items.size() * 14 + 6;
-		Ui.glassShape(g, x, y, w, h, Ui.solid(Ui.mix(c.deep(), c.background(), 0.55f)), 0);
+		Ui.glassShape(g, x, y, w, h, Ui.solid(Ui.light() ? Ui.lightPalette().card() : Ui.mix(c.deep(), c.background(), 0.55f)), 0);
 		Ui.panel(g, x, y, w, h);
 		for (int i = 0; i < items.size(); i++) {
 			float cy = y + 10 + i * 14;

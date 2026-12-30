@@ -133,6 +133,34 @@ final class Ui {
 	/** The RGB that strokes, rings and hairlines use: white at night, the ink on a light surface. */
 	static int fg() { return light ? lightPalette().ink() : 0xFFFFFF; }
 
+	/**
+	 * Pure white on a light surface becomes the ink (alpha kept); every other colour passes through. Text, line icons,
+	 * the mark and diamond rings go through this, so a screen written for the night (white labels, white rings) reads
+	 * on Paper without hand-editing each colour. Sprites that carry their own picture (scene thumbnails, favicons) and
+	 * plain fills do not: a fill that must follow the surface asks for {@link #fg()} or {@link #ground()}.
+	 */
+	static int onSurface(int argb) {
+		return light && (argb & 0xFFFFFF) == 0xFFFFFF ? (argb & 0xFF000000) | (lightPalette().ink() & 0xFFFFFF) : argb;
+	}
+
+	/** {@link #fg()} at alpha {@code a} (0..255): a white line at night, an ink line on a light surface. */
+	static int fg(int a) { return alpha(a, fg()); }
+
+	/**
+	 * The opaque ground of small hollow things (a hollow node's face, a field behind typed text, a pill): the night
+	 * shade, or the card on a light surface.
+	 */
+	static int ground() { return light ? lightPalette().card() : mix(colors().deep(), colors().background(), 0.5f); }
+
+	/** The colour of the full-screen veil: the night shade, or a pale sheet of the card on a light surface. */
+	static int veilColor() { return light ? lightPalette().screenVeil() : mix(colors().background(), colors().deep(), 0.25f); }
+
+	/** Error and warning text: the theme's light danger tone at night, a deep red that keeps 4.5:1 on a light surface. */
+	static int dangerText() { return light ? solid(lightPalette().danger()) : solid(colors().dangerText()); }
+
+	/** The colour of a menu's thread (rails, frames): the structure at night, the theme's secondary on a light surface. */
+	static int thread() { return light ? colors().secondary() : colors().structure(); }
+
 	/** An accent that reads on the surface: the structure at night, the theme's secondary on a light surface. */
 	static int accent() { return light ? (highContrast() ? lightPalette().ink() : colors().secondary()) : colors().structure(); }
 
@@ -173,9 +201,10 @@ final class Ui {
 	 * the text box. It never goes below a minimum opacity, even when the Material tint is 0 (audit #03).
 	 */
 	static void protect(GuiGraphicsExtractor g, float x, float y, float w, float h) {
-		if (highContrast()) { rect(g, x - 2, y - 2, w + 4, h + 4, solid(colors().background())); return; }
-		int a = Math.max(BACKING, tinted(BACKING));
-		spriteN(g, "soft", x - 12, y - 11, w + 24, h + 22, alpha(a, colors().background()));
+		int ground = light ? lightPalette().card() : colors().background();
+		if (highContrast()) { rect(g, x - 2, y - 2, w + 4, h + 4, solid(ground)); return; }
+		int a = Math.max(BACKING, tinted(light ? 0xB0 : BACKING));
+		spriteN(g, "soft", x - 12, y - 11, w + 24, h + 22, alpha(a, ground));
 	}
 
 	// ---- motion (audit #38): one set of timings for every screen ----
@@ -245,7 +274,7 @@ final class Ui {
 		g.pose().scale(k, k);
 		int col = Fx.apply(argb);
 		Component comp = c(s, st); // one Component for the draw and the measure
-		if ((col >>> 24) != 0) g.text(f(), comp, 0, 0, col, shadow);
+		if ((col >>> 24) != 0) g.text(f(), comp, 0, 0, onSurface(col), shadow && !light);
 		g.pose().popMatrix();
 		return f().width(comp) * k;
 	}
@@ -314,10 +343,10 @@ final class Ui {
 	}
 
 	static void diamond(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "diamond", cx - size / 2, cy - size / 2, size, size, argb); }
-	static void diamondRing(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "diamond_ring", cx - size / 2, cy - size / 2, size, size, argb); }
-	static void icon(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) { spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, argb); }
+	static void diamondRing(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "diamond_ring", cx - size / 2, cy - size / 2, size, size, onSurface(argb)); }
+	static void icon(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) { spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, onSurface(argb)); }
 	private static final java.util.Map<String, String> ICONS = new java.util.HashMap<>();
-	static void mark(GuiGraphicsExtractor g, float x, float y, float size) { spriteF(g, "mark", x, y, size, size, WHITE); }
+	static void mark(GuiGraphicsExtractor g, float x, float y, float size) { spriteF(g, "mark", x, y, size, size, onSurface(WHITE)); }
 	static void caret(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "caret", cx - size / 2, cy - size / 2, size, size, argb); }
 
 	/** Nine-sliced sprite at fractional position and size (soft shadow, switch track). */
@@ -397,7 +426,8 @@ final class Ui {
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h) { glass(g, x, y, w, h, 0xD8); }
 
 	static void glass(GuiGraphicsExtractor g, float x, float y, float w, float h, int a) {
-		glassShape(g, x, y, w, h, alpha(highContrast() ? 255 : tinted(a), glassFill()), alpha(edge(0x1E), 0xFFFFFF));
+		glassShape(g, x, y, w, h, alpha(highContrast() ? 255 : light ? Math.max(0xD0, tinted(a)) : tinted(a), glassFill()),
+			light ? alpha(highContrast() ? 0xFF : edge(0x40), lightPalette().edge()) : alpha(edge(0x1E), 0xFFFFFF));
 	}
 
 	/** Glass alpha scaled by the Material tint (100% = as designed). */
@@ -426,7 +456,16 @@ final class Ui {
 	/** Soft darkening of the whole screen so text on the blurred world stays legible. Never lighter than High contrast asks. */
 	static void veil(GuiGraphicsExtractor g, float w, float h, int a) {
 		if (highContrast()) a = VEIL_HC;
-		rect(g, 0, 0, w, h, alpha(a, mix(colors().background(), colors().deep(), 0.25f)));
+		// on a light surface the veil is a pale sheet, never thinner than ink needs over the darkest world
+		else if (light) {
+			// the sheet thins out over the HUD's band at the bottom, so the hotbar, hearts and thread (drawn for the world,
+			// not for paper) keep the blurred world behind them; menus put nothing but surfaced chips there
+			a = Math.round(a * lightPalette().screenVeilA() / (float) VEIL);
+			rect(g, 0, 0, w, h - 96, alpha(a, veilColor()));
+			fadeDown(g, 0, h - 96, w, 56, alpha(a, veilColor()));
+			return;
+		}
+		rect(g, 0, 0, w, h, alpha(a, veilColor()));
 	}
 
 	/**
@@ -531,7 +570,7 @@ final class Ui {
 
 	static void frame(GuiGraphicsExtractor g, String title, float x, float y, float bottom) {
 		float rail = x - GUTTER;
-		rect(g, rail - 0.4f, y - PAD, 0.8f, bottom - y + PAD, solid(colors().structure()));
+		rect(g, rail - 0.4f, y - PAD, 0.8f, bottom - y + PAD, solid(thread()));
 		diamond(g, rail, bottom, 3, link());
 		railTitle(g, title, x, y, rail);
 	}
@@ -927,7 +966,7 @@ final class Ui {
 
 	/** One of the small line icons (search, close, check, folder), tinted. */
 	static void icon2(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) {
-		spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, argb);
+		spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, onSurface(argb));
 	}
 
 	/** Brand lockup: the Axis mark, the name, and "by Caspel". */

@@ -503,6 +503,24 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
 		context.setScreen(() -> null);
 		context.waitTicks(2);
+		// Paper, the light theme: every Nocten menu is a pale sheet with ink text (Ui's light surface)
+		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen());
+		context.waitTicks(6);
+		context.takeScreenshot("settings-paper");
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(6);
+		context.takeScreenshot("hub-paper");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(6);
+		context.takeScreenshot("theme-paper");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen());
+		context.waitTicks(6);
+		context.takeScreenshot("prism-paper");
+		prof(context, p -> p.withTheme(themeBefore));
+		context.setScreen(() -> null);
+		context.waitTicks(2);
 	}
 
 	/** Audit #25-#28, #09, #11: hex entry, picker, undo, double-click reset, previewing another profile, a scene enlarged. */

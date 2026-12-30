@@ -46,6 +46,13 @@ abstract class Canvas extends NoctenScreen {
 	/** The menu blur radius this screen asks for, given the theme's Blur (Prism asks for more, audit #02). */
 	int blur(int themeBlur) { return themeBlur; }
 
+	/**
+	 * Whether this screen draws on Ui's light surface: in Paper every Nocten menu is a pale sheet with ink on it (the
+	 * light mapping the inventory and the introduction card use). Screens that light only a part of themselves (the
+	 * introduction's card) override this and switch {@link Ui#light(boolean)} around that part.
+	 */
+	protected boolean lightSurface() { return Ui.paper(); }
+
 	/** Drawn under the HUD, right after the blur (Backdrop), in gu. Returns true if it drew; see {@link #backdropDrawn}. */
 	protected void backdrop(GuiGraphicsExtractor g) {}
 
@@ -63,7 +70,8 @@ abstract class Canvas extends NoctenScreen {
 		g.pose().scale(s, s);
 		// the veil arrives with the blur (160 ms), unless the screen fades its own backdrop
 		float prev = Fx.fade(fadesOwnBackdrop() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, BLUR_MS)));
-		try { backdrop(g); } finally { Fx.restore(prev); }
+		boolean lit = Ui.light(lightSurface());
+		try { backdrop(g); } finally { Fx.restore(prev); Ui.light(lit); }
 		g.pose().popMatrix();
 		backdropDrawn = true;
 	}
@@ -75,7 +83,8 @@ abstract class Canvas extends NoctenScreen {
 		W = g.guiWidth() / s;
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		try { paintExit(g, p); } finally { g.pose().popMatrix(); }
+		boolean lit = Ui.light(lightSurface());
+		try { paintExit(g, p); } finally { g.pose().popMatrix(); Ui.light(lit); }
 	}
 
 	@Override
@@ -99,11 +108,13 @@ abstract class Canvas extends NoctenScreen {
 		float e = ownEntrance() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, ENTER_MS));
 		float prev = Fx.fade(e);
 		if (e < 1 && Fx.travel()) g.pose().translate((e - 1) * 10, 0);
+		boolean lit = Ui.light(lightSurface());
 		try {
 			paint(g);
 			paintToast(g);
 			paintModal(g);
 		} finally {
+			Ui.light(lit);
 			Fx.restore(prev);
 			g.pose().popMatrix();
 		}

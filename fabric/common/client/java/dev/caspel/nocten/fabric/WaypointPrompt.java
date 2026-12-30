@@ -64,7 +64,7 @@ public final class WaypointPrompt extends Canvas {
 		Ui.diamond(g, px + 12, py + 14, 11, Ui.alpha(Ui.shade(0.8f), c.shadow()));
 		Ui.diamond(g, px + 12, py + 14, 9, Ui.solid(rgb));
 		float fx = px + 22, fw = CW - 30, fy = py + 7;
-		Ui.glassShape(g, fx, fy, fw, 14, Ui.alpha(Ui.highContrast() ? 0xF0 : 0x90, Ui.mix(c.background(), c.deep(), 0.4f)), Ui.alpha(0xB0, c.selection()));
+		Ui.glassShape(g, fx, fy, fw, 14, Ui.light() ? Ui.alpha(Ui.highContrast() ? 0xFF : 0xF0, Ui.ground()) : Ui.alpha(Ui.highContrast() ? 0xF0 : 0x90, Ui.mix(c.background(), c.deep(), 0.4f)), Ui.alpha(0xB0, c.selection()));
 		float tx = fx + 5, ty = fy + 3.2f, tw = Ui.width(name, Ui.STRONG, Ui.BODY);
 		if (all && !name.isEmpty()) Ui.rect(g, tx - 1, ty - 1.4f, tw + 2, 10.5f, Ui.alpha(0x70, c.structure()));
 		Ui.text(g, name, tx, ty, Ui.BODY, Ui.WHITE, Ui.STRONG);

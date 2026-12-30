@@ -218,7 +218,7 @@ public final class StudioScreen extends Canvas {
 				if (!clash) break;
 			}
 			taken.add(new float[] {tx, ty, lw, 12});
-			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.mix(c.deep(), c.background(), 0.4f)));
+			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.light() ? Ui.ground() : Ui.mix(c.deep(), c.background(), 0.4f)));
 			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			leave(g, bp);
 		}

@@ -89,10 +89,10 @@ public final class WaypointsScreen extends Canvas {
 			if (i == renaming) {
 				float fw = 150;
 				Ui.glassShape(g, nx - 3, cy - 7, fw, 14, Ui.alpha(Ui.highContrast() ? 255 : 0x90, Ui.glassFill()), Ui.focusColor());
-				if (renameAll && !draft.isEmpty()) Ui.rect(g, nx, cy - 5.8f, Ui.width(draft, Ui.STRONG, 1f) + 2, 11.5f, Ui.alpha(0x70, c.structure()));
+				if (renameAll && !draft.isEmpty()) Ui.rect(g, nx, cy - 5.8f, Ui.width(draft, Ui.STRONG, 1f) + 2, 11.5f, Ui.alpha(0x70, Ui.thread()));
 				Ui.text(g, draft, nx + 1, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
 				if (!renameAll && (System.currentTimeMillis() / 530) % 2 == 0)
-					Ui.rect(g, nx + 1 + Ui.width(draft.substring(0, Math.clamp(caret, 0, draft.length())), Ui.STRONG, 1f) + 0.3f, cy - 5.6f, 0.8f, 10.5f, Ui.solid(c.structure()));
+					Ui.rect(g, nx + 1 + Ui.width(draft.substring(0, Math.clamp(caret, 0, draft.length())), Ui.STRONG, 1f) + 0.3f, cy - 5.6f, 0.8f, 10.5f, Ui.solid(Ui.thread()));
 			} else {
 				String tag = Waypoints.dimensionName(w.dimension()) + (w.visible() ? "" : " · hidden");
 				float room = right - nx - 2 * Ui.PAD - Ui.width(dist, Ui.STRONG) - Ui.width(tag, Ui.STRONG, Ui.SMALL) - 7;

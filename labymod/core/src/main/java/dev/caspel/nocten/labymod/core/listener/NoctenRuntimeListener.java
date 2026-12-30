@@ -21,6 +21,7 @@ public final class NoctenRuntimeListener {
     NoctenRuntime runtime = this.addon.runtime();
     if (event.phase() == Phase.POST && runtime != null) {
       runtime.tick();
+      this.addon.syncReplacedLabyModWidgets();
     }
   }
 

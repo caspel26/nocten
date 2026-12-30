@@ -58,6 +58,21 @@ public record InventoryPalette(boolean light, int veil, int veilA, int card, int
 		return (r << 16) | (g << 8) | bb;
 	}
 
+	/**
+	 * The sheet a full Nocten menu lays over the blurred world (Settings, Theme, Prism, ...): the night veil, or on Paper
+	 * a pale wash of the card and the well, so the rail, headers and hints drawn straight on it take the ink.
+	 */
+	public int screenVeil() { return light ? mix(card, well, 0.3f) : veil; }
+
+	/**
+	 * The opacity of {@link #screenVeil()} at the designed strength (Settings' 69 %). On Paper it is thick enough for the
+	 * ink, the secondary ink and links to keep 4.5:1 over the darkest world; opaque with High contrast.
+	 */
+	public int screenVeilA() { return light ? (ink == 0x000000 ? 0xFF : 0xEC) : 0xB0; }
+
+	/** {@link #screenVeil()} at its opacity over a ground colour (for contrast checks). */
+	public int screenVeilOver(int ground) { return Contrast.over(screenVeil(), screenVeilA() / 255.0, ground); }
+
 	/** The card as it looks over a ground colour (for contrast checks): the card alpha composited. */
 	public int cardOver(int ground) { return Contrast.over(card, cardA / 255.0, ground); }
 }

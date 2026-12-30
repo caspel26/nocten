@@ -13,7 +13,7 @@
       },
       "hideReplacedWidgets": {
         "name": "LabyMod widgets Nocten replaces",
-        "description": "Turns off LabyMod's Main Hand, Off Hand, armour and Potion Effects widgets, which sit next to the vanilla hotbar. Nocten shows these itself. They can be turned on again in the widget editor.",
+        "description": "LabyMod's Main Hand, Off Hand, armour and Potion Effects widgets sit next to the hotbar, where Nocten shows these itself. Nocten turns them off when its HUD takes over and back on when you switch Nocten off; this turns off any you turned on again. They can be turned on again in the widget editor.",
         "text": "Turn off"
       },
       "widgets": {

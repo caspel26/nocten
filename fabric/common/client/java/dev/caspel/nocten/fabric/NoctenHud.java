@@ -113,6 +113,12 @@ final class NoctenHud {
 	}
 
 	static void extract(GuiGraphicsExtractor g) {
+		// the HUD is always drawn for the world, never on a menu's light surface (the Theme screen draws it in its scenes)
+		boolean lit = Ui.light(false);
+		try { extractTimed(g); } finally { Ui.light(lit); }
+	}
+
+	private static void extractTimed(GuiGraphicsExtractor g) {
 		if (!profiling) { extract0(g); return; }
 		if ((costN & 63) == 0) { // every 64th frame: the engine's own price of 470 fills with a matrix push each, drawn almost clear
 			long b0 = THREADS.getCurrentThreadCpuTime();
@@ -780,6 +786,11 @@ final class NoctenHud {
 
 	/** The Theme screen's sample: the held item's full lore (or a sample) in the browsed theme, above the hotbar. */
 	static void previewPennant(GuiGraphicsExtractor g, float cxGu, float screenW) {
+		boolean lit = Ui.light(false); // the sample is the HUD's pennant, over the world
+		try { previewPennant0(g, cxGu, screenW); } finally { Ui.light(lit); }
+	}
+
+	private static void previewPennant0(GuiGraphicsExtractor g, float cxGu, float screenW) {
 		Minecraft mc = Minecraft.getInstance();
 		LoreModel m = null;
 		if (mc.player != null && !mc.player.getMainHandItem().isEmpty()) m = model(mc, mc.player, mc.player.getMainHandItem());
@@ -799,6 +810,12 @@ final class NoctenHud {
 	 * on each side: the name and lines that would not fit end with "…" (core TextFit).
 	 */
 	static void drawPennant(GuiGraphicsExtractor g, LoreModel.Segment name, List<LoreModel.Row> rows, boolean expanded, int hidden,
+			boolean original, float slotCx, float bottom, float screenW, Themes.Colors c, boolean live) {
+		boolean lit = Ui.light(false); // a pennant belongs to the HUD, never to a menu's light surface
+		try { drawPennant0(g, name, rows, expanded, hidden, original, slotCx, bottom, screenW, c, live); } finally { Ui.light(lit); }
+	}
+
+	private static void drawPennant0(GuiGraphicsExtractor g, LoreModel.Segment name, List<LoreModel.Row> rows, boolean expanded, int hidden,
 			boolean original, float slotCx, float bottom, float screenW, Themes.Colors c, boolean live) {
 		Style face = original ? Style.EMPTY : Ui.STRONG;
 		Style nameFace = original ? Style.EMPTY : Ui.ITEM;

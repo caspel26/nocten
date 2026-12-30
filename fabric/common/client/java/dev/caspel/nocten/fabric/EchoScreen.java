@@ -129,8 +129,8 @@ public final class EchoScreen extends Canvas {
 				// the kind of session as plain dim text (outlined pills read as tabs)
 				String badge = local ? "Singleplayer" : e.profile() == null ? "Server" : SettingsScreen.cap(e.profile());
 				Ui.text(g, Ui.fitLabel(badge, Ui.STRONG, Ui.SMALL, 66), nameEnd + 5, cy - 3.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
-				Ui.rect(g, right - bar, cy - 1, bar, 2, Ui.alpha(42, c.structure()));
-				Ui.rect(g, right - bar, cy - 1, Math.max(1, bar * e.durationMs() / longest), 2, on ? Ui.WHITE : Ui.link());
+				Ui.rect(g, right - bar, cy - 1, bar, 2, Ui.alpha(42, Ui.thread()));
+				Ui.rect(g, right - bar, cy - 1, Math.max(1, bar * e.durationMs() / longest), 2, on ? Ui.ink() : Ui.link());
 			}
 			Ui.textRight(g, WHEN.format(Instant.ofEpochMilli(start(e))), dateEnd, cy - 4, Ui.BODY, Ui.dim(), Ui.STRONG);
 			Ui.textRight(g, duration(e), durationEnd, cy - 4, Ui.BODY, on ? Ui.link() : Ui.WHITE, Ui.STRONG);

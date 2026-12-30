@@ -302,7 +302,7 @@ public final class ThemeScreen extends Canvas {
 		hover();
 		frosted.clear();
 		// ui/09: the upper part of the world darkens a little behind the palette, fading out by y = 80 (audit #25).
-		Ui.fadeDown(g, 0, 0, W, 80, Ui.alpha(Ui.highContrast() ? 0xD0 : 0x78, c.background()));
+		Ui.fadeDown(g, 0, 0, W, 80, Ui.alpha(Ui.highContrast() ? 0xD0 : 0x78, Ui.light() ? Ui.veilColor() : c.background()));
 		float pp = enterFrame(g);
 		panel(g, c);
 		leave(g, pp);
@@ -402,7 +402,7 @@ public final class ThemeScreen extends Canvas {
 		float[] xs = new float[segs + 1], ys = new float[segs + 1], ysh = new float[segs + 1];
 		for (int i = 0; i <= segs; i++) { float t = i / (float) segs; xs[i] = l + t * (r - l); ys[i] = sag(t); ysh[i] = ys[i] + 0.5f; }
 		Ui.polyline(g, xs, ysh, 2.2f, Ui.alpha(Ui.shade(0.32f), c.shadow()));
-		Ui.polyline(g, xs, ys, 0.9f, Ui.alpha(0xE0, c.structure()));
+		Ui.polyline(g, xs, ys, 0.9f, Ui.alpha(0xE0, Ui.thread()));
 		Role[] roles = Role.values();
 		float n = r - l;
 		for (int k = 0; k < roles.length; k++) {
@@ -440,16 +440,16 @@ public final class ThemeScreen extends Canvas {
 		// the swatch opens the colour picker
 		swatchBox = new Ui.Rect(x + 3, y + 5, 15, 15);
 		Ui.diamond(g, x + 10.6f, y + 12.6f, 8.4f, Ui.solid(rgb));
-		Ui.diamondRing(g, x + 10.6f, y + 12.6f, 8.4f, picker ? Ui.WHITE : Ui.alpha(0x90, 0xFFFFFF));
+		Ui.diamondRing(g, x + 10.6f, y + 12.6f, 8.4f, picker ? Ui.WHITE : Ui.alpha(0x90, Ui.fg()));
 		Ui.textCenter(g, r.label(), x + 54, y + 8, T, Ui.WHITE, Ui.STRONG);
 		String hex = hexEdit != null ? "#" + hexEdit : String.format(Locale.ROOT, "#%06X", rgb);
 		float hw = Ui.width(hexEdit != null ? "#BBBBBB" : hex, Ui.STRONG, T);
 		float hx = x + 125.4f - hw;
 		hexBox = new Ui.Rect(hx - 3, y + 4, hw + 10, 16);
-		if (hexEdit != null) Ui.glassShape(g, hx - 3, y + 4, hw + 10, 15, Ui.alpha(Ui.highContrast() ? 255 : 0xC0, c.background()), Ui.focusColor());
+		if (hexEdit != null) Ui.glassShape(g, hx - 3, y + 4, hw + 10, 15, Ui.alpha(Ui.highContrast() ? 255 : 0xC0, Ui.light() ? Ui.ground() : c.background()), Ui.focusColor());
 		float tw = Ui.text(g, hex, hx, y + 8, T, Ui.WHITE, Ui.STRONG);
-		if (hexEdit != null && (System.currentTimeMillis() / 530) % 2 == 0) Ui.rect(g, hx + tw + 0.5f, y + 6.6f, 0.8f, 9, Ui.solid(c.structure()));
-		Ui.rect(g, hx - 1, y + 19.2f, hw + 7, 0.7f, Ui.alpha(0x60, 0xFFFFFF));
+		if (hexEdit != null && (System.currentTimeMillis() / 530) % 2 == 0) Ui.rect(g, hx + tw + 0.5f, y + 6.6f, 0.8f, 9, Ui.solid(Ui.thread()));
+		Ui.rect(g, hx - 1, y + 19.2f, hw + 7, 0.7f, Ui.alpha(0x60, Ui.fg()));
 		String[] vals = {v.h() + "°", v.s() + "%", v.l() + "%"};
 		double[] ts = {v.h() / 359.0, v.s() / 100.0, v.l() / 100.0};
 		int[][] stops = {
@@ -477,7 +477,7 @@ public final class ThemeScreen extends Canvas {
 			if (both > w - 14) lk = Math.max(0.7f, T * (w - 14) / both);
 		}
 		float mw = Ui.text(g, match, x + 6.7f, y + 78, lk, mOn ? Ui.WHITE : Ui.link(), Ui.STRONG);
-		if (mOn) Ui.rect(g, x + 6.7f, y + 78 + 10 * lk + 1, mw, Ui.hair(g, 0.8f), Ui.solid(c.structure()));
+		if (mOn) Ui.rect(g, x + 6.7f, y + 78 + 10 * lk + 1, mw, Ui.hair(g, 0.8f), Ui.solid(Ui.thread()));
 		matchBox = new Ui.Rect(x + 4, y + 75, mw + 6, 14);
 		// per-role reset, only when the role differs from its preset
 		roleResetBox = null;
@@ -522,16 +522,16 @@ public final class ThemeScreen extends Canvas {
 		float bx = sx + sw + 8;
 		int before = pickerBefore < 0 ? v.rgb() : pickerBefore;
 		Ui.text(g, "Before", bx, sy + 1, Ui.SMALL, Ui.dim(), Ui.STRONG);
-		Ui.glassShape(g, bx + 22, sy, 14, 9, Ui.solid(before), Ui.alpha(0x80, 0xFFFFFF));
+		Ui.glassShape(g, bx + 22, sy, 14, 9, Ui.solid(before), Ui.alpha(0x80, Ui.fg()));
 		Ui.text(g, "Now", bx, sy + 13, Ui.SMALL, Ui.dim(), Ui.STRONG);
-		Ui.glassShape(g, bx + 22, sy + 12, 14, 9, Ui.solid(roleColor(c, r)), Ui.alpha(0xC0, 0xFFFFFF));
+		Ui.glassShape(g, bx + 22, sy + 12, 14, 9, Ui.solid(roleColor(c, r)), Ui.alpha(0xC0, Ui.fg()));
 		// recent colours
 		Ui.text(g, "Recent", bx, sy + 26, Ui.SMALL, Ui.dim(), Ui.STRONG);
 		recentBoxes.clear();
 		List<Integer> recent = ClientPrefs.recentColours();
 		for (int i = 0; i < Math.min(6, recent.size()); i++) {
 			float rx = bx + (i % 3) * 12, ry = sy + 35 + (i / 3) * 11;
-			Ui.glassShape(g, rx, ry, 10, 9, Ui.solid(recent.get(i)), Ui.alpha(0x60, 0xFFFFFF));
+			Ui.glassShape(g, rx, ry, 10, 9, Ui.solid(recent.get(i)), Ui.alpha(0x60, Ui.fg()));
 			recentBoxes.add(new Ui.Rect(rx, ry, 10, 9));
 		}
 		if (recent.isEmpty()) Ui.text(g, "None yet", bx, sy + 36, Ui.SMALL, Ui.faint(), Ui.STRONG);
@@ -578,20 +578,20 @@ public final class ThemeScreen extends Canvas {
 			Ui.sprite(g, "scene_" + SCENES[i].toLowerCase(Locale.ROOT), ix, iy, Math.round(w), Math.round(h), Ui.WHITE);
 			if (!realHud(g, x, y, w, h)) miniHud(g, c, x, y, w, h);
 			// keyboard focus on a scene: its frame lights (one ring); the caption stays as it is
-			Ui.sprite(g, "glass_ring", ix - 1, iy - 1, Math.round(w) + 2, Math.round(h) + 2, i == scene && zone == SCENEZ ? Ui.WHITE : Ui.alpha(i == 0 ? 0xC0 : 0x40, 0xFFFFFF));
+			Ui.sprite(g, "glass_ring", ix - 1, iy - 1, Math.round(w) + 2, Math.round(h) + 2, i == scene && zone == SCENEZ ? Ui.WHITE : Ui.alpha(i == 0 ? 0xC0 : 0x40, Ui.fg()));
 			Ui.card(g, x, y + h, w, 13, false);
 			Ui.text(g, SCENES[i], x + 4, y + h + 3, T, Ui.WHITE, Ui.STRONG, true);
 			ThemeStyle.Check k = st.weakestOver(sceneSamples(i));
 			if (worst == null || k.ratio() < worst.ratio()) { worst = k; worstScene = i; }
 			String r = String.format(Locale.ROOT, "≈%.1f:1", k.ratio());
-			Ui.text(g, r, x + w - 4 - Ui.width(r, Ui.STRONG, T), y + h + 3, T, k.passes() ? Ui.WHITE : Ui.solid(c.dangerText()), Ui.STRONG, true);
+			Ui.text(g, r, x + w - 4 - Ui.width(r, Ui.STRONG, T), y + h + 3, T, k.passes() ? Ui.WHITE : Ui.dangerText(), Ui.STRONG, true);
 			sceneBoxes[i] = new Ui.Rect(x, y, w, h + 13);
 		}
 		float ny = 8 + SCENES.length * pitch;
 		if (worst != null && !worst.passes()) {
 			Ui.panel(g, x, ny, w, 30);
 			Ui.diamond(g, x + 6, ny + 7.4f, 4.4f, Ui.solid(c.danger()));
-			Ui.text(g, "Below AA (4.5:1)", x + 11, ny + 3.4f, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+			Ui.text(g, "Below AA (4.5:1)", x + 11, ny + 3.4f, Ui.SMALL, Ui.dangerText(), Ui.STRONG);
 			Ui.paragraph(g, worst.role() + " on " + SCENES[worstScene] + " is about " + String.format(Locale.ROOT, "%.1f:1", worst.ratio()) + ".",
 				x + 5, ny + 13.4f, Ui.SMALL, w - 10, 8, Ui.dim(), Ui.STRONG);
 			ny += 33;
@@ -643,7 +643,7 @@ public final class ThemeScreen extends Canvas {
 	/** A click on a scene shows it large, with the real HUD in it; a click or Esc closes it. */
 	private void expandedScene(GuiGraphicsExtractor g, Themes.Colors c) {
 		float a = anim("expand", 1, Ui.PANEL_MS, false);
-		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.88f * a, c.background()));
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.88f * a, Ui.light() ? Ui.veilColor() : c.background()));
 		float w = Math.min(W - 40, 420), h = w * 38.4f / 99, x = W / 2 - w / 2, y = H / 2 - h / 2 - 20;
 		if (!Ui.highContrast()) Ui.spriteN(g, "soft", x - 12, y - 10, w + 24, h + 24, Ui.alpha(Ui.shade(0.6f), c.shadow()));
 		Ui.sprite(g, "scene_" + SCENES[expanded].toLowerCase(Locale.ROOT), Math.round(x), Math.round(y), Math.round(w), Math.round(h), Ui.WHITE);
@@ -652,7 +652,7 @@ public final class ThemeScreen extends Canvas {
 		ThemeStyle.Check k = NoctenState.style().weakestOver(sceneSamples(expanded));
 		Ui.section(g, SCENES[expanded], x, y + h + 6);
 		Ui.textRight(g, "Weakest text: " + k.role() + ", about " + String.format(Locale.ROOT, "%.1f:1", k.ratio()) + (k.passes() ? "" : " (below AA)"),
-			x + w, y + h + 7, Ui.BODY, k.passes() ? Ui.dim() : Ui.solid(c.dangerText()), Ui.STRONG);
+			x + w, y + h + 7, Ui.BODY, k.passes() ? Ui.dim() : Ui.dangerText(), Ui.STRONG);
 		Ui.textCenter(g, "Click or Esc to close", W / 2, y + h + 22, Ui.SMALL, Ui.faint(), Ui.STRONG);
 	}
 

@@ -121,8 +121,11 @@ once (checked in game). All mixins applied without conflicts with LabyMod's own 
   `InputConstants.UNKNOWN` (0). `-1` crashes `KeyMapping.setAll` (`IndexOutOfBoundsException` in
   `InputConstants.isKeyDown`, reproduced). LabyMod's `NoctenClient` uses the vanilla constants.
 - **LabyMod's own HUD widgets.** LabyMod's default profile docks Main Hand, Off Hand, armour and Potion Effects
-  widgets next to the vanilla hotbar position; they stay visible next to Nocten's thread. The Nocten settings
-  page has a button that turns exactly these off (on request; they can be re-enabled in the widget editor).
+  widgets next to the vanilla hotbar position, beside Nocten's thread. LabyMod's HUD renderer only asks a widget's
+  config whether it is enabled, so on the first tick with Nocten enabled `NoctenAddon.syncReplacedLabyModWidgets`
+  switches off those of them that are on and stores their ids (`autoHiddenWidgets`, hidden config); a widget turned
+  on again by hand afterwards stays on. Switching Nocten's **Enabled** off turns exactly the stored ones on again.
+  The settings button still turns all of them off on request. (Not yet checked in game.)
 
 ## Settings
 

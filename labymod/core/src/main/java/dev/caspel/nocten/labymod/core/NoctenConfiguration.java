@@ -35,8 +35,9 @@ public class NoctenConfiguration extends AddonConfig {
 
   /**
    * LabyMod's default profile docks Main Hand, Off Hand, armour and Potion Effects widgets next to the vanilla hotbar.
-   * Nocten draws its own offhand, equipment and effects modules, so this turns LabyMod's copies off (on request only;
-   * they can be turned on again in LabyMod's widget editor).
+   * Nocten draws its own offhand, equipment and effects modules. It turns LabyMod's copies off by itself when its HUD
+   * takes over (once, and back on when Nocten is switched off); this button does the same on request, for widgets
+   * turned on again by hand. They can always be turned on again in LabyMod's widget editor.
    */
   @MethodOrder(after = "openMenu")
   @ButtonSetting
@@ -63,6 +64,23 @@ public class NoctenConfiguration extends AddonConfig {
 
   @SwitchSetting
   private final ConfigProperty<Boolean> reducedMotion = new ConfigProperty<>(false);
+
+  /**
+   * LabyMod widgets Nocten switched off by itself when its HUD took over (comma separated ids), so it can switch exactly
+   * these on again when Nocten is turned off. Stored, never shown.
+   */
+  private final ConfigProperty<String> autoHiddenWidgets = new ConfigProperty<>("");
+
+  /** Whether the automatic pass ran for the current "Nocten on" period (a widget re-enabled by hand then stays on). */
+  private final ConfigProperty<Boolean> replacedWidgetsHandled = new ConfigProperty<>(false);
+
+  public ConfigProperty<String> autoHiddenWidgets() {
+    return this.autoHiddenWidgets;
+  }
+
+  public ConfigProperty<Boolean> replacedWidgetsHandled() {
+    return this.replacedWidgetsHandled;
+  }
 
   @Override
   public ConfigProperty<Boolean> enabled() {

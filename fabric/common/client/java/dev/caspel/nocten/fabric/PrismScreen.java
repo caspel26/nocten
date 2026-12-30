@@ -50,7 +50,7 @@ public final class PrismScreen extends Canvas {
 	/** Mini previews per row (ui/07): real textures from the pack that supplies the row. */
 	private static final String[][] THUMBS = {{"textures/block/grass_block_top.png"}, {"textures/item/diamond_sword.png", "textures/item/potion.png"},
 		{"textures/gui/sprites/hud/heart/full.png", "textures/gui/sprites/hud/food_full.png"}, {}, {}, {}};
-	private static final float MIN_PITCH = 62, MAX_PITCH = 71.4f, ROW0 = 93, ROW_STEP = 18;
+	private static final float MIN_PITCH = 62, NARROW_PITCH = 46, MAX_PITCH = 71.4f, ROW0 = 93, ROW_STEP = 18;
 	/** Focus zones in Tab order: the header, the grid, the focused pack's actions, the bottom bar. */
 	private static final int HEADER = 0, GRID = 1, ACTIONS = 2, BAR = 3, ZONES = 4;
 
@@ -458,11 +458,15 @@ public final class PrismScreen extends Canvas {
 		}
 		if (!backdropDrawn) backdrop(g);
 		backdropDrawn = false;
-		float left = 40, right = W - 40;
-		trackEnd = W - 120;
+		// narrow and near-square windows: thinner margins, a narrower "what you see" column and closer pack columns, so
+		// at least two packs stand side by side; the rest scroll sideways and a column is drawn whole or not at all
+		boolean narrow = W < 480;
+		float left = narrow ? 24 : 40, right = W - left;
+		col0 = left + 83;
+		trackEnd = W - (narrow ? 96 : 120);
 		int n = cols.size();
 		float avail = trackEnd - 39 - col0;
-		pitch = n <= 1 ? 0 : Math.clamp(avail / (n - 1), MIN_PITCH, MAX_PITCH);
+		pitch = n <= 1 ? 0 : Math.clamp(avail / (n - 1), narrow ? NARROW_PITCH : MIN_PITCH, MAX_PITCH);
 		maxScroll = Math.max(0, (n - 1) * pitch - avail);
 		// keep the focused column in view
 		if (n > 1) {
@@ -505,7 +509,7 @@ public final class PrismScreen extends Canvas {
 			Ui.textCenter(g, t, x, 62.4f, T, titleCol, Ui.STRONG);
 			String sub = clip(col.sub(), limit, Ui.SMALL);
 			if (col.warn()) { float sw = Ui.width(sub, Ui.STRONG, Ui.SMALL); Ui.protect(g, x - sw / 2, 72f, sw, 7); } // danger text needs a backing (docs/accessibility.md)
-			Ui.textCenter(g, sub, x, 72f, Ui.SMALL, col.warn() ? Ui.solid(c.dangerText()) : Ui.dim(), Ui.STRONG);
+			Ui.textCenter(g, sub, x, 72f, Ui.SMALL, col.warn() ? Ui.dangerText() : Ui.dim(), Ui.STRONG);
 			colBoxes.add(new Ui.Rect(x - Math.max(18, pitch / 2), 58, Math.max(36, pitch), 24));
 		}
 		// The focused pack's line, down to the lowest row it supplies.
@@ -513,29 +517,30 @@ public final class PrismScreen extends Canvas {
 		for (int k = 0; k < KINDS.length; k++) if (colOf(shown(k)) == column) lowest = k;
 		if (n > 0 && column > 0 && cols.get(column).id() != null) {
 			float sx = colX(column);
-			Ui.rect(g, sx - 0.35f, 83.4f, 0.7f, (lowest < 0 ? KINDS.length - 1 : lowest) * ROW_STEP + 9.6f, Ui.alpha(0xC0, 0xFFFFFF));
+			Ui.rect(g, sx - 0.35f, 83.4f, 0.7f, (lowest < 0 ? KINDS.length - 1 : lowest) * ROW_STEP + 9.6f, Ui.alpha(0xC0, Ui.fg()));
 		}
 		// Rows: tracks and markers.
 		for (int k = 0; k < KINDS.length; k++) {
 			float cy = ROW0 + k * ROW_STEP;
 			String win = shown(k);
 			int wc = colOf(win);
-			Ui.rect(g, col0 - scrollX, cy - 0.35f, trackEnd - col0 + scrollX, 0.7f, Ui.alpha(0x48, 0xFFFFFF));
-			if (wc >= 0) Ui.rect(g, colX(wc), cy - 0.6f, trackEnd - colX(wc), 1.2f, Ui.solid(c.structure()));
+			Ui.rect(g, col0 - scrollX, cy - 0.35f, trackEnd - col0 + scrollX, 0.7f, Ui.alpha(0x48, Ui.fg()));
+			if (wc >= 0) Ui.rect(g, colX(wc), cy - 0.6f, trackEnd - colX(wc), 1.2f, Ui.solid(Ui.thread()));
 			for (int i = 0; i < n; i++) {
 				float x = colX(i);
+				if (clip && (x < col0 - 1 || x > trackEnd - 35)) continue; // a column scrolled out is drawn not at all
 				Col col = cols.get(i);
 				boolean has = col.id() != null && brings.getOrDefault(col.id(), Set.of()).contains(KINDS[k]);
 				boolean focus = k == row && i == column && zone == GRID;
 				boolean lockedCol = col.id() != null && locked.contains(col.id()) && !"vanilla".equals(col.id());
 				if (i == wc) {
 					Ui.diamond(g, x, cy, 10.4f, Ui.alpha(Ui.shade(0.6f), c.shadow()));
-					Ui.diamond(g, x, cy, 8, Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.12f)));
+					Ui.diamond(g, x, cy, 8, Ui.solid(Ui.mix(Ui.thread(), 0xFFFFFF, 0.12f)));
 					Ui.diamondRing(g, x, cy, 8, Ui.WHITE);
 				} else if (has || (i == 0 && col.id() != null)) {
-					Ui.diamond(g, x, cy, 5, Ui.solid(Ui.mix(c.deep(), c.background(), 0.5f)));
-					Ui.diamondRing(g, x, cy, 5, lockedCol ? Ui.alpha(0x80, 0xFFFFFF) : Ui.alpha(0xE0, 0xFFFFFF));
-					if (lockedCol) Ui.rect(g, x - 0.4f, cy - 0.4f, 0.8f, 0.8f, Ui.alpha(0xC0, 0xFFFFFF));
+					Ui.diamond(g, x, cy, 5, Ui.solid(Ui.ground()));
+					Ui.diamondRing(g, x, cy, 5, lockedCol ? Ui.alpha(0x80, Ui.fg()) : Ui.alpha(0xE0, Ui.fg()));
+					if (lockedCol) Ui.rect(g, x - 0.4f, cy - 0.4f, 0.8f, 0.8f, Ui.alpha(0xC0, Ui.fg()));
 				}
 				// unavailable: no marker at all
 				float fr = anim("cellfocus" + k + "_" + i, focus && keyboard || (tryRow == k && tryCol == i) ? 1 : 0, Ui.FOCUS_MS, false);
@@ -547,8 +552,8 @@ public final class PrismScreen extends Canvas {
 			if (scrollX > 0.5f) Ui.textCenter(g, "‹", col0 - 6, 82.4f, 1.1f, Ui.link(), Ui.STRONG);
 			if (scrollX < maxScroll - 0.5f) Ui.textCenter(g, "›", trackEnd + 6, 82.4f, 1.1f, Ui.link(), Ui.STRONG);
 			float tw = trackEnd - col0, kx = col0 + tw * (scrollX / (maxScroll + tw)), kw = tw * tw / (maxScroll + tw);
-			Ui.rect(g, col0, 87, tw, Ui.hair(g, 0.6f), Ui.alpha(0x30, 0xFFFFFF));
-			Ui.rect(g, kx, 86.6f, kw, 1.4f, Ui.alpha(0x90, c.structure()));
+			Ui.rect(g, col0, 87, tw, Ui.hair(g, 0.6f), Ui.alpha(0x30, Ui.fg()));
+			Ui.rect(g, kx, 86.6f, kw, 1.4f, Ui.alpha(0x90, Ui.thread()));
 		}
 		if (n > 0 && !cols.getLast().server()) {
 			// no server pack: a quiet placeholder column head, in the same two lines as the packs' heads
@@ -593,7 +598,7 @@ public final class PrismScreen extends Canvas {
 	private void header(GuiGraphicsExtractor g, Themes.Colors c, float left, float right) {
 		String preset = Ui.fitLabel(draft.name(), Ui.TITLE, Ui.H2, Math.min(120, W * 0.17f));
 		float tw = Ui.section(g, preset, left, 43);
-		Ui.caret(g, left + tw + 7, 47.6f, 6, Ui.solid(c.structure()));
+		Ui.caret(g, left + tw + 7, 47.6f, 6, Ui.solid(Ui.thread()));
 		presetBox = new Ui.Rect(left - 2, 40, tw + 14, 16);
 		ring(g, "preset", presetBox, zone == HEADER && item == 0);
 		float x = left + tw + 18;
@@ -603,7 +608,10 @@ public final class PrismScreen extends Canvas {
 		x += sw + 12;
 		String srv = PrismRuntime.server();
 		boolean onServer = srv != null && draft.name().equals(PrismRuntime.store().server(srv));
-		float hw = Ui.keycapsWidth("H", "Hold to see the world");
+		// the hold hint keeps clear of the links before it: shorter words on a narrow window
+		String holdLabel = "Hold to see the world";
+		for (String l : new String[] {"Hold to see the world", "See the world", "World"}) { holdLabel = l; if (x + Ui.keycapsWidth("H", l) + 8 <= right) break; }
+		float hw = Ui.keycapsWidth("H", holdLabel);
 		serverBox = null;
 		if (srv != null) {
 			x += Ui.text(g, "Mix applies to", x, 45.4f, T, Ui.dim(), Ui.STRONG) + 6;
@@ -611,7 +619,7 @@ public final class PrismScreen extends Canvas {
 			serverBox = Ui.dropdown(g, x, 45.4f, scope, T);
 			ring(g, "server", serverBox, zone == HEADER && item == 2);
 		} else scopeOpen = false;
-		Ui.keycap(g, right - hw, 45.4f, "H", "Hold to see the world");
+		Ui.keycap(g, right - hw, 45.4f, "H", holdLabel);
 		holdBox = new Ui.Rect(right - hw - 3, 42, hw + 6, 14);
 		ring(g, "hold", holdBox, zone == HEADER && item == 3);
 	}
@@ -705,7 +713,7 @@ public final class PrismScreen extends Canvas {
 			float eh = 17 + lines.size() * 8.6f;
 			Ui.panel(g, left, ey, ew, eh);
 			Ui.diamond(g, left + 7, ey + 8.5f, 5, Ui.solid(c.danger()));
-			Ui.text(g, "The reload failed; the previous mix is still in use.", left + 14, ey + 4.6f, Ui.BODY, Ui.solid(c.dangerText()), Ui.STRONG);
+			Ui.text(g, "The reload failed; the previous mix is still in use.", left + 14, ey + 4.6f, Ui.BODY, Ui.dangerText(), Ui.STRONG);
 			float bx = left + ew - 8;
 			String[] labels = {"Details", "Restore previous", "Retry"};
 			Ui.Rect[] boxes = new Ui.Rect[3];
@@ -719,7 +727,7 @@ public final class PrismScreen extends Canvas {
 			detailsBox = boxes[0]; restoreBox = boxes[1]; retryBox = boxes[2];
 			float ly = ey + 16;
 			for (String l : lines) { Ui.text(g, l, left + 14, ly, Ui.SMALL, Ui.dim(), Ui.STRONG); ly += 8.6f; }
-		} else if (PrismRuntime.lastError != null) Ui.text(g, PrismRuntime.lastError, left, sy + 13, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+		} else if (PrismRuntime.lastError != null) Ui.text(g, PrismRuntime.lastError, left, sy + 13, Ui.SMALL, Ui.dangerText(), Ui.STRONG);
 	}
 
 	/** The three marker states, small, right-aligned (an empty cell has no marker and needs no key). */
@@ -736,8 +744,8 @@ public final class PrismScreen extends Canvas {
 					if (Fx.lights()) Fx.glowDiamond(g, mx0, my0, 18, Ui.alpha(0.4f, c.selection()));
 					Ui.diamondRing(g, mx0, my0, 8, Ui.focusColor());
 				}
-				case 1 -> { Ui.diamond(g, mx0, my0, 6, Ui.solid(c.structure())); Ui.diamondRing(g, mx0, my0, 6, Ui.WHITE); }
-				case 2 -> { Ui.diamond(g, mx0, my0, 4.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.5f))); Ui.diamondRing(g, mx0, my0, 4.4f, Ui.alpha(0xE0, 0xFFFFFF)); }
+				case 1 -> { Ui.diamond(g, mx0, my0, 6, Ui.solid(Ui.thread())); Ui.diamondRing(g, mx0, my0, 6, Ui.WHITE); }
+				case 2 -> { Ui.diamond(g, mx0, my0, 4.4f, Ui.solid(Ui.ground())); Ui.diamondRing(g, mx0, my0, 4.4f, Ui.alpha(0xE0, Ui.fg())); }
 				default -> { }
 			}
 			x -= 14;
@@ -806,10 +814,10 @@ public final class PrismScreen extends Canvas {
 			if (!on && r.hit(mx, my)) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(0x14, c.selection()), 0); // hover: a faint lift
 			Tex icon = icons.get(u.id());
 			if (icon != null) drawTex(g, icon, x + 8, ly + 2, 12, 12, 0xFFFFFF);
-			else Ui.diamondRing(g, x + 14, ly + 8, 7, Ui.alpha(0x80, 0xFFFFFF));
+			else Ui.diamondRing(g, x + 14, ly + 8, 7, Ui.alpha(0x80, Ui.fg()));
 			Ui.text(g, clip(u.title(), w - 120, T), x + 25, ly + 1.4f, T, u.note() == null ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 			String meta = String.join(" · ", java.util.stream.Stream.of(resolution.get(u.id()), u.note(), u.source()).filter(java.util.Objects::nonNull).toList());
-			Ui.text(g, clip(meta, w - 40, Ui.SMALL), x + 25, ly + 9.4f, Ui.SMALL, u.note() != null ? Ui.solid(c.dangerText()) : Ui.faint(), Ui.STRONG);
+			Ui.text(g, clip(meta, w - 40, Ui.SMALL), x + 25, ly + 9.4f, Ui.SMALL, u.note() != null ? Ui.dangerText() : Ui.faint(), Ui.STRONG);
 			drawerBoxes.add(r);
 			ly += rowH;
 		}

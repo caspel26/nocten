@@ -236,10 +236,16 @@ public final class HubScreen extends Canvas {
 		float in = (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, Canvas.BLUR_MS));
 		float prev = Fx.fade(exiting ? 1 : in);
 		try {
-			int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.veilAlpha();
-			Ui.rect(g, 0, 0, 120, H, Ui.alpha(a, veil));
-			Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
-			Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
+			if (Ui.light()) { // Paper: a pale sheet under the rail, solid as far as the entries' hints reach, so the ink reads
+				int a = Ui.highContrast() ? 0xFF : Ui.lightPalette().screenVeilA();
+				Ui.rect(g, 0, 0, 168, H, Ui.alpha(a, Ui.veilColor()));
+				Ui.fadeRight(g, 168, 0, 110, H, Ui.alpha(a, Ui.veilColor()));
+			} else {
+				int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.veilAlpha();
+				Ui.rect(g, 0, 0, 120, H, Ui.alpha(a, veil));
+				Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
+				Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
+			}
 			// depth: a lilac aurora drifting behind the entries, and a soft light along the rail's inner side
 			aurora(g, -40, 0, 300, H, 1);
 			if (Fx.lights()) Ui.fadeRight(g, RAIL_X + 1, 0, 70, H, Ui.alpha(0x14, c.structure()));
@@ -363,7 +369,7 @@ public final class HubScreen extends Canvas {
 		if (!exiting) narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
 		if (NoctenState.lastError() != null) {
 			Ui.protect(g, TEXT_X, H - 30, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
-			Ui.text(g, NoctenState.lastError(), TEXT_X, H - 30, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
+			Ui.text(g, NoctenState.lastError(), TEXT_X, H - 30, Ui.SMALL, Ui.dangerText(), Ui.STRONG);
 		}
 	}
 
@@ -428,7 +434,7 @@ public final class HubScreen extends Canvas {
 	 */
 	private void rail(GuiGraphicsExtractor g, float reveal) {
 		var c = Ui.colors();
-		int line = Ui.alpha(0xD8, c.structure()), under = Ui.alpha(0x50, c.shadow());
+		int line = Ui.alpha(0xD8, Ui.thread()), under = Ui.alpha(Ui.light() ? 0x18 : 0x50, c.shadow());
 		float bottom = 348, r = 15, x0 = RAIL_X;
 		boolean travel = Fx.travel();
 		float drawn = travel ? reveal : 1;
@@ -445,7 +451,7 @@ public final class HubScreen extends Canvas {
 				float t = (float) Ease.inOutSine(ph / 2600.0), ly = -30 + (bottom - r + 30) * t;
 				float fade = Math.min(1, Math.min((ly + 30) / 60, (bottom - r - ly) / 60));
 				Fx.streak(g, x0 + 0.5f, ly - 26, x0 + 0.5f, ly + 26, 5, Ui.alpha(0.55f * fade, c.selection()));
-				Fx.streak(g, x0 + 0.5f, ly - 8, x0 + 0.5f, ly + 8, 2, Ui.alpha(0.8f * fade, 0xFFFFFF));
+				Fx.streak(g, x0 + 0.5f, ly - 8, x0 + 0.5f, ly + 8, 2, Ui.alpha(0.8f * fade, Ui.fg()));
 			}
 		}
 		if (drawn < 0.75f || (exiting && travel && exitP > 0.05f)) { Fx.restore(prevA); return; }
