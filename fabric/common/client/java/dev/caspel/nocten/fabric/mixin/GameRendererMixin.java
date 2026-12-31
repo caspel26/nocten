@@ -17,7 +17,7 @@ public abstract class GameRendererMixin {
 	}
 
 	/** The Nocten inventory hides the first-person hand while it is open (the portal shows the player instead). */
-	@Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true, require = 0)
+	@Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true, require = 0, expect = 0)
 	private void nocten$hideHand(CallbackInfo ci) {
 		if (NoctenState.inventoryOpen()) ci.cancel();
 	}

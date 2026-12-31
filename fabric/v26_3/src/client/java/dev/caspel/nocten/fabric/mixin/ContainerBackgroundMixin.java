@@ -1,9 +1,11 @@
 package dev.caspel.nocten.fabric.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.caspel.nocten.fabric.ContainerSkin;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractFurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -26,21 +28,29 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin({CraftingScreen.class, ContainerScreen.class, ShulkerBoxScreen.class, AbstractFurnaceScreen.class, DispenserScreen.class,
 	HopperScreen.class, GrindstoneScreen.class, BrewingStandScreen.class})
-public abstract class ContainerBackgroundMixin {
+public abstract class ContainerBackgroundMixin implements ContainerSkin.BackgroundHooked {
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
-	private boolean nocten$texture(GuiGraphicsExtractor g, RenderPipeline p, Identifier id, int x, int y, float u, float v, int w, int h, int tw, int th) {
-		return !ContainerSkin.owns(this);
+	private boolean nocten$texture(GuiGraphicsExtractor g, RenderPipeline p, Identifier id, int x, int y, float u, float v, int w, int h, int tw, int th,
+			@Local(argsOnly = true, ordinal = 0) int mouseX, @Local(argsOnly = true, ordinal = 1) int mouseY) {
+		if (!ContainerSkin.owns(this)) return true;
+		// the card normally comes from Screen's dim (ContainerVeilMixin); where that never ran this frame (LabyMod's theme
+		// skips it in game) it is drawn here instead, so the texture is never skipped with nothing in its place
+		ContainerSkin.backgroundIfMissing((AbstractContainerScreen<?>) (Object) this, g, mouseX, mouseY);
+		return false;
 	}
 
+	// Not every target draws sprites (the crafting table, for one, draws none), so the two sprite hooks may miss: require = 0 and
+	// expect = 0 (LabyMod's dev client runs with mixin.debug.countInjections, which turns a missed expect into a failed
+	// mixin).
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIIIIIII)V"), require = 0)
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIIIIIII)V"), require = 0, expect = 0)
 	private boolean nocten$gauge(GuiGraphicsExtractor g, RenderPipeline p, Identifier id, int a, int b, int c, int d, int x, int y, int w, int h) {
 		return !ContainerSkin.owns(this);
 	}
 
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"), require = 0)
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"), require = 0, expect = 0)
 	private boolean nocten$sprite(GuiGraphicsExtractor g, RenderPipeline p, Identifier id, int x, int y, int w, int h) {
 		return !ContainerSkin.owns(this);
 	}

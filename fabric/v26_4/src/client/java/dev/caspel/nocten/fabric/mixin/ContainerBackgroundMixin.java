@@ -26,21 +26,24 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin({CraftingScreen.class, ContainerScreen.class, ShulkerBoxScreen.class, AbstractFurnaceScreen.class, DispenserScreen.class,
 	HopperScreen.class, GrindstoneScreen.class, BrewingStandScreen.class})
-public abstract class ContainerBackgroundMixin {
+public abstract class ContainerBackgroundMixin implements ContainerSkin.BackgroundHooked {
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
 	private boolean nocten$texture(GuiGraphicsExtractor g, GuiPipeline p, Identifier id, int x, int y, float u, float v, int w, int h, int tw, int th) {
 		return !ContainerSkin.owns(this);
 	}
 
+	// Not every target draws sprites (the crafting table, for one, draws none), so the two sprite hooks may miss: require = 0 and
+	// expect = 0 (LabyMod's dev client runs with mixin.debug.countInjections, which turns a missed expect into a failed
+	// mixin).
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIIIIII)V"), require = 0)
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIIIIII)V"), require = 0, expect = 0)
 	private boolean nocten$gauge(GuiGraphicsExtractor g, GuiPipeline p, Identifier id, int a, int b, int c, int d, int x, int y, int w, int h) {
 		return !ContainerSkin.owns(this);
 	}
 
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V"), require = 0)
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V"), require = 0, expect = 0)
 	private boolean nocten$sprite(GuiGraphicsExtractor g, GuiPipeline p, Identifier id, int x, int y, int w, int h) {
 		return !ContainerSkin.owns(this);
 	}

@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * every other screen is untouched.
  */
 @Mixin(Screen.class)
-public abstract class ContainerVeilMixin {
+public abstract class ContainerVeilMixin implements ContainerSkin.VeilHooked {
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/gui/screens/Screen;extractTransparentBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
 	private boolean nocten$card(Screen self, GuiGraphicsExtractor g) {

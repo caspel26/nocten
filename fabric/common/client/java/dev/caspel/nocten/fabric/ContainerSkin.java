@@ -80,8 +80,26 @@ public final class ContainerSkin {
 		return null;
 	}
 
-	/** True when {@code screen} is drawn by this skin: Settings > HUD > Nocten inventory is on and it is a skinned class. */
-	public static boolean owns(Object screen) { return kind(screen) != null && InventorySkin.enabled(); }
+	/**
+	 * Markers the version mixins add to their targets (ContainerBackgroundMixin to each skinned screen class,
+	 * ContainerVeilMixin to Screen, ContainerChromeMixin to AbstractContainerScreen). Their injections are required, so a
+	 * marker is only there when that mixin applied as a whole; a loader that skips a failed mixin instead of crashing
+	 * (LabyMod) leaves the class without it. {@link #owns} asks for all three, so a screen is either fully skinned or
+	 * fully vanilla: never the Nocten card under vanilla's texture, nor vanilla's background with its labels or slot
+	 * highlights hidden.
+	 */
+	public interface BackgroundHooked {}
+	public interface VeilHooked {}
+	public interface ChromeHooked {}
+
+	/**
+	 * True when {@code screen} is drawn by this skin: Settings > HUD > Nocten inventory is on, it is a skinned class and
+	 * every hook it needs is in place (see {@link BackgroundHooked}).
+	 */
+	public static boolean owns(Object screen) {
+		return kind(screen) != null && screen instanceof BackgroundHooked && screen instanceof VeilHooked && screen instanceof ChromeHooked
+			&& InventorySkin.enabled();
+	}
 
 	/** True while the open screen is a skinned container (hooks that do not know their screen: slot widgets, the HUD). */
 	public static boolean owning() { return owns(Minecraft.getInstance().gui.screen()); }
@@ -101,6 +119,8 @@ public final class ContainerSkin {
 	private float[] hover = new float[0];
 	private int hovered = -1, inspected = -1;
 	private boolean veilDone;
+	/** The card was drawn this frame (by {@link #background}); cleared with veilDone at the tooltip pass. */
+	private boolean cardDone;
 	private final SkinTooltip tip = new SkinTooltip();
 	/**
 	 * Tooltip fallback (26.4): the frame (counted by {@link #begin}) in which a slot widget last handed its tooltip to
@@ -193,8 +213,19 @@ public final class ContainerSkin {
 
 	/** Replaces the screen's background texture. {@code focused} is the keyboard-focused slot (26.4), or null. */
 	public static void background(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my, Slot focused) {
+		S.cardDone = true;
 		S.begin(sc, g);
 		S.drawBackground(sc, g, mx, my, focused);
+	}
+
+	/**
+	 * 26.3, in place of vanilla's skipped background texture: draws the card only when Screen's dim hook
+	 * (ContainerVeilMixin) did not draw it this frame. LabyMod's theme returns from Screen.extractBackground in game
+	 * before vanilla's dim, so there the card comes from here, still under the slots and items; without this the
+	 * texture would be skipped with nothing in its place.
+	 */
+	public static void backgroundIfMissing(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my) {
+		if (!S.cardDone) background(sc, g, mx, my, null);
 	}
 
 	/**
@@ -203,7 +234,7 @@ public final class ContainerSkin {
 	 * error) shows vanilla's; an exception also hands the tooltip to vanilla for the rest of the screen.
 	 */
 	public static boolean foreground(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my, Slot focused) {
-		S.veilDone = false;
+		S.veilDone = S.cardDone = false;
 		if (sc != S.screen || S.pal == null || S.tipBroken) return false;
 		try {
 			return S.drew(S.drawTooltip(sc, g, mx, my, focused));
@@ -218,7 +249,7 @@ public final class ContainerSkin {
 	 * ({@link #claimTooltip}). A claim this pass does not answer counts towards the fallback (see {@link #begin}).
 	 */
 	public static void claimedTooltip(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my) {
-		S.veilDone = false;
+		S.veilDone = S.cardDone = false;
 		Slot sl = S.claimSlot;
 		S.claimSlot = null;
 		if (sl == null || S.tipClaimed != S.frame || sc != S.screen || S.pal == null || S.tipBroken) return;

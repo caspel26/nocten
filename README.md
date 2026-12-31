@@ -102,8 +102,12 @@ Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) wit
     <td width="50%"><a href="docs/assets/ingame/world/nether.jpg"><img src="docs/assets/ingame/world/nether.jpg" alt="World entry: Nether" width="100%"></a><br><strong>Per dimension</strong> · Nether, End, ocean, snow, desert, caves and more each get their own scene</td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/assets/ingame/world/ward.jpg"><img src="docs/assets/ingame/world/ward.jpg" alt="Armour emblem" width="100%"></a><br><strong>Armour</strong> · One diamond whose four edges are your armour pieces; the offhand sits opposite. Five other layouts in Settings</td>
+    <td width="50%"><a href="docs/assets/ingame/world/ward.jpg"><img src="docs/assets/ingame/world/ward.jpg" alt="Armour emblem" width="100%"></a><br><strong>Armour</strong> · One diamond emblem; when a piece wears down a card shows each piece with its own bar. The offhand sits opposite. Five other layouts in Settings</td>
     <td width="50%"><a href="docs/assets/ingame/world/cooldown.jpg"><img src="docs/assets/ingame/world/cooldown.jpg" alt="Item cooldown" width="100%"></a><br><strong>Cooldowns</strong> · A clockwise wipe clipped to the slot, the seconds left and a soft bloom when ready</td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/world/crafting.jpg"><img src="docs/assets/ingame/world/crafting.jpg" alt="Crafting table" width="100%"></a><br><strong>Containers</strong> · Crafting table, furnaces, shulkers, dispensers, hoppers, grindstone and brewing stand match the inventory (slots and clicks stay vanilla)</td>
+    <td width="50%"><a href="docs/assets/ingame/world/chest.jpg"><img src="docs/assets/ingame/world/chest.jpg" alt="Large chest" width="100%"></a><br><strong>Chests</strong> · Single and double chests, barrels and ender chests in the same glass</td>
   </tr>
 </table>
 

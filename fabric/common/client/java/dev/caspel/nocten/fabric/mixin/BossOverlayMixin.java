@@ -19,12 +19,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class BossOverlayMixin {
 	@Shadow @Final private java.util.Map<java.util.UUID, LerpingBossEvent> events;
 
-	@Inject(method = "update", at = @At("TAIL"), require = 0)
+	@Inject(method = "update", at = @At("TAIL"), require = 0, expect = 0)
 	private void nocten$countOnUpdate(CallbackInfo ci) {
 		HudSignals.bossBars = events.size();
 	}
 
-	@Inject(method = "reset", at = @At("TAIL"), require = 0)
+	@Inject(method = "reset", at = @At("TAIL"), require = 0, expect = 0)
 	private void nocten$countOnReset(CallbackInfo ci) {
 		HudSignals.bossBars = events.size();
 	}

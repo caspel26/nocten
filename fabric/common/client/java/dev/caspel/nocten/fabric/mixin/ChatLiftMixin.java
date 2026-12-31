@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(ChatComponent.class)
 public abstract class ChatLiftMixin {
 	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V",
-			at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 0)
+			at = @At("HEAD"), argsOnly = true, ordinal = 0, require = 0, expect = 0)
 	private int nocten$lift(int guiHeight) {
 		return guiHeight - HudSignals.chatLift();
 	}

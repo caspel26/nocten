@@ -29,7 +29,7 @@ public abstract class ContainerSlotMixin {
 	}
 
 	@WrapOperation(method = "extractSlot", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;itemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V"), require = 0)
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;itemDecorations(Lnet/minecraft/client/gui/Font;Lnet/minecraft/world/item/ItemStack;IILjava/lang/String;)V"), require = 0, expect = 0)
 	private void nocten$count(GuiGraphicsExtractor g, Font font, ItemStack st, int x, int y, String text, Operation<Void> op) {
 		if (text == null && st.getCount() > 1 && ContainerSkin.owns(this)) {
 			op.call(g, font, st, x, y, ""); // durability and cooldown as vanilla's, no count

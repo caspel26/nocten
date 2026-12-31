@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** 26.3: on a skinned container the Nocten title and section label stand in for vanilla's labels, and the Nocten tooltip for vanilla's. */
 @Mixin(AbstractContainerScreen.class)
-public abstract class ContainerChromeMixin {
+public abstract class ContainerChromeMixin implements ContainerSkin.ChromeHooked {
 	/**
 	 * Only vanilla's two label texts are skipped (the Nocten title and section label are drawn with the card); the
 	 * method still runs, so other mods' labels and buttons drawn in it stay.
