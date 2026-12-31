@@ -21,6 +21,42 @@ import net.minecraft.world.phys.Vec3;
 public final class HudSignals {
 	private HudSignals() {}
 
+	// ---- vanilla chat ----
+	private static int chatLift;
+	private static long chatLiftAt = Long.MIN_VALUE / 2;
+
+	/**
+	 * GUI pixels the vanilla chat moves up (ChatLiftMixin) so it clears the Nocten hearts row: set by the HUD each frame
+	 * it draws, and 0 once the HUD has not drawn for 250 ms (hidden, recording mode, Nocten off).
+	 */
+	public static int chatLift() {
+		return System.currentTimeMillis() - chatLiftAt < 250 ? chatLift : 0;
+	}
+
+	static void chatLift(int px) {
+		chatLift = Math.max(0, px);
+		chatLiftAt = System.currentTimeMillis();
+	}
+
+	// ---- boss bars ----
+	/**
+	 * Boss bars the game shows now (Ender Dragon, Wither, raids), kept by BossOverlayMixin on each boss event packet and
+	 * on reset. The compass moves below them instead of hiding (see {@link #bossBottom}).
+	 */
+	public static int bossBars;
+
+	/**
+	 * The lowest GUI pixel the vanilla boss bars use (0 with none): they start at y 12 and step 19 (name above, 5-px bar),
+	 * and vanilla stops adding bars past a third of the screen.
+	 */
+	static int bossBottom(int guiHeight) {
+		int n = bossBars;
+		if (n <= 0) return 0;
+		int y = 12, last = 12;
+		for (int i = 0; i < n && y < guiHeight / 3; i++) { last = y; y += 19; }
+		return last + 5 + 3;
+	}
+
 	// ---- world-aware accent ----
 	private static final WorldTint tint = new WorldTint();
 	private static Themes.Colors tintBase, tinted;

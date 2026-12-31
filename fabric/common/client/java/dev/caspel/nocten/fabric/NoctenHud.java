@@ -157,6 +157,7 @@ final class NoctenHud {
 		Ui.sync();
 		try { Ui.pixelsPerGu(unit(g) * mc.getWindow().getGuiScale()); } catch (RuntimeException ignored) { /* no window */ } // the HUD's own Size
 		PrismRuntime.tick();
+		ContainerSkin.release();
 		ThemeStyle style = NoctenState.style();
 		// Follow the world: the accent leans toward the time of day, the weather and the dimension (never in the Theme editor)
 		if (mc.gui.screen() instanceof ThemeScreen) HudSignals.tint().off(); else HudSignals.updateTint(mc, prof.features());
@@ -190,6 +191,8 @@ final class NoctenHud {
 	}
 
 	private static float lastHp = -1;
+	/** 1 normally, 0 while a skinned container is open (the thread and its items fade out under it). */
+	private static float containerVeil = 1;
 	private static long hurtAt = Long.MIN_VALUE / 2;
 	private static double shimmerLag;
 	/** True while recording mode fades the HUD: item models cannot fade, so they leave at half opacity. */
@@ -226,6 +229,12 @@ final class NoctenHud {
 		// The Nocten inventory owns the items, stats and pennant while it is open; the thread and knot lift 42 gu above it.
 		boolean inv = InventorySkin.owning();
 		if (inv) dy -= (float) (dev.caspel.nocten.core.InventoryLayout.HUD_LIFT * u);
+		// A skinned container (chest, furnace...) shows the hotbar as wells in its card: the thread, its items and the
+		// vitals on it fade out (160 ms) instead of being drawn twice, crisp, over the card.
+		containerVeil = Ui.approach(containerVeil, ContainerSkin.owning() ? 0 : 1, dt, 160, false);
+		float veilPrev = Fx.fade(containerVeil);
+		boolean hidePrev = hideItems;
+		if (containerVeil < 0.5f) hideItems = true;
 		sync(mc, p, ctl, sel, now);
 		double motionDt = dt * style.motion().scale();
 		ctl.step(motionDt);
@@ -345,10 +354,19 @@ final class NoctenHud {
 		}
 		if (inv) {
 			g.pose().popMatrix();
+			Fx.restore(veilPrev);
+			hideItems = hidePrev;
 			pennantShown = 0;
 			return;
 		}
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.draw(g, p, lay, c, cx, u, now, prof.reducedMotion());
+		// the vanilla chat sits on "height - 40": lift it (ChatLiftMixin) until it clears the hearts row (survival, with
+		// the absorption row when there is one) or, in creative, the top of the thread's items
+		boolean vitals = mc.gameMode != null && mc.gameMode.canHurtPlayer();
+		double topGu = vitals ? lay.heartY(0) - 5 - (p.getAbsorptionAmount() > 0 ? 8 : 0) : lay.slotY(1) - 10;
+		double leftGu = vitals ? lay.heartsLeft() : lay.slotX(1) - 16;
+		double chatRight = 12 + net.minecraft.client.gui.components.ChatComponent.getWidth(mc.options.chatWidth().get()) * mc.options.chatScale().get();
+		HudSignals.chatLift(chatRight < cx + leftGu * u ? 0 : (int) Math.ceil((h - 40) - (topGu * u + dy) + 2));
 		if (p.experienceLevel > 0) {
 			String lv = Ui.num(p.experienceLevel);
 			int col = c.structure() == 0xB9A0E7 ? 0xD9C6FF : c.highlight();
@@ -359,13 +377,16 @@ final class NoctenHud {
 			text(g, lv, cx / u - lw / 2, lay.levelY() - 5.4 - (pop - 1) * 4.5, k, Ui.solid(col), u);
 		}
 		g.pose().popMatrix();
+		Fx.restore(veilPrev);
+		hideItems = hidePrev;
 		lap(3);
 		HudExtras.draw(g, mc, p, prof, lay, c, cx, u, dy, combat, now);
 		lap(4);
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		NexusController.draw(g, mc, lay, c, cx, u);
-		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
+		// the item-lore pill is not drawn over a skinned container (the Nocten tooltip there names the item)
+		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus && !ContainerSkin.owning()) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
 		else pennantShown = 0;
 		g.pose().popMatrix();
 		lap(5);

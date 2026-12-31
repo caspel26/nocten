@@ -43,8 +43,20 @@ import net.minecraft.world.item.ItemStack;
  * <li>the native recipe book is tinted to the card, as in the inventory.</li>
  * </ul>
  *
- * Items, counts, ghost recipes and the carried stack are vanilla's own drawing. Only the exact vanilla classes are
- * skinned; a modded subclass keeps its own look. Pointer coordinates are never translated because nothing moves.
+ * Items, ghost recipes and the carried stack are vanilla's own drawing; slot counts use the inventory's Nocten
+ * numerals ({@link #count}). Only the exact vanilla classes are skinned; a modded subclass keeps its own look. Pointer
+ * coordinates are never translated because nothing moves.
+ *
+ * <p>Robustness (why the hooks look the way they do): no vanilla method is cancelled as a whole. The card replaces
+ * only Screen's in-game dim call (ContainerVeilMixin); inside each screen's extractBackground only the texture and
+ * gauge blits are skipped, and inside extractLabels only vanilla's two label texts (MixinExtras WrapWithCondition), so
+ * other mods' injections into those methods keep running. The tooltip falls back to vanilla's: 26.3 cancels vanilla's
+ * only after the Nocten one drew; 26.4 hands it over per frame, only from the widget vanilla would show it for
+ * ({@link #claimTooltip}), and returns it to vanilla for the rest of the screen when the Nocten one throws or several
+ * claimed frames in a row show no Nocten tooltip.
+ *
+ * <p>While a skinned container is open the HUD gets out of its way: the thread, its items and vitals fade out (the
+ * card's hotbar wells show them), the item-lore pill is not drawn, and the compass fades.
  */
 public final class ContainerSkin {
 	private ContainerSkin() {}
@@ -90,6 +102,23 @@ public final class ContainerSkin {
 	private int hovered = -1, inspected = -1;
 	private boolean veilDone;
 	private final SkinTooltip tip = new SkinTooltip();
+	/**
+	 * Tooltip fallback (26.4): the frame (counted by {@link #begin}) in which a slot widget last handed its tooltip to
+	 * Nocten, and the frame in which the Nocten tooltip last drew. A widget claims only when vanilla would show its
+	 * tooltip this frame (hovered or keyboard-focused, nothing carried), and the Nocten pass then draws that very slot.
+	 * Only {@link #TIP_MISSES} claimed frames in a row without a drawn Nocten tooltip (another mod cancelled the
+	 * carried-item pass), or an exception while drawing it, turn the Nocten tooltip off for this screen; vanilla's then
+	 * shows again from the next frame.
+	 */
+	private long frame, tipClaimed, tipDrawn;
+	private int tipMisses;
+	private boolean tipBroken;
+	/** The slot claimed this frame, and whether by the pointer (else by keyboard focus). */
+	private Slot claimSlot;
+	private boolean claimMouse;
+	/** Nocten item tooltips drawn so far (test hook). */
+	private long tipDraws;
+	private static final int TIP_MISSES = 3;
 
 	private InventoryPalette pal;
 	private Themes.Colors palColors;
@@ -98,7 +127,6 @@ public final class ContainerSkin {
 	/** Titles, built when the screen or its components change (no strings per frame). */
 	private Component titleSrc, invSrc;
 	private String title = "", invTitle = "";
-	private int titleVanillaW;
 
 	private void begin(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g) {
 		if (sc != screen) {
@@ -108,7 +136,17 @@ public final class ContainerSkin {
 			lastNanos = 0;
 			hovered = inspected = -1;
 			java.util.Arrays.fill(hover, 0);
+			tipBroken = false;
+			tipClaimed = tipDrawn = 0;
+			tipMisses = 0;
+			claimSlot = null;
 		}
+		frame++;
+		// the previous frame: a claim the Nocten pass did not answer counts as a miss; a drawn one, or a frame without a
+		// claim (nothing hovered), starts the count again
+		if (tipClaimed != 0 && tipClaimed == frame - 1 && tipDrawn != tipClaimed) {
+			if (++tipMisses >= TIP_MISSES) tipBroken = true;
+		} else tipMisses = 0;
 		long now = Fx.nanos();
 		dt = lastNanos == 0 ? 0 : Math.clamp((now - lastNanos) / 1e9, 0, 0.1);
 		lastNanos = now;
@@ -125,7 +163,7 @@ public final class ContainerSkin {
 		int n = sc.getMenu().slots.size();
 		if (hover.length != n) hover = new float[n];
 		InventoryAccess.Frame f = (InventoryAccess.Frame) sc;
-		if (sc.getTitle() != titleSrc) { titleSrc = sc.getTitle(); title = titleSrc.getString(); titleVanillaW = Ui.f().width(titleSrc); }
+		if (sc.getTitle() != titleSrc) { titleSrc = sc.getTitle(); title = titleSrc.getString(); }
 		if (f.nocten$inventoryTitle() != invSrc) { invSrc = f.nocten$inventoryTitle(); invTitle = invSrc == null ? "" : invSrc.getString(); }
 	}
 
@@ -135,8 +173,22 @@ public final class ContainerSkin {
 
 	/** The HUD backdrop layer: the world is blurred once under the crisp HUD, then this veil (as for the inventory). */
 	static void backdrop(GuiGraphicsExtractor g) {
-		if (S.pal == null) return; // the first frame: the screen draws its own veil
+		// the first frame of a new container (S.screen is still the last one, or none): the screen draws its own veil,
+		// with its own entrance, instead of a full-strength flash from the previous screen's timing
+		if (S.pal == null || S.screen != S.mc.gui.screen()) return;
 		S.veil(g);
+	}
+
+	/**
+	 * Called by the HUD every frame: once no skinned container is open, the last one is let go (its menu, player and
+	 * level would otherwise stay referenced across a world change).
+	 */
+	static void release() {
+		if (S.screen != null && S.screen != S.mc.gui.screen()) {
+			S.screen = null;
+			S.titleSrc = S.invSrc = null;
+			S.claimSlot = null;
+		}
 	}
 
 	/** Replaces the screen's background texture. {@code focused} is the keyboard-focused slot (26.4), or null. */
@@ -146,21 +198,84 @@ public final class ContainerSkin {
 	}
 
 	/**
-	 * After the carried stack (26.4) or in place of vanilla's tooltip (26.3): the Nocten item tooltip. Returns true when
-	 * it drew one (vanilla's own then stays off); bundles and mod tooltip images keep the native tooltip.
+	 * 26.3, in place of vanilla's tooltip: the Nocten item tooltip of the hovered (or focused) slot. Returns true when it
+	 * drew one, and only then is vanilla's cancelled, so any frame it cannot draw (bundles, mod tooltip images, an
+	 * error) shows vanilla's; an exception also hands the tooltip to vanilla for the rest of the screen.
 	 */
 	public static boolean foreground(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my, Slot focused) {
 		S.veilDone = false;
-		if (sc != S.screen || S.pal == null) return false;
-		return S.drawTooltip(sc, g, mx, my, focused);
+		if (sc != S.screen || S.pal == null || S.tipBroken) return false;
+		try {
+			return S.drew(S.drawTooltip(sc, g, mx, my, focused));
+		} catch (RuntimeException e) {
+			S.tipBroken = true; // vanilla's tooltip from now on, for this screen
+			return false;
+		}
 	}
 
-	/** True when the Nocten tooltip stands in for vanilla's on {@code slot} (26.4's slot widgets ask). */
+	/**
+	 * 26.4, after the carried stack: the Nocten tooltip of the slot whose widget handed its tooltip over this frame
+	 * ({@link #claimTooltip}). A claim this pass does not answer counts towards the fallback (see {@link #begin}).
+	 */
+	public static void claimedTooltip(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my) {
+		S.veilDone = false;
+		Slot sl = S.claimSlot;
+		S.claimSlot = null;
+		if (sl == null || S.tipClaimed != S.frame || sc != S.screen || S.pal == null || S.tipBroken) return;
+		try {
+			S.drew(S.drawFor(sc, g, sl, S.claimMouse, mx, my));
+		} catch (RuntimeException e) {
+			S.tipBroken = true; // vanilla's tooltip from the next frame on, for this screen
+		}
+	}
+
+	private boolean drew(boolean drew) {
+		if (drew) { tipDrawn = frame; tipDraws++; }
+		return drew;
+	}
+
+	/** True when the Nocten tooltip stands in for vanilla's on {@code slot}. */
 	public static boolean ownTooltip(Slot slot) {
-		if (slot == null || !owning()) return false;
+		if (slot == null || S.tipBroken || !owning()) return false;
 		ItemStack st = slot.getItem();
 		return !st.isEmpty() && st.getTooltipImage().isEmpty();
 	}
+
+	/**
+	 * 26.4's slot widgets ask before queueing vanilla's tooltip (every widget, every frame): {@code hovered} and
+	 * {@code focused} say whether vanilla would show this widget's tooltip now (pointer over it, or keyboard focus).
+	 * True hands it to Nocten (vanilla's is skipped), and the Nocten pass draws that slot this frame. Nothing is claimed
+	 * while a stack is carried (vanilla shows no plain item tooltip then) or once the Nocten tooltip is broken.
+	 */
+	public static boolean claimTooltip(Slot slot, boolean hovered, boolean focused) {
+		if (!hovered && !focused) return false;
+		if (!slot.isActive() || !ownTooltip(slot) || S.pal == null || S.screen != S.mc.gui.screen()) return false;
+		if (!(S.screen instanceof AbstractContainerScreen<?> sc) || !sc.getMenu().getCarried().isEmpty()) return false;
+		S.tipClaimed = S.frame;
+		S.claimSlot = slot;
+		S.claimMouse = hovered;
+		return true;
+	}
+
+	/**
+	 * A stack count in the Nocten numerals (as the inventory's wells: Plex, bottom right, on a dark keyline), for the
+	 * 16-unit icon at ({@code x}, {@code y}) of the current pose. The slot mixins call it in place of vanilla's count.
+	 */
+	public static void count(GuiGraphicsExtractor g, ItemStack st, int x, int y) {
+		if (S.pal == null) return;
+		String n = Ui.num(st.getCount());
+		float sc = S.s, z = 1 / sc, k = 0.88f * z;
+		float cx = (x + 8) / sc, cy = (y + 8) / sc;
+		float tx = cx + 9 * z - Ui.width(n, Ui.STRONG, k), ty = cy + 6.5f * z - 4.2f * Ui.legible(k);
+		g.pose().pushMatrix();
+		g.pose().scale(sc, sc);
+		int key = Ui.alpha(0xE0, S.pal.light() ? S.pal.ink() : 0x0B0910);
+		for (int d = 0; d < 4; d++) Ui.text(g, n, tx + KEY_X[d] * z, ty + KEY_Y[d] * z, k, key, Ui.STRONG);
+		Ui.text(g, n, tx, ty, k, Ui.WHITE, Ui.STRONG);
+		g.pose().popMatrix();
+	}
+
+	private static final float[] KEY_X = {-0.5f, 0.5f, 0, 0}, KEY_Y = {0, 0, -0.5f, 0.6f};
 
 	/** Brackets the native recipe book: its grey panels take the card colour, as in the inventory. */
 	public static void tintBook(Object sc, boolean on) {
@@ -213,10 +328,11 @@ public final class ContainerSkin {
 		}
 		// ---- title and the player inventory's section label (vanilla's anchors) ----
 		float tk = 12 / 9f * Math.min(1f, 0.75f / s); // the inventory's 12-gu title at 1080p; never larger than vanilla's band
-		float room = (iw - f.nocten$titleX() - 6) / s;
-		float tx = gx(L, f.nocten$titleX()), ty = (T + f.nocten$titleY() + 4) / s;
+		// always left-aligned at the card's padding (vanilla centres some titles: furnaces, dispensers, brewing), so
+		// every container reads like the inventory; vanilla's title row is kept
+		float room = (iw - 8 - 6) / s;
+		float tx = gx(L, 8), ty = (T + f.nocten$titleY() + 4) / s;
 		float tw = Ui.width(title, Ui.TITLE, tk);
-		if (ContainerLayout.centredTitle(f.nocten$titleX(), iw, titleVanillaW)) tx = x + (w - tw) / 2;
 		if (tw > room) tk *= room / tw;
 		Ui.text(g, title, tx, ty - 4.65f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
 		if (!invTitle.isEmpty()) section(g, gx(L, f.nocten$inventoryLabelX()), (T + f.nocten$inventoryLabelY() + 4) / s, x + w - 8 / s - 2);
@@ -321,94 +437,125 @@ public final class ContainerSkin {
 	}
 
 	// ---- chrome: the vanilla texture's arrows and gauges, as threads (vanilla texture coordinates) ----
+	private float th() { return palHc ? 1 : 0.7f; }
+	private float fillTh() { return palHc ? 1.6f : 1.3f; }
+	private int track() { return Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim()); }
+
 	private void chrome(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int L, int T) {
 		if (kind == null) return;
 		AbstractContainerMenu menu = sc.getMenu();
 		switch (kind) {
-			case CRAFTING -> arrow(g, L, T, 89, 113, 43, menu.slots.size() > 0 && menu.slots.get(0).hasItem() ? 1 : 0, false);
+			case CRAFTING -> arrow(g, L, T, 90, 112, 43, menu.slots.size() > 0 && menu.slots.get(0).hasItem() ? 1 : 0, false);
 			case FURNACE -> {
 				if (!(menu instanceof AbstractFurnaceMenu fm)) return;
 				boolean lit = fm.isLit();
-				vertical(g, L, T, 63, 50, 36, lit ? fm.getLitProgress() : 0, lit);
-				arrow(g, L, T, 80, 108, 43, fm.getBurnProgress(), true);
+				flame(g, gx(L, 64), (T + 44) / s, lit ? fm.getLitProgress() : 0, lit);
+				arrow(g, L, T, 81, 109, 43, fm.getBurnProgress(), true);
 			}
 			case GRINDSTONE -> {
 				boolean err = ContainerLayout.grindError(menu.getSlot(0).hasItem(), menu.getSlot(1).hasItem(), menu.getSlot(2).hasItem());
-				int col = err ? Ui.solid(pal.danger()) : Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim());
-				float th = palHc ? 1 : 0.7f;
+				int col = err ? Ui.solid(pal.danger()) : track();
 				// both inputs join, then the thread runs to the output
 				for (int r = 0; r < 2; r++) {
 					float yy = r == 0 ? 27 : 48;
-					Ui.bar(g, gx(L, 66), (T + yy) / s, gx(L, 78), (T + yy) / s, th, col);
-					Ui.bar(g, gx(L, 78), (T + yy) / s, gx(L, 89), (T + 42) / s, th, col);
+					Ui.bar(g, gx(L, 66), (T + yy) / s, gx(L, 78), (T + yy) / s, th(), col);
+					Ui.bar(g, gx(L, 78), (T + yy) / s, gx(L, 89), (T + 42) / s, th(), col);
 				}
 				arrow(g, L, T, 89, 121, 42, menu.getSlot(2).hasItem() ? 1 : 0, false);
 				if (err) Ui.spriteF(g, "inventory_invalid", gx(L, 105) - 5, (T + 42) / s - 5, 10, 10, Ui.solid(pal.danger()));
 			}
 			case BREWING -> {
 				if (!(menu instanceof BrewingStandMenu bm)) return;
-				float th = palHc ? 1 : 0.7f;
-				int rim = Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim());
-				// the blaze powder feeds the fuel gauge
-				Ui.bar(g, gx(L, 25), (T + 34) / s, gx(L, 25), (T + 46) / s, th, rim);
-				Ui.bar(g, gx(L, 25), (T + 46) / s, gx(L, 60), (T + 46) / s, th, rim);
-				horizontal(g, L, T, 60, 78, 46, ContainerLayout.brewFuel(bm.getFuel(), bm.getTotalFuel()));
-				// the ingredient feeds the bottles; vanilla's progress arrow and rising bubbles as two threads
+				// the fuel: one gauge right under the blaze powder's well
+				gauge(g, gx(L, 17), gx(L, 33), (T + 38) / s, ContainerLayout.brewFuel(bm.getFuel(), bm.getTotalFuel()));
+				// the ingredient feeds all three bottles: one line down from it that forks, filling as the brew runs
 				int ticks = bm.getBrewingTicks();
-				Ui.bar(g, gx(L, 87), (T + 35) / s, gx(L, 87), (T + 56) / s, th, rim);
-				vertical(g, L, T, 101, 16, 44, ContainerLayout.brewProgress(ticks, bm.getTotalBrewingTicks()), ticks > 0);
-				vertical(g, L, T, 69, 43, 15, Ui.reducedMotion() ? (ticks > 0 ? 1 : 0) : ContainerLayout.bubbles(ticks), ticks > 0);
+				float t = ContainerLayout.brewProgress(ticks, bm.getTotalBrewingTicks());
+				float trunk = Math.min(1, t / 0.35f), branch = Math.max(0, (t - 0.35f) / 0.65f);
+				float cx = gx(L, 87), top = (T + 35) / s, fork = (T + 44) / s;
+				float lx = gx(L, 64), rx = gx(L, 110), side = (T + 50) / s, mid = (T + 57) / s;
+				seg(g, cx, top, cx, fork, trunk);
+				seg(g, cx, fork, lx, fork, branch * 2);
+				seg(g, cx, fork, rx, fork, branch * 2);
+				seg(g, lx, fork, lx, side, branch * 2 - 1);
+				seg(g, rx, fork, rx, side, branch * 2 - 1);
+				seg(g, cx, fork, cx, mid, branch);
+				Ui.diamond(g, cx, fork, 3.4f, Ui.solid(t > 0 ? pal.link() : pal.rim()));
+				// the bubbles: three dots beside the line, rising while it brews (all lit with Reduced motion)
+				float b = ticks <= 0 ? 0 : Ui.reducedMotion() ? 1 : ContainerLayout.bubbles(ticks);
+				int lit = Math.round(b * 3);
+				for (int i = 0; i < 3; i++) {
+					float by = (T + 42 - i * 3.5f) / s;
+					if (i < lit) Ui.diamond(g, gx(L, 95), by, 2.6f, Ui.solid(pal.focus()));
+					else Ui.diamondRing(g, gx(L, 95), by, 2.4f, track());
+				}
 			}
 			default -> { }
 		}
 	}
 
-	/** A horizontal thread gauge with a chevron at its end: rim track, link fill up to {@code t}, a diamond head. */
+	/** A straight thread: the track, and the fill from its start to {@code t} (0..1, clamped). */
+	private void seg(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float t) {
+		Ui.bar(g, x0, y0, x1, y1, th(), track());
+		t = ContainerLayout.unit(t);
+		if (t > 0) Ui.bar(g, x0, y0, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, fillTh(), Ui.solid(pal.link()));
+	}
+
+	/**
+	 * One arrow: a thread from {@code from} to {@code to} whose arrowhead (two short strokes) is joined to its end, the
+	 * fill running along it up to {@code t}; the head lights up when it is done.
+	 */
 	private void arrow(GuiGraphicsExtractor g, int L, int T, float from, float to, float yy, float t, boolean gauge) {
 		float y = (T + yy) / s, x0 = gx(L, from), x1 = gx(L, to);
 		t = ContainerLayout.unit(t);
-		float th = palHc ? 1 : 0.7f;
-		Ui.bar(g, x0, y, x1 - 3, y, th, Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim()));
-		float hx = ContainerLayout.head(x0, x1 - 3, t);
-		if (t > 0) {
-			Ui.bar(g, x0, y, hx, y, palHc ? 1.4f : 1.1f, Ui.solid(pal.link()));
-			if (Fx.lights() && gauge) Fx.glow(g, hx, y, 14, 9, Ui.alpha(0x60, pal.glow()));
-		}
-		Ui.spriteF(g, "inventory_chevron", x1 - 5, y - 4, 8, 8, Ui.solid(t >= 1 ? pal.focus() : t > 0 ? pal.link() : pal.rim()));
-		if (gauge && t > 0 && t < 1) Ui.diamond(g, hx, y, 4.5f, Ui.solid(pal.focus()));
-		else Ui.diamond(g, x0, y, 3.5f, Ui.solid(t > 0 ? pal.link() : pal.rim()));
-	}
-
-	/** A plain horizontal thread gauge (the brewing fuel). */
-	private void horizontal(GuiGraphicsExtractor g, int L, int T, float from, float to, float yy, float t) {
-		float y = (T + yy) / s, x0 = gx(L, from), x1 = gx(L, to);
-		Ui.bar(g, x0, y, x1, y, palHc ? 1 : 0.7f, Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim()));
-		t = ContainerLayout.unit(t);
-		if (t <= 0) { Ui.diamondRing(g, x1, y, 4.5f, Ui.solid(pal.rim())); return; }
+		seg(g, x0, y, x1, y, t);
 		float hx = ContainerLayout.head(x0, x1, t);
-		Ui.bar(g, x0, y, hx, y, palHc ? 1.6f : 1.4f, Ui.solid(pal.link()));
-		Ui.diamond(g, hx, y, 4.5f, Ui.solid(pal.focus()));
+		if (gauge && t > 0 && t < 1 && Fx.lights()) Fx.glow(g, hx, y, 14, 9, Ui.alpha(0x60, pal.glow()));
+		float hs = 3.2f;
+		int head = Ui.solid(t >= 1 ? pal.focus() : t > 0 ? pal.link() : pal.rim());
+		float hth = t > 0 ? fillTh() : Math.max(th(), 0.9f);
+		Ui.line(g, x1 - hs, y - hs, x1 + 0.3f, y + 0.3f, hth, head);
+		Ui.line(g, x1 - hs, y + hs, x1 + 0.3f, y - 0.3f, hth, head);
 	}
 
-	/** A vertical thread gauge from {@code from} towards {@code to} (up for the flame and bubbles, down for brewing). */
-	private void vertical(GuiGraphicsExtractor g, int L, int T, float xx, float from, float to, float t, boolean on) {
-		float x = gx(L, xx), y0 = (T + from) / s, y1 = (T + to) / s;
-		Ui.bar(g, x, y0, x, y1, palHc ? 1 : 0.7f, Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim()));
+	/** A horizontal gauge: the track, the fill to {@code t}, a diamond at its head (an outline while empty). */
+	private void gauge(GuiGraphicsExtractor g, float x0, float x1, float y, float t) {
+		Ui.bar(g, x0, y, x1, y, th(), track());
 		t = ContainerLayout.unit(t);
-		if (!on || t <= 0) { Ui.diamondRing(g, x, y0, 4.5f, Ui.solid(pal.rim())); return; }
-		float hy = ContainerLayout.head(y0, y1, t);
-		Ui.bar(g, x, y0, x, hy, palHc ? 1.6f : 1.4f, Ui.solid(pal.link()));
-		if (Fx.lights()) Fx.glow(g, x, hy, 12, 12, Ui.alpha(0x70, pal.glow()));
-		Ui.diamond(g, x, hy, 5, Ui.solid(pal.focus()));
+		if (t <= 0) { Ui.diamondRing(g, x0, y, 4, Ui.solid(pal.rim())); return; }
+		float hx = ContainerLayout.head(x0, x1, t);
+		Ui.bar(g, x0, y, hx, y, fillTh(), Ui.solid(pal.link()));
+		Ui.diamond(g, hx, y, 4, Ui.solid(pal.focus()));
+	}
+
+	/**
+	 * The furnace flame: a tall diamond outline, filled from the bottom up to the burn time left ({@code t}); just the
+	 * outline while the furnace is out.
+	 */
+	private void flame(GuiGraphicsExtractor g, float cx, float cy, float t, boolean on) {
+		float w = 7, h = 11, x = cx - w / 2, y = cy - h / 2;
+		t = ContainerLayout.unit(t);
+		if (on && t > 0) {
+			if (Fx.lights()) Fx.glow(g, cx, cy, 16, 18, Ui.alpha(0x60, pal.glow()));
+			Fx.clip(g, x - 1, y + h * (1 - t), x + w + 1, y + h + 1);
+			Ui.spriteF(g, "diamond", x, y, w, h, Ui.solid(pal.link()));
+			Fx.unclip(g);
+		}
+		Ui.spriteF(g, "diamond_ring", x - 0.4f, y - 0.4f, w + 0.8f, h + 0.8f, on ? Ui.solid(pal.focus()) : track());
 	}
 
 	// ---- the tooltip ----
+	/** 26.3: the tooltip of the slot the skin sees hovered, else of the keyboard-focused one. */
 	private boolean drawTooltip(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my, Slot focused) {
-		if (!sc.getMenu().getCarried().isEmpty()) return false;
 		List<Slot> slots = sc.getMenu().slots;
 		int i = hovered >= 0 ? hovered : focused == null ? -1 : slots.indexOf(focused);
 		if (i < 0 || i >= slots.size()) return false;
-		Slot sl = slots.get(i);
+		return drawFor(sc, g, slots.get(i), hovered >= 0, mx, my);
+	}
+
+	/** The Nocten tooltip of {@code sl}: at the pointer ({@code pointer}) or beside the slot. False when it has none. */
+	private boolean drawFor(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, Slot sl, boolean pointer, int mx, int my) {
+		if (!sc.getMenu().getCarried().isEmpty()) return false;
 		ItemStack st = sl.getItem();
 		if (!sl.isActive() || st.isEmpty() || st.getTooltipImage().isPresent()) return false;
 		if (tip.stale(st, pal)) tip.build(st, Screen.getTooltipFromItem(mc, st), pal);
@@ -417,7 +564,7 @@ public final class ContainerSkin {
 		// at the pointer as vanilla places it (12 right, 12 up), flipped left at the window edge; with the keyboard,
 		// beside the focused well
 		float ax, ay;
-		if (hovered >= 0 && mx >= 0) { ax = mx / s; ay = my / s; }
+		if (pointer && mx >= 0) { ax = mx / s; ay = my / s; }
 		else { ax = (f.nocten$left() + sl.x + 16) / s; ay = (f.nocten$top() + sl.y) / s; }
 		float x = ax + 12, y = ay - 12;
 		if (x + w > W - 6) x = Math.max(6, ax - 12 - w);
@@ -452,4 +599,10 @@ public final class ContainerSkin {
 
 	/** The slot the skin draws as hovered this frame (menu index), or -1. */
 	public static int hoveredIndex() { return S.screen == Minecraft.getInstance().gui.screen() ? S.hovered : -1; }
+
+	/** Nocten item tooltips drawn so far (all screens): grows each frame a skinned stack's tooltip is Nocten's. */
+	public static long tooltipDraws() { return S.tipDraws; }
+
+	/** True when the open container's tooltip has fallen back to vanilla's (the Nocten one failed). */
+	public static boolean tooltipFallback() { return S.tipBroken; }
 }

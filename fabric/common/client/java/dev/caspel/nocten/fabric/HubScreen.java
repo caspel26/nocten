@@ -224,6 +224,14 @@ public final class HubScreen extends Canvas {
 		return null;
 	}
 
+	/** Test hook: the label of the focused entry. */
+	public String selectedLabel() { return items.isEmpty() ? null : items.get(selected).label(); }
+
+	/** Test hook: focuses the entry with this label (no effect when there is none). */
+	public void select(String label) {
+		for (int i = 0; i < items.size(); i++) if (items.get(i).label().equals(label)) selected = i;
+	}
+
 	/** Test hook: the labels of the rail entries, top to bottom. */
 	public List<String> labels() { return items.stream().map(Item::label).toList(); }
 
@@ -557,6 +565,44 @@ public final class HubScreen extends Canvas {
 		for (int i = 0; i < boxes.size(); i++) if (items.get(i).enabled() && boxes.get(i).hit(mx, my)) { selected = i; return; }
 	}
 
+	/**
+	 * Up / Down. In the two-column grid of small links they walk the column (Options, Statistics, Social), as the eye
+	 * reads it, and leave the grid from its top or bottom row; everywhere else they walk the list. Tab keeps the
+	 * list order.
+	 */
+	private void vertical(int d) {
+		if (items.get(selected).kind() != Kind.SMALL) {
+			// entering the grid from below lands in its left column, at the bottom row
+			int before = selected;
+			move(d);
+			if (d < 0 && items.get(selected).kind() == Kind.SMALL && items.get(before).kind() != Kind.SMALL) {
+				int first = firstSmall(), k = selected - first;
+				if (k % 2 == 1 && items.get(selected - 1).enabled()) selected--;
+			}
+			return;
+		}
+		int first = firstSmall(), k = selected - first;
+		for (int t = k + 2 * d; ; t += 2 * d) {
+			int i = first + t;
+			if (t < 0 || i >= items.size() || items.get(i).kind() != Kind.SMALL) break;
+			if (items.get(i).enabled()) { selected = i; return; }
+		}
+		// out of the grid: the entry before its first link, or after its last
+		selected = d < 0 ? first : lastSmall();
+		move(d);
+	}
+
+	private int firstSmall() {
+		for (int i = 0; i < items.size(); i++) if (items.get(i).kind() == Kind.SMALL) return i;
+		return selected;
+	}
+
+	private int lastSmall() {
+		int last = selected;
+		for (int i = 0; i < items.size(); i++) if (items.get(i).kind() == Kind.SMALL) last = i;
+		return last;
+	}
+
 	private void move(int d) {
 		for (int n = 0; n < items.size(); n++) {
 			selected = Math.floorMod(selected + d, items.size());
@@ -568,8 +614,9 @@ public final class HubScreen extends Canvas {
 	protected boolean key(int key, int mods) {
 		switch (key) {
 			case 256 -> onClose();
-			case 265 -> move(-1);
-			case 264, 258 -> move(shift(mods) && key == 258 ? -1 : 1);
+			case 265 -> vertical(-1);
+			case 264 -> vertical(1);
+			case 258 -> move(shift(mods) ? -1 : 1);
 			case 263 -> { if (items.get(selected).kind() == Kind.SMALL) move(-1); }
 			case 262 -> { if (items.get(selected).kind() == Kind.SMALL) move(1); }
 			default -> {

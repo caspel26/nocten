@@ -27,12 +27,13 @@ import net.minecraft.world.item.ItemStack;
  * High contrast: opaque glass, solid strokes, no light. Reduced motion: fades only, no scale, slide or drain.
  *
  * <p>The detail card: the diamond alone cannot say which piece is worn, so when a piece is under 60% (core
- * {@link Durability#DETAIL}), while the pointer is on the Ward, while an inventory or HUD Studio is open, or with Full
- * equipment set, a glass card rises out of its top vertex (core {@link HotbarLayout#wardDetail}: above the Ward,
- * growing away from the hotbar, on screen). One row per piece, head to feet: the item's own icon (an empty slot's
- * vanilla silhouette when nothing is worn), a thin bar whose length is what is left (solid, the worn part a faint
- * track), the percentage, and for a warning a diamond after it (an outline at 15%, solid at 5%). The most worn piece
- * gets a soft band and a knot. While the card is open the small tags are not drawn.
+ * {@link Durability#DETAIL}), while the pointer is on the Ward, or while an inventory or HUD Studio is open, a glass
+ * card rises out of its top vertex (core {@link HotbarLayout#wardDetail}: above the Ward, growing away from the
+ * hotbar, on screen). Full equipment set does not open it: at rest, with every piece above 60%, the HUD shows only
+ * the diamond. One row per worn piece, head to feet: the item's own icon, a thin bar whose length is what is left
+ * (solid, the worn part a faint track), the percentage, and for a warning a diamond after it (an outline at 15%,
+ * solid at 5%). Empty slots get a row (the vanilla silhouette, dim) only while a menu is open, never on the HUD in
+ * play. The most worn piece gets a soft band and a knot. While the card is open the small tags are not drawn.
  */
 final class Ward {
 	private Ward() {}
@@ -91,14 +92,22 @@ final class Ward {
 	private static long handAt = Long.MIN_VALUE / 2, contextUntil, scoreAt = Long.MIN_VALUE / 2, lastFrame;
 	private static int score = -1;
 	private static float intensity;
-	private static boolean creative, worn60, fullSet;
+	private static boolean creative, worn60, inspecting;
+	/** Rows the card shows: the worn pieces, or all four while a menu is open (set by {@link #reveal}). */
+	private static int cardRows = 4;
 	/** The most worn damageable piece (lowest share left, under 100%), or -1. */
 	private static int weakest = -1;
 	/** The offhand's wear: its level and percentage when it is damageable and damaged (else OK). */
 	private static int handLevel = Durability.OK, handPct = 100;
 
 	/** Detail card geometry (gu): row pitch, icon, bar length and thickness, the percentage's size. */
-	static final float ROW = 11, ICON = 10, BAR = 26, BAR_TH = 2, PCT_K = 0.72f, CARD_H = 3 + 4 * ROW + 3;
+	static final float ROW = 11, ICON = 10, BAR = 26, BAR_TH = 2, PCT_K = 0.72f;
+
+	/** Card height for the rows it shows (at least one, so a closing card keeps its shape). */
+	static float cardH() { return 3 + Math.max(1, cardRows) * ROW + 3; }
+
+	/** Whether the card has a row for piece {@code i}: a worn piece always, an empty slot only while a menu is open. */
+	private static boolean hasRow(int i) { return pieces[i].worn || inspecting; }
 	private static final Identifier[] EMPTY = {Identifier.withDefaultNamespace("container/slot/helmet"),
 			Identifier.withDefaultNamespace("container/slot/chestplate"), Identifier.withDefaultNamespace("container/slot/leggings"),
 			Identifier.withDefaultNamespace("container/slot/boots")};
@@ -166,7 +175,6 @@ final class Ward {
 			worn60 |= Durability.detail(pc.left);
 			if (pc.left < min - 1e-9) { min = pc.left; weakest = i; }
 		}
-		fullSet = f.fullEquipmentSet();
 		ItemStack off = p.getOffhandItem();
 		Item held = off.isEmpty() ? null : off.getItem();
 		if (held != handItem) { handItem = held; handAt = now; }
@@ -194,11 +202,18 @@ final class Ward {
 	}
 
 	/**
-	 * Opens or closes the detail card: a piece under 60%, the pointer on the Ward ({@code hover}), an inventory or
-	 * HUD Studio open ({@code inspect}), or Full equipment set. Called once per frame after {@link #update}.
+	 * Opens or closes the detail card: a piece under 60%, the pointer on the Ward ({@code hover}), or an inventory,
+	 * a Nocten menu or HUD Studio open ({@code inspect}). Full equipment set is deliberately not a trigger: it would
+	 * keep the card on screen for the whole session. Called once per frame after {@link #update}.
 	 */
 	static void reveal(boolean inspect, boolean hover, long now) {
-		detail.set(armour.visible && (worn60 || hover || inspect || fullSet), now);
+		inspecting = inspect;
+		int rows = 0;
+		for (int i = 0; i < 4; i++) if (hasRow(i)) rows++;
+		if (rows > 0) cardRows = rows; // a card closing after the last piece came off keeps its rows
+		boolean anyWorn = false;
+		for (Piece pc : pieces) anyWorn |= pc.worn;
+		detail.set(armour.visible && (anyWorn || inspect) && (worn60 || hover || inspect), now);
 	}
 
 	private static boolean detailShown(long now) { return detail.visible || detail.amount(now) > 0; }
@@ -246,7 +261,7 @@ final class Ward {
 			double sx = HotbarLayout.wardDetailX(row, cw, widthGu);
 			l = Math.min(l, sx);
 			r = Math.max(r, sx + cw);
-			t = Math.min(t, HotbarLayout.wardDetailY(row, CARD_H));
+			t = Math.min(t, HotbarLayout.wardDetailY(row, cardH()));
 			withTags = false;
 		}
 		if (withTags && tagCount > 0) {
@@ -339,7 +354,7 @@ final class Ward {
 	private static void card(GuiGraphicsExtractor g, Minecraft mc, Gear row, Themes.Colors c, float cxg, double widthGu,
 			float wx, float wy, float a, float d, boolean reduced, long now) {
 		boolean hc = Ui.highContrast(), travel = Fx.travel();
-		float w = cardW(), h = CARD_H, pw = pctW();
+		float w = cardW(), h = cardH(), pw = pctW();
 		float x0 = cxg + (float) HotbarLayout.wardDetailX(row, w, widthGu), y0 = (float) HotbarLayout.wardDetailY(row, h), bottom = y0 + h;
 		float ax = Math.clamp(wx, x0 + 4, x0 + w - 4), top = wy - R;
 		float prev = Fx.fade(a * d);
@@ -362,9 +377,10 @@ final class Ward {
 		// bars fill once as the card opens
 		float grow = travel && detail.visible ? Ui.ease((now - detail.at) / 320f) : 1;
 		float th = Ui.hair(g, BAR_TH);
-		for (int i = 0; i < 4; i++) {
+		for (int i = 0, r = 0; i < 4; i++) {
+			if (!hasRow(i)) continue;
 			Piece pc = pieces[i];
-			float ry = y0 + 3 + i * ROW, cy = ry + ROW / 2;
+			float ry = y0 + 3 + r++ * ROW, cy = ry + ROW / 2;
 			float ix = x0 + 6, bx = ix + ICON + 3, px = bx + BAR + 4 + pw, mx = px + 2 + 2.5f;
 			boolean wears = pc.worn && pc.icon.isDamageableItem();
 			int level = pc.worn && !creative ? pc.level : Durability.OK;

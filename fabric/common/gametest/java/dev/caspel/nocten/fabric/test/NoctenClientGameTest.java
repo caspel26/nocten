@@ -922,7 +922,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		sp.getServer().runCommand("damage @p 15 minecraft:magic");
 		until(context, c -> c.player.getHealth() <= 6, 40, "low health");
 		frames(context, "heartbeat", 0, 80, 160, 300, 500);
-		sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
+		sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5 true");
 		until(context, c -> c.player.getHealth() >= 20, 40, "healing");
 		frames(context, "heal", 0, 60, 120, 200, 320);
 		// 9. The introduction: the mark draws itself, the thread sweeps, the title, then the card.
@@ -983,13 +983,13 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check("Hotbar spacing".equals(context.computeOnClient(c -> hud.rowLabel(0))), "search 'gap' finds Hotbar spacing, got " + context.computeOnClient(c -> hud.rowLabel(0)));
 		context.setScreen(() -> null);
-		cmd(sp, "effect give @p minecraft:absorption 60 1");
+		cmd(sp, "effect give @p minecraft:absorption 60 1 true");
 		int[][] res = {{1280, 720, 2}, {1920, 1080, 3}, {2560, 1440, 4}, {3440, 1440, 3}, {854, 480, 2}, {1024, 768, 2}};
 		for (var sv : dev.caspel.nocten.core.HotbarLayout.Spacing.values()) {
 			prof(context, p -> p.withFeatures(p.features().withSpacing(sv)));
 			for (int[] r : res) {
 				size(context, r[0], r[1], r[2]);
-				cmd(sp, "effect give @p minecraft:haste 8 0");
+				cmd(sp, "effect give @p minecraft:haste 8 0 true");
 				lore(context);
 				context.takeScreenshot("spacing-" + sv.name().toLowerCase(java.util.Locale.ROOT) + "-" + r[0] + "x" + r[1] + "-s" + r[2]);
 			}
@@ -1032,7 +1032,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		prof(context, p -> p.withFeatures(p.features().withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.DEFAULT)));
 		cmd(sp, "effect clear @p minecraft:absorption");
 		cmd(sp, "effect clear @p minecraft:haste");
-		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		context.waitTicks(25); // full health and no absorption left for the next scenarios
 	}
 
@@ -1071,6 +1071,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		for (String slot : slots) cmd(sp, "item replace entity @p " + slot + " with minecraft:air");
 		if (held != null) cmd(sp, "item replace entity @p weapon.offhand with " + held);
 		context.waitTicks(4);
+	}
+
+	/** Six points of magic damage straight through the server API; logs whether the game applied it (the command gave no feedback when it failed). */
+	private static void hurt(TestSingleplayerContext sp, String which) {
+		boolean applied = sp.getServer().computeOnServer(srv -> {
+			var pl = srv.getPlayerList().getPlayers().get(0);
+			return pl.hurtServer(pl.level(), pl.level().damageSources().magic(), 6f);
+		});
+		System.out.println("[nocten-test] " + which + " damage applied by the server: " + applied + " (" + serverState(sp) + ")");
 	}
 
 	private static void cmd(TestSingleplayerContext sp, String c) { sp.getServer().runCommand(c); }
@@ -1145,7 +1154,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		cmd(sp, "weather clear");
 		cmd(sp, "effect clear @p");
 		cmd(sp, "attribute @p minecraft:max_health base set 20");
-		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		look(sp, context, 0, 0);
 		context.waitTicks(10);
 		// 1. Follow the world: the same HUD at clear noon, dawn, dusk, midnight, in rain and thunder.
@@ -1268,7 +1277,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(serverImmunity(sp) <= 0, "the damage immunity of the previous hit ended on the server (" + serverImmunity(sp) + ")");
 		freeze(context);
 		float healthBefore = context.computeOnClient(c -> c.player.getHealth() + c.player.getAbsorptionAmount());
-		cmd(sp, "damage @p 6 minecraft:magic");
+		hurt(sp, "first");
 		int late = -1; // ticks until the client sees the hit (a packet away); on a miss the message carries the server's state
 		boolean reissued = false;
 		for (int i = 0; i < 400; i++) {
@@ -1276,8 +1285,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			// The server sometimes does not apply the command's damage at all (health stays as it was, no hurt time; seen about once in
 			// four full runs, cause unknown). What is under test here is the client's reaction to a hit, so ask once more and say so.
 			if (i == 30 && !reissued && sp.getServer().computeOnServer(srv -> srv.getPlayerList().getPlayers().get(0).getHealth()) >= healthBefore - 0.01f) {
-				System.out.println("[nocten-test] the server ignored the first damage command (" + serverState(sp) + "); asking again");
-				cmd(sp, "damage @p 6 minecraft:magic");
+				System.out.println("[nocten-test] the server ignored the first damage (" + serverState(sp) + " immunity " + serverImmunity(sp) + "); asking again");
+				hurt(sp, "second");
 				reissued = true;
 			}
 			context.waitTicks(1);
@@ -1289,7 +1298,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(Math.abs(healthBefore - healthAfter - 6f) < 0.01f, "the hit took exactly 6 (" + healthBefore + " -> " + healthAfter + ")");
 		frames(context, "hit", 0, 40, 80, 140, 200, 280, 380, 520);
 		release(context);
-		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		context.waitTicks(25); // full again, and past the hit's invulnerability window
 		freeze(context);
 		cmd(sp, "damage @p 16 minecraft:magic");
@@ -1303,14 +1312,14 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		frames(context, "vignette-contrast", 0);
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
 		release(context);
-		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		context.waitTicks(10);
 
 		// 5. Damage direction: facing south (yaw 0), hits from the east (left), the west (right), behind and ahead.
 		look(sp, context, 0, 0);
 		String[][] dirs = {{"left", "~6 ~1 ~"}, {"right", "~-6 ~1 ~"}, {"behind", "~ ~1 ~-6"}, {"ahead", "~2 ~1 ~6"}};
 		for (String[] d : dirs) {
-			cmd(sp, "effect give @p minecraft:instant_health 1 5");
+			cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 			context.waitTicks(30);
 			freeze(context);
 			cmd(sp, "damage @p 1 minecraft:generic at " + d[1]);
@@ -1320,7 +1329,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			release(context);
 		}
 		prof(context, p -> p.withReducedMotion(true));
-		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		context.waitTicks(30);
 		freeze(context);
 		cmd(sp, "damage @p 1 minecraft:generic at ~6 ~1 ~");
@@ -1328,17 +1337,17 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		frames(context, "direction-reduced", 40);
 		release(context);
 		prof(context, p -> p.withReducedMotion(false));
-		cmd(sp, "effect give @p minecraft:instant_health 1 5");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		context.waitTicks(200); // Shift returns to Exploration
 
 		// 6. Effect pills: a stack in the top right (numerals, rings at different levels), short ones beside the food row.
-		cmd(sp, "effect give @p minecraft:strength 40 1");
-		cmd(sp, "effect give @p minecraft:speed 600 0");
-		cmd(sp, "effect give @p minecraft:haste infinite 2");
-		cmd(sp, "effect give @p minecraft:night_vision 20 0");
+		cmd(sp, "effect give @p minecraft:strength 40 1 true");
+		cmd(sp, "effect give @p minecraft:speed 600 0 true");
+		cmd(sp, "effect give @p minecraft:haste infinite 2 true");
+		cmd(sp, "effect give @p minecraft:night_vision 20 0 true");
 		context.waitTicks(200);
-		cmd(sp, "effect give @p minecraft:regeneration 9 0");
-		cmd(sp, "effect give @p minecraft:jump_boost 7 1");
+		cmd(sp, "effect give @p minecraft:regeneration 9 0 true");
+		cmd(sp, "effect give @p minecraft:jump_boost 7 1 true");
 		context.waitTicks(10);
 		freeze(context);
 		frames(context, "pills", 0, 250, 500);
@@ -1568,6 +1577,18 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/**
+	 * With a stack hovered, the item tooltip drawn is Nocten's, not vanilla's: ContainerSkin counts each Nocten tooltip
+	 * it draws (vanilla's is skipped exactly when it does), and the fallback to vanilla's has not tripped.
+	 */
+	private static void checkNoctenTooltip(ClientGameTestContext context, String what) {
+		long before = context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.tooltipDraws());
+		context.waitTicks(3);
+		long drawn = context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.tooltipDraws()) - before;
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.tooltipFallback()), what + ": the item tooltip fell back to vanilla's");
+		check(drawn > 0, what + ": no Nocten item tooltip drawn over the hovered stack");
+	}
+
 	private static void hoverSlot(ClientGameTestContext context, int menuIndex) {
 		guiPoint(context, context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.slotPoint(menuIndex)));
 		context.waitTicks(4);
@@ -1641,6 +1662,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check("1 crafting_table".equals(menuItem(context, 0)), "four planks in the grid make a crafting table: " + menuItem(context, 0));
 		hoverSlot(context, 37 + 4);
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.hoveredIndex()) == 41, "hovering the sword's well");
+		checkNoctenTooltip(context, "the crafting table");
 		context.takeScreenshot("container-crafting");
 		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
 		context.waitTicks(3);
@@ -1670,6 +1692,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		use(context, chest);
 		check("CHEST".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the chest is skinned, got " + screenName(context));
 		hoverSlot(context, 27 + 27 + 4); // the sword in the hotbar row
+		checkNoctenTooltip(context, "the chest");
 		context.takeScreenshot("container-chest");
 		// shift-click the cobblestone (inventory.4 = menu 27 + 4) into the chest: vanilla's quick move
 		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
@@ -2070,9 +2093,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	/** Status effects as Nocten pills (survival and creative), then another mod's slots and widget on the creative player tab. */
 	private static void inventoryEffectsAndCreativeExtras(ClientGameTestContext context, TestSingleplayerContext sp) {
-		cmd(sp, "effect give @p minecraft:speed 120 1");
-		cmd(sp, "effect give @p minecraft:strength 90 0");
-		cmd(sp, "effect give @p minecraft:poison 8 0");
+		cmd(sp, "effect give @p minecraft:speed 120 1 true");
+		cmd(sp, "effect give @p minecraft:strength 90 0 true");
+		cmd(sp, "effect give @p minecraft:poison 8 0 true");
 		openInventory(context);
 		context.waitTicks(4);
 		check(screen(context, dev.caspel.nocten.fabric.NoctenInventoryScreen.class) != null, "the inventory opens with effects, got " + screenName(context));
@@ -2569,6 +2592,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		try (TestSingleplayerContext sp = context.worldBuilder().create()) {
 			size(context, 1920, 1080, 3);
 			sp.getConnection().waitForChunksRender();
+			// HUD captures without potion swirls at the camera: minimal particles (every effect is also given hidden)
+			context.runOnClient(c -> c.options.particles().set(net.minecraft.server.level.ParticleStatus.MINIMAL));
 			sp.getServer().runCommand("gamemode survival @p");
 			sp.getServer().runCommand("time set day");
 			sp.getServer().runCommand("difficulty peaceful");
@@ -2587,8 +2612,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("item replace entity @p armor.feet with minecraft:diamond_boots[damage=380]");
 			sp.getServer().runCommand("item replace entity @p armor.chest with minecraft:iron_chestplate");
 			sp.getServer().runCommand("item replace entity @p weapon.offhand with minecraft:shield");
-			sp.getServer().runCommand("effect give @p minecraft:strength 70 0");
-			sp.getServer().runCommand("effect give @p minecraft:speed 32 1");
+			sp.getServer().runCommand("effect give @p minecraft:strength 70 0 true");
+			sp.getServer().runCommand("effect give @p minecraft:speed 32 1 true");
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
 			context.waitTicks(320); // let the advancement and recipe toasts pass
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-profile-only"))) { // CPU cost of the HUD
@@ -2652,17 +2677,32 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.KEY_UP);
 			context.waitTicks(12); // descriptions appear after 350 ms
 			context.takeScreenshot("pause-description");
+			// the two-column link grid: Down walks the column (Options, Statistics, Social), Right crosses it
+			var rail = screen(context, dev.caspel.nocten.fabric.HubScreen.class);
+			check(rail != null, "the pause menu is the rail");
+			context.runOnClient(c -> rail.select("Options"));
 			context.getInput().pressKey(InputConstants.KEY_DOWN);
-			context.getInput().pressKey(InputConstants.KEY_DOWN);
-			for (int i = 0; i < 8; i++) context.getInput().pressKey(InputConstants.KEY_DOWN);
+			context.waitTicks(1);
+			check("Statistics".equals(context.computeOnClient(c -> rail.selectedLabel())), "Down from Options goes to Statistics, got " + context.computeOnClient(c -> rail.selectedLabel()));
+			context.getInput().pressKey(InputConstants.KEY_RIGHT);
+			context.waitTicks(1);
+			check("World options".equals(context.computeOnClient(c -> rail.selectedLabel())), "Right from Statistics goes to World options, got " + context.computeOnClient(c -> rail.selectedLabel()));
+			// Social and Other mods, opened by label (their place in the grid is not the capture's business)
+			context.runOnClient(c -> rail.select("Social"));
 			context.getInput().pressKey(InputConstants.KEY_RETURN);
 			context.waitTicks(6);
+			check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.HubScreen h && h.labels().contains("Back") && !h.labels().contains("Social")),
+				"Social opens its submenu, got " + screenName(context));
 			context.takeScreenshot("pause-social");
 			context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			context.waitTicks(4);
-			context.getInput().pressKey(InputConstants.KEY_DOWN);
+			var rail2 = screen(context, dev.caspel.nocten.fabric.HubScreen.class);
+			check(rail2 != null, "Esc in Social returns to the rail, got " + screenName(context));
+			context.runOnClient(c -> rail2.select("Other mods"));
 			context.getInput().pressKey(InputConstants.KEY_RETURN);
 			context.waitTicks(6);
+			check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.HubScreen h && h.labels().contains("Mod list")),
+				"Other mods opens its submenu, got " + screenName(context));
 			context.takeScreenshot("pause-other-mods");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
 			context.waitTicks(40); // the thread draws itself and the lines arrive one by one
@@ -2763,21 +2803,21 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("damage @p 15 minecraft:magic");
 			context.waitTicks(6);
 			context.takeScreenshot("critical-health");
-			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
-			sp.getServer().runCommand("effect give @p minecraft:absorption 30 1");
-			sp.getServer().runCommand("effect give @p minecraft:poison 5 0");
+			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5 true");
+			sp.getServer().runCommand("effect give @p minecraft:absorption 30 1 true");
+			sp.getServer().runCommand("effect give @p minecraft:poison 5 0 true");
 			context.waitTicks(20);
 			context.takeScreenshot("absorption-poison");
 			sp.getServer().runCommand("effect clear @p minecraft:poison");
 			sp.getServer().runCommand("effect clear @p minecraft:absorption");
 			sp.getServer().runCommand("attribute @p minecraft:max_health base set 40");
-			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
+			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5 true");
 			context.waitTicks(6);
 			sp.getServer().runCommand("damage @p 9 minecraft:generic");
 			context.waitTicks(6);
 			context.takeScreenshot("more-than-20hp");
 			sp.getServer().runCommand("attribute @p minecraft:max_health base set 20");
-			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5");
+			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5 true");
 			context.waitTicks(200); // let Shift return to Exploration (8 s)
 			// The motion showcase (impact pass), then the resolutions and aspect ratios.
 			motion(context, sp);

@@ -46,6 +46,7 @@ final class Ui {
 	static void sync() {
 		long now = System.currentTimeMillis();
 		if (now - runsSince > RUN_TTL_MS) { clearRuns(); runsSince = now; } // once per frame, not per text
+		reloadWatch();
 		ThemeStyle.Type t = NoctenState.style().type();
 		String d = density;
 		try {
@@ -264,18 +265,36 @@ final class Ui {
 
 	/**
 	 * Runs by style (identity: Nocten's faces are a handful of shared Style instances, and Style.hashCode allocates) and
-	 * text. Bounded: cleared at {@link #RUN_CAP} entries, when the faces change ({@link #sync}) and every
-	 * {@link #RUN_TTL_MS} so a resource reload that changes glyph widths is picked up without a reload hook.
+	 * text. Bounded: cleared at {@link #RUN_CAP} entries, when the faces change ({@link #sync}), during and right after
+	 * a resource reload ({@link #reloadWatch}) and every {@link #RUN_TTL_MS} (Force Unicode and other font option
+	 * changes, which do not show the loading overlay).
 	 */
 	private static final java.util.IdentityHashMap<Style, java.util.HashMap<String, Run>> RUNS = new java.util.IdentityHashMap<>();
 	private static Style lastRunStyle;
 	private static java.util.HashMap<String, Run> lastRuns;
 	private static int runCount;
-	private static long runsSince = Long.MIN_VALUE;
+	/** 0, not Long.MIN_VALUE: {@code now - Long.MIN_VALUE} overflows to a negative number and the TTL never fired. */
+	private static long runsSince = 0;
+	/** Whether the loading overlay (any resource reload: F3+T, Prism, a language or pack change) was up last frame. */
+	private static boolean reloadSeen;
 	static final int RUN_CAP = 4096;
 	static final long RUN_TTL_MS = 5000;
 	/** Run lookups and misses since start (read by the profile). */
 	static long runHits, runMisses;
+
+	/**
+	 * Clears the runs while a resource reload runs and once more when it ends, so widths measured with the old glyphs
+	 * (a font pack, a language whose font differs) are not kept for up to {@link #RUN_TTL_MS}. The loading overlay is
+	 * the one signal every reload shares (F3+T, Prism, the language and pack screens), so no reload listener or loader
+	 * hook is needed and the shared code stays loader-free.
+	 */
+	private static void reloadWatch() {
+		boolean up;
+		try { Minecraft mc = Minecraft.getInstance(); up = mc != null && mc.gui != null && mc.gui.overlay() != null; }
+		catch (RuntimeException e) { up = false; }
+		if (up || reloadSeen) clearRuns();
+		reloadSeen = up;
+	}
 
 	static void clearRuns() {
 		RUNS.clear();

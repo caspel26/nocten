@@ -220,7 +220,7 @@ final class ItemOverlay {
 		String t = SECONDS[whole];
 		if (t == null) t = SECONDS[whole] = whole + "s";
 		// inside the tile's rounded corner (the arc passes about 1 gu outside the glyphs), level with the count's baseline zone
-		float k = 0.62f, x = 1.6f, y = 9.4f;
+		float k = 0.74f, x = 1.4f, y = 8.7f; // 0.62 was about 6 px tall at 1080p, unreadable (review)
 		boolean hc = Ui.highContrast();
 		int key = hc ? 0xFF000000 : Ui.alpha(0xD8, paper ? palette.ink() : 0x0B0910);
 		for (int d = 0; d < 4; d++) Ui.text(g, t, x + KEY_X[d], y + KEY_Y[d], k, key, Ui.STRONG);

@@ -113,16 +113,30 @@ final class HudExtras {
 		g.pose().popMatrix();
 		Minimap.topPills = 0;
 		MapOptions map = f.map();
-		if (f.effects() && chrome) effects(g, mc, p, lay, c, cx, u, false, map.shown() && !combat);
+		// a fight hides the navigation, except a boss fight (dragon, Wither, raid): there the player needs it most, so
+		// the minimap stays and the compass moves below the boss bars
+		int boss = HudSignals.bossBottom(g.guiHeight());
+		boolean calm = !combat || boss > 0;
+		if (f.effects() && chrome) effects(g, mc, p, lay, c, cx, u, false, map.shown() && calm);
 		if (mc.level != null) Waypoints.gather(p, mc.level, NoctenHud.frame);
-		if (map.shown() && !combat && chrome) {
+		if (map.shown() && calm && chrome) {
 			MapTerrain.scan(mc, p, now);
 			at(g, "minimap", u);
 			Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt);
 			g.pose().popMatrix();
 		}
 		WorldEntryTitle.compassFloor = Float.NEGATIVE_INFINITY;
-		if (f.compass() && !combat && chrome) { at(g, "compass", u); compass(g, mc, p, c, cx, u); g.pose().popMatrix(); }
+		// a skinned container's card and title sit where the compass is (854x480): the compass fades out under it
+		compassVeil = Ui.approach(compassVeil, ContainerSkin.owning() ? 0 : 1, NoctenHud.frameDt, 160, false);
+		if (f.compass() && calm && chrome && compassVeil > 0.001f) {
+			float cprev = Fx.fade(compassVeil);
+			at(g, "compass", u);
+			if (boss > 0) g.pose().translate(0, boss);
+			compass(g, mc, p, c, cx, u);
+			if (boss > 0) WorldEntryTitle.compassFloor += (float) (boss / u);
+			g.pose().popMatrix();
+			Fx.restore(cprev);
+		}
 		biomeBounds = null;
 		if (f.biomeTitle() && f.worldEntry() != Settings.WorldEntry.OFF)
 			{ at(g, "biome", u); biomeBounds = entry.draw(g, mc, p, c, cx, u, now, f.worldEntry()); g.pose().popMatrix(); }
@@ -133,7 +147,7 @@ final class HudExtras {
 		if (f.damageDirection()) damageArc(g, p, prof, c, u, now);
 	}
 
-	private static float gearVeil = 1;
+	private static float gearVeil = 1, compassVeil = 1;
 
 	/** The game's Main Hand option: Left mirrors the Ward and the medallion. */
 	static boolean leftHanded(Minecraft mc) {
@@ -891,9 +905,13 @@ final class HudExtras {
 		for (int m = marks - 1; m >= 0; m--) {
 			float a = markAlpha[m];
 			float x = (float) markX[m];
+			// a stack's count sits right of its diamond: a marker left of a letter keeps the count clear of it too
+			// (it read "2S"), so the room on that side includes the count's width
+			float cw = markCount[m] > 1 ? Ui.width(Ui.num(markCount[m]), Ui.STRONG, 0.7f) + 1.5f : 0;
 			for (int i = 0; i < cardinals; i++) {
-				double room = cardHalf[i] + 4;
-				if (Math.abs(x - cardX[i]) < room) x = (float) (cardX[i] + (x < cardX[i] ? -room : room));
+				double left = cardHalf[i] + 4 + cw, right = cardHalf[i] + 4;
+				if (x < cardX[i] && cardX[i] - x < left) x = (float) (cardX[i] - left);
+				else if (x >= cardX[i] && x - cardX[i] < right) x = (float) (cardX[i] + right);
 			}
 			if (markCount[m] > 1) {
 				Ui.diamondRing(g, x, 10.5f, 7, Ui.alpha(a, markRgb[m]));
@@ -974,6 +992,8 @@ final class HudExtras {
 			if (!wpDraw[i]) continue;
 			Waypoint w = Waypoints.near[i];
 			float x = wpX[i], y = wpY[i], size = wpSize[i], a = wpA[i];
+			// under the world-entry card the diamond steps back (its label is left off below) so the card reads
+			if (biomeBounds != null && x > biomeBounds.x() && x < biomeBounds.x() + biomeBounds.w() && y > biomeBounds.y() && y < biomeBounds.y() + biomeBounds.h()) a *= 0.3f;
 			int rgb = Minimap.colour(w, c);
 			if (Fx.lights()) Fx.glowDiamond(g, x, y, size * 2.6f, Ui.alpha(0.26f * a, rgb));
 			Ui.diamond(g, x, y, size + 2.4f, Ui.alpha(Ui.shade(0.55f) * a, c.shadow()));

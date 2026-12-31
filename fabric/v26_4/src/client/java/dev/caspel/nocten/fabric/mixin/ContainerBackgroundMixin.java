@@ -1,12 +1,9 @@
 package dev.caspel.nocten.fabric.mixin;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import dev.caspel.nocten.fabric.ContainerSkin;
-import net.minecraft.client.gui.ComponentPath;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.inventory.SlotWidget;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.inventory.AbstractFurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -15,32 +12,36 @@ import net.minecraft.client.gui.screens.inventory.DispenserScreen;
 import net.minecraft.client.gui.screens.inventory.GrindstoneScreen;
 import net.minecraft.client.gui.screens.inventory.HopperScreen;
 import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
-import net.minecraft.world.inventory.Slot;
+import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 26.4: the container skins (ContainerSkin) paint the Nocten card instead of the vanilla background texture. Only the
- * texture pass is replaced; the screen, its slots, widgets and input stay vanilla. ContainerSkin.owns checks the exact
- * class, so modded subclasses keep their own background.
+ * 26.4: on a skinned container only vanilla's texture draws inside extractBackground are skipped (the background image,
+ * and the flame, progress, fuel, bubbles and error sprites that ContainerSkin redraws as threads). The method itself
+ * always runs, so other mods' injections into it (overlays, buttons drawn in the background pass) still work; the
+ * Nocten card is drawn earlier, in place of Screen's dim (ContainerVeilMixin). ContainerSkin.owns checks the exact
+ * class, so modded subclasses keep their own background. Chosen over cancelling the method at HEAD (the first version),
+ * which silently disabled every other mod's hooks in it.
  */
 @Mixin({CraftingScreen.class, ContainerScreen.class, ShulkerBoxScreen.class, AbstractFurnaceScreen.class, DispenserScreen.class,
 	HopperScreen.class, GrindstoneScreen.class, BrewingStandScreen.class})
 public abstract class ContainerBackgroundMixin {
-	@Inject(method = "extractBackground", at = @At("HEAD"), cancellable = true)
-	private void nocten$skin(GuiGraphicsExtractor g, CallbackInfo ci) {
-		if (!ContainerSkin.owns(this)) return;
-		ContainerSkin.background((AbstractContainerScreen<?>) (Object) this, g, g.mouseX(), g.mouseY(), nocten$focusedSlot((Screen) (Object) this));
-		Minecraft.getInstance().gui.hud.extractDeferredSubtitles(); // what Screen.extractBackground does besides the dim
-		ci.cancel();
+	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
+	private boolean nocten$texture(GuiGraphicsExtractor g, GuiPipeline p, Identifier id, int x, int y, float u, float v, int w, int h, int tw, int th) {
+		return !ContainerSkin.owns(this);
 	}
 
-	/** The keyboard-focused slot (26.4 focuses SlotWidgets), or null. */
-	private static Slot nocten$focusedSlot(Screen s) {
-		if (!Minecraft.getInstance().getLastInputType().isKeyboard()) return null;
-		ComponentPath p = s.getCurrentFocusPath();
-		return p != null && p.leafComponent() instanceof SlotWidget w ? w.slot() : null;
+	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIIIIII)V"), require = 0)
+	private boolean nocten$gauge(GuiGraphicsExtractor g, GuiPipeline p, Identifier id, int a, int b, int c, int d, int x, int y, int w, int h) {
+		return !ContainerSkin.owns(this);
+	}
+
+	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V"), require = 0)
+	private boolean nocten$sprite(GuiGraphicsExtractor g, GuiPipeline p, Identifier id, int x, int y, int w, int h) {
+		return !ContainerSkin.owns(this);
 	}
 }
