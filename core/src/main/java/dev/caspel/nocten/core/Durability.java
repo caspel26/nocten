@@ -29,6 +29,33 @@ public final class Durability {
 	/** The ring is drawn only for a damageable item that has taken damage (a fresh tool needs no gauge). */
 	public static boolean shown(boolean damageable, int damage, int max) { return damageable && max > 0 && damage > 0; }
 
+	/** How long the held item's tag stays after the item is selected, when it is not low, in ms. */
+	public static final long TAG_MS = 2200;
+
+	/**
+	 * Whether the knot's gauge is drawn for the held item: never with Off; with When low only at {@link #WARN} or less;
+	 * with When damaged whenever it has taken damage ({@link #shown}).
+	 */
+	public static boolean ringShown(Settings.HeldDurability mode, boolean damageable, int damage, int max) {
+		if (mode == Settings.HeldDurability.OFF || !shown(damageable, damage, max)) return false;
+		return mode == Settings.HeldDurability.DAMAGED || level(left(damage, max)) != OK;
+	}
+
+	/**
+	 * Whether the held item's percentage tag shows: at {@link #WARN} or less it stays (both modes but Off); a damaged
+	 * item that is not low shows it with When damaged only, for {@link #TAG_MS} after it was selected.
+	 */
+	public static boolean tagShown(Settings.HeldDurability mode, boolean damageable, int damage, int max, long sinceSelectedMs) {
+		if (!ringShown(mode, damageable, damage, max)) return false;
+		return level(left(damage, max)) != OK || (sinceSelectedMs >= 0 && sinceSelectedMs < TAG_MS);
+	}
+
+	/** Whole percent left for a tag: 1..100 while anything is left (a worn tool never reads 0% before it breaks). */
+	public static int percent(double left) {
+		if (left <= 0) return 0;
+		return (int) Math.clamp(Math.round(left * 100), 1, 100);
+	}
+
 	public static int level(double left) { return left <= CRITICAL ? CRIT : left <= WARN ? LOW : OK; }
 
 	/**

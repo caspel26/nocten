@@ -12,14 +12,15 @@ import net.minecraft.network.chat.Component;
 /**
  * Studio: move HUD widgets on the live world. Drag with the mouse, or Tab to pick and arrows to nudge
  * (Shift = 8 gu). Edges snap to the screen centre line and the safe margin. Ctrl+Z / Ctrl+Y undo and redo, R resets, Esc saves.
- * H shows or hides the picked widget (the same switches as Settings > HUD); F on Equipment shows the full armour set.
+ * H shows or hides the picked widget (the same switches as Settings > HUD; H on a hidden Clock shows game time); F on
+ * Equipment shows the full armour set.
  */
 public final class StudioScreen extends Canvas {
 	/** Studio edits the top widgets, so they stay on screen. */
 	@Override
 	boolean hudChrome() { return true; }
 
-	private static final List<String> IDS = List.of("compass", "effects", "equipment", "offhand", "biome", "minimap");
+	private static final List<String> IDS = List.of("compass", "effects", "equipment", "offhand", "biome", "minimap", "clock");
 	private static final double SNAP = 4, MARGIN = 8;
 	/** How much larger than its widget a box is drawn, in gu. */
 	private static final float PADDING = 3;
@@ -101,7 +102,9 @@ public final class StudioScreen extends Canvas {
 		return switch (id) {
 			case "equipment", "offhand" -> gearBoxes(id, false)[0];
 			case "compass" -> new int[] {cx - (int) (120 * u), (int) (6 * u), (int) (240 * u), (int) (30 * u)};
-			case "effects" -> new int[] {w - (int) (96 * u), (int) (6 * u), (int) (86 * u), (int) (44 * u)};
+			case "effects" -> new int[] {w - (int) (136 * u), (int) (6 * u), (int) (126 * u), (int) (44 * u)};
+			case "clock" -> new int[] {cx - (int) ((HudExtras.CLOCK_RIGHT + HudExtras.CLOCK_W) * u), (int) (HudExtras.CLOCK_TOP * u),
+				(int) (HudExtras.CLOCK_W * u), (int) (HudExtras.CLOCK_H * u)};
 			case "minimap" -> new int[] {w - (int) ((8 + Minimap.D) * u), (int) (Minimap.defaultTop() * u), (int) (Minimap.D * u), (int) (Minimap.D * u)};
 			default -> new int[] {cx - (int) (92 * u), (int) (40 * u), (int) (184 * u), (int) (44 * u)};
 		};
@@ -115,7 +118,7 @@ public final class StudioScreen extends Canvas {
 		return new int[][] {{b[0] + (int) Math.round(o.dx() * u), b[1] + (int) Math.round(o.dy() * u), b[2], b[3]}};
 	}
 
-	private static final String[] NAMES = {"Compass", "Effects", "Equipment", "Offhand", "Biome title", "Minimap"};
+	private static final String[] NAMES = {"Compass", "Effects", "Equipment", "Offhand", "Biome title", "Minimap", "Clock"};
 
 	private static boolean visible(String id) {
 		var f = NoctenState.settings().active().features();
@@ -123,6 +126,7 @@ public final class StudioScreen extends Canvas {
 			case "compass" -> f.compass();
 			case "effects" -> f.effects();
 			case "minimap" -> f.map().shown();
+			case "clock" -> f.clock() != dev.caspel.nocten.core.Settings.Clock.OFF;
 			case "equipment" -> f.equipment();
 			case "offhand" -> f.offhand();
 			default -> f.biomeTitle();
@@ -135,6 +139,7 @@ public final class StudioScreen extends Canvas {
 			case "compass" -> p.features().withCompass(v);
 			case "effects" -> p.features().withEffects(v);
 			case "minimap" -> p.features().withMap(p.features().map().withShown(v));
+			case "clock" -> p.features().withClock(v ? dev.caspel.nocten.core.Settings.Clock.GAME : dev.caspel.nocten.core.Settings.Clock.OFF);
 			case "equipment" -> p.features().withEquipment(v);
 			case "offhand" -> p.features().withOffhand(v);
 			default -> p.features().withBiomeTitle(v);

@@ -342,6 +342,9 @@ public final class NoctenState {
 
 	/** Test hooks: Nexus state, and the per-concern errors. */
 	public static boolean nexusOpen() { return NexusController.open(); }
+
+	/** Test hook: rows of the effect stack drawn last frame (the "+N" row counts), 0 when none was drawn. */
+	public static int effectRows() { return HudExtras.effectRows; }
 	public static String settingsError() { return settingsError; }
 	public static String layoutError() { return layoutError; }
 	public static void settingsError(String e) { settingsError = e; }

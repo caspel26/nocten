@@ -155,4 +155,42 @@ class SettingsTest {
 		assertEquals(ward, migrated.equipmentLayout());
 		assertEquals(HotbarLayout.Spacing.AIRY, migrated.spacing());
 	}
+
+	@Test void heldDurabilityAndClockRoundTripAndDefault(@TempDir Path dir) throws IOException {
+		var defaults = Settings.defaults();
+		var f = defaults.active().features();
+		assertEquals(Settings.HeldDurability.DAMAGED, f.heldDurability(), "the held item's gauge shows when damaged by default");
+		assertEquals(Settings.Clock.OFF, f.clock(), "the clock is off by default");
+		assertFalse(f.clock12h(), "24-hour by default");
+		assertEquals(Settings.HeldDurability.DAMAGED, f.withHeldDurability(null).heldDurability());
+		assertEquals(Settings.Clock.OFF, f.withClock(null).clock());
+		var file = dir.resolve("hud.properties");
+		var profiles = new java.util.HashMap<>(defaults.profiles());
+		for (var held : Settings.HeldDurability.values()) for (var clock : Settings.Clock.values()) {
+			var features = f.withHeldDurability(held).withClock(clock).withClock12h(clock == Settings.Clock.REAL).withCompass(false);
+			profiles.put(Settings.EXPLORATION, defaults.active().withFeatures(features));
+			new Settings(Settings.EXPLORATION, profiles).save(file);
+			var loaded = Settings.load(file);
+			assertEquals(features, loaded.active().features());
+			assertEquals(Settings.Clock.OFF, loaded.profiles().get(Settings.COMBAT).features().clock(), "other profiles keep theirs");
+		}
+		// a file from before these settings (no keys) and a damaged value read the defaults; the rest of the file stays
+		String saved = Files.readString(file).replaceAll("(?m)^profile\\.exploration\\.(heldDurability|clock|clock12h)=.*$", "");
+		Files.writeString(file, saved);
+		var old = Settings.load(file).active().features();
+		assertEquals(Settings.HeldDurability.DAMAGED, old.heldDurability());
+		assertEquals(Settings.Clock.OFF, old.clock());
+		assertFalse(old.clock12h());
+		assertFalse(old.compass());
+		Files.writeString(file, saved + "\nprofile.exploration.heldDurability=SOMETIMES\nprofile.exploration.clock=SUNDIAL\nprofile.exploration.clock12h=maybe\n");
+		var broken = Settings.load(file).active().features();
+		assertEquals(Settings.HeldDurability.DAMAGED, broken.heldDurability());
+		assertEquals(Settings.Clock.OFF, broken.clock());
+		assertFalse(broken.clock12h());
+		// the older constructors keep working and give the defaults
+		var legacy = new Settings.Features(true, true, true, true, true, true, false, false, false, 0, true, true, MapOptions.DEFAULT,
+				HotbarLayout.Spacing.DEFAULT, HotbarLayout.EquipmentLayout.DEFAULT, Settings.WorldEntry.SIMPLE);
+		assertEquals(Settings.HeldDurability.DAMAGED, legacy.heldDurability());
+		assertEquals(Settings.Clock.OFF, legacy.clock());
+	}
 }

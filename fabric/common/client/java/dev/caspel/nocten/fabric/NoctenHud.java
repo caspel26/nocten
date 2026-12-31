@@ -320,7 +320,7 @@ final class NoctenHud {
 		} else knot(g, lay, cxg, (float) nodeX, ny, c, wt, strong, stroke);
 		if (!NexusController.open()) {
 			ItemStack held = p.getInventory().getItem(sel);
-			if (Durability.shown(held.isDamageableItem(), held.getDamageValue(), held.getMaxDamage()))
+			if (Durability.ringShown(prof.features().heldDurability(), held.isDamageableItem(), held.getDamageValue(), held.getMaxDamage()))
 				durabilityRing(g, nx, ny, Durability.left(held.getDamageValue(), held.getMaxDamage()), c, now, prof.reducedMotion(), square);
 			if (animate && lights) rareSweep(g, nx, ny, now);
 		}
@@ -386,8 +386,11 @@ final class NoctenHud {
 		g.pose().translate(0, dy);
 		NexusController.draw(g, mc, lay, c, cx, u);
 		// the item-lore pill is not drawn over a skinned container (the Nocten tooltip there names the item)
-		if (!(mc.gui.screen() instanceof ThemeScreen) && !nexus && !ContainerSkin.owning()) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
+		boolean lore = !(mc.gui.screen() instanceof ThemeScreen) && !nexus && !ContainerSkin.owning();
+		heldTagUpdate(p, prof, sel, lore, now, dt);
+		if (lore) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
 		else pennantShown = 0;
+		if (tagAlpha > 0.001f) heldTag(g, mc, ctl, lay, c, prof, sel + 1, cx, u, now, travel);
 		g.pose().popMatrix();
 		lap(5);
 	}
@@ -501,8 +504,9 @@ final class NoctenHud {
 		}
 		double f0 = 0.5 - left / 2, f1 = 0.5 + left / 2;
 		// the depleted part of the edges dims a little, so the gauge reads at a glance even when it is long
-		if (left < 0.999) { ringPath(g, nx, ny, 0, f0, 1.3f, Ui.alpha(0.6f, c.deep())); ringPath(g, nx, ny, f1, 1, 1.3f, Ui.alpha(0.6f, c.deep())); }
-		ringPath(g, nx, ny, f0, f1, 1.3f, Ui.alpha(level == Durability.OK ? 1f : (float) (0.8 + 0.2 * pulse), rgb));
+		// (a clear dark cut through the knot's stroke: at 60% the old faint dimming did not read in captures)
+		if (left < 0.999) { ringPath(g, nx, ny, 0, f0, 1.9f, Ui.alpha(0.88f, c.deep())); ringPath(g, nx, ny, f1, 1, 1.9f, Ui.alpha(0.88f, c.deep())); }
+		ringPath(g, nx, ny, f0, f1, 1.5f, Ui.alpha(level == Durability.OK ? 1f : (float) (0.8 + 0.2 * pulse), rgb));
 		if (square) g.pose().popMatrix();
 	}
 
@@ -527,6 +531,77 @@ final class NoctenHud {
 			Durability.ringPoint(0.5, RING, RP); Durability.ringPoint(f1, RING, RQ);
 			Fx.glowLine(g, nx + (float) RP[0], ny + (float) RP[1], nx + (float) RQ[0], ny + (float) RQ[1], 7, argb);
 		}
+	}
+
+	// ---- held item durability tag: a small chip on the pennant's stem, over the selected slot ----
+	/** The tag's height and how far the pennant rises over it while it shows, in gu. */
+	private static final float TAG_H = 12, TAG_LIFT = 12, TAG_GAUGE = 16;
+	private static float tagAlpha;
+	private static long tagSince = Long.MIN_VALUE / 4;
+	private static int tagSel = -1;
+	private static Object tagItem;
+	private static float tagLeft = 1;
+	private static int tagLevel = Durability.OK;
+
+	/**
+	 * Settings > HUD > Held item durability: whether the tag shows this frame (core Durability.tagShown: for a moment
+	 * after a damaged item is picked, for as long as it is at 15% or less), faded in over 160 ms and out over 220 ms.
+	 */
+	private static void heldTagUpdate(Player p, Settings.Profile prof, int sel, boolean allowed, long now, double dt) {
+		ItemStack held = p.getInventory().getItem(sel);
+		Object item = held.isEmpty() ? null : held.getItem();
+		if (sel != tagSel || item != tagItem) { tagSel = sel; tagItem = item; tagSince = now; }
+		boolean show = allowed && !p.isSpectator() && Durability.tagShown(prof.features().heldDurability(), held.isDamageableItem(),
+			held.getDamageValue(), held.getMaxDamage(), now - tagSince);
+		if (show) { tagLeft = (float) Durability.left(held.getDamageValue(), held.getMaxDamage()); tagLevel = Durability.level(tagLeft); }
+		tagAlpha = Ui.approach(tagAlpha, show ? 1 : 0, dt, show ? 160 : 220, false);
+	}
+
+	/**
+	 * The tag: a glass chip centred over the selected slot where the pennant's stem rises (the pennant sits on it while
+	 * both show), with a diamond, a short gauge and the percentage left. Fine: a small solid diamond in the selection
+	 * colour. At 15% or less: amber, an outlined diamond, and a soft light breathing under the gauge; at 5%: red, a solid
+	 * red diamond, faster. Never colour alone: the diamond's shape and the number say it too. Reduced motion: steady
+	 * light. High contrast: opaque chip, no light.
+	 */
+	private static void heldTag(GuiGraphicsExtractor g, Minecraft mc, SlotSwitchController ctl, HotbarLayout lay, Themes.Colors c,
+			Settings.Profile prof, int slot, int cx, double u, long now, boolean travel) {
+		boolean hc = Ui.highContrast();
+		int level = tagLevel;
+		String pct = Ui.percent(Durability.percent(tagLeft));
+		float k = 0.84f, tw = Ui.width(pct, Ui.STRONG, k);
+		float w = 6 + 5 + 4 + TAG_GAUGE + 4 + tw + 6;
+		double offset = travel ? Math.clamp(lay.fromNominal(ctl.nodeX()) - lay.slotX(slot), -12, 12) : 0;
+		float slotCx = (float) (cx / u + lay.slotX(slot) + offset * .5);
+		float screenW = (float) (g.guiWidth() / u);
+		float bottom = (float) (lay.pennantBase(slot, mc.player.getAbsorptionAmount() > 0, false, false) - 2
+			- (mc.player.getMaxHealth() > 20 || mc.player.getAbsorptionAmount() > 20 ? 10 : 0));
+		float x = (float) HotbarLayout.clampSpan(slotCx, w, screenW, 4);
+		bottom = HudExtras.clearGear(x, w, bottom, TAG_H);
+		float y = bottom - TAG_H, cy = y + TAG_H / 2;
+		int rgb = level == Durability.CRIT ? c.danger() : level == Durability.LOW ? c.durabilityLow() : Ui.mix(c.selection(), 0xFFFFFF, 0.25f);
+		int textRgb = level == Durability.CRIT ? c.dangerText() : level == Durability.LOW ? c.durabilityLow() : 0xFFFFFF;
+		double pulse = Durability.pulse(level, now / 1000.0, prof.reducedMotion());
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		float prev = Fx.fade(tagAlpha);
+		int fill = Ui.alpha(hc ? 255 : Ui.tinted(0xD4), Ui.mix(c.background(), c.deep(), 0.4f));
+		int ring = level == Durability.OK ? Ui.alpha(hc ? 0x90 : Ui.edge(0x18), 0xFFFFFF) : Ui.alpha(hc ? 1f : (float) (0.55 + 0.35 * pulse), rgb);
+		Ui.glassShape(g, x, y, w, TAG_H, fill, ring);
+		float mx = x + 6 + 2.5f;
+		if (level == Durability.LOW) Ui.diamondRing(g, mx, cy, 5.4f, Ui.solid(rgb));
+		else Ui.diamond(g, mx, cy, level == Durability.CRIT ? 5f : 4f, Ui.solid(rgb));
+		float gx = x + 6 + 5 + 4, gy = cy - 0.8f;
+		if (level != Durability.OK && Fx.lights() && !hc)
+			Fx.glowLine(g, gx, cy, gx + Math.max(TAG_GAUGE * tagLeft, 2), cy, 6, Ui.alpha((float) (0.18 + 0.3 * pulse), rgb));
+		Ui.rect(g, gx, gy, TAG_GAUGE, 1.6f, Ui.solid(Ui.mix(Ui.mix(c.background(), c.deep(), 0.4f), 0xFFFFFF, hc ? 0.45f : 0.25f)));
+		Ui.rect(g, gx, gy, Math.max(0.8f, TAG_GAUGE * tagLeft), 1.6f, Ui.solid(rgb));
+		Ui.text(g, pct, gx + TAG_GAUGE + 4, y + 2.9f, k, Ui.solid(textRgb), Ui.STRONG);
+		// the stem: the same small diamond as the pennant's, toward the slot
+		float sx = Math.max(x + 6, Math.min(x + w - 6, slotCx));
+		Ui.diamond(g, sx, bottom, 3, Ui.solid(rgb));
+		Fx.restore(prev);
+		g.pose().popMatrix();
 	}
 
 	// ---- rare item shimmer: a sparkle runs over the diamond, then across the pennant's first line ----
@@ -764,7 +839,8 @@ final class NoctenHud {
 			lOriginal = v.originalFont();
 			double offset = travel ? Math.clamp(lay.fromNominal(ctl.nodeX()) - lay.slotX(slot), -12, 12) : 0;
 			lSlotCx = (float) (cx / u + lay.slotX(slot) + offset * .5);
-			lBottom = (float) (base - 5 - (mc.player.getMaxHealth() > 20 || mc.player.getAbsorptionAmount() > 20 ? 10 : 0));
+			lBottom = (float) (base - 5 - (mc.player.getMaxHealth() > 20 || mc.player.getAbsorptionAmount() > 20 ? 10 : 0)
+				- TAG_LIFT * Ease.inOutSine(tagAlpha)); // the held item's tag sits under it, on the stem
 			pennantShown = (float) Math.min(1, pennantShown + dt * 1000 / (travel ? 135 : 90));
 			if (fresh) pennantW = -1;
 		} else {

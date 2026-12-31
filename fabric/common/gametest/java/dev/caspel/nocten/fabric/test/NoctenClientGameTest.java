@@ -989,7 +989,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			prof(context, p -> p.withFeatures(p.features().withSpacing(sv)));
 			for (int[] r : res) {
 				size(context, r[0], r[1], r[2]);
-				cmd(sp, "effect give @p minecraft:haste 8 0 true");
+				cmd(sp, "effect give @p minecraft:haste 8 0 false"); // with particles: a hidden effect has no HUD icon
 				lore(context);
 				context.takeScreenshot("spacing-" + sv.name().toLowerCase(java.util.Locale.ROOT) + "-" + r[0] + "x" + r[1] + "-s" + r[2]);
 			}
@@ -1145,6 +1145,166 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			release(context);
 			cmd(sp, fill + original);
 		}
+	}
+
+	/**
+	 * The three HUD additions of the tester review, each at 1920x1080 and 854x480: the held item's durability (a diamond
+	 * pickaxe at 40% just picked, then settled, and at 8%; When low, Off, High contrast, Paper), the effect stack
+	 * (names, m:ss, hours, infinity, harmful marks, one running out, and the +N row past six effects) and the clock
+	 * (game time by day and night, 12-hour, real time, HUD Studio). Settings search finds the new rows.
+	 */
+	private static void hudFeatures(ClientGameTestContext context, TestSingleplayerContext sp) {
+		context.setScreen(() -> null);
+		size(context, 1920, 1080, 3);
+		var before = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active());
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "weather clear");
+		cmd(sp, "time set 1000");
+		cmd(sp, "effect clear @p");
+		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
+		look(sp, context, 0, 0);
+		context.waitTicks(10);
+		// Settings: the new rows are found by the words players use
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(4);
+		var set = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		context.getInput().typeChars("pickaxe");
+		context.waitTicks(3);
+		check("Held item durability".equals(context.computeOnClient(c -> set.rowLabel(0))), "search 'pickaxe' finds Held item durability, got " + context.computeOnClient(c -> set.rowLabel(0)));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(4);
+		var set2 = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		context.getInput().typeChars("sleep");
+		context.waitTicks(3);
+		check("Clock".equals(context.computeOnClient(c -> set2.rowLabel(0))), "search 'sleep' finds Clock, got " + context.computeOnClient(c -> set2.rowLabel(0)));
+		context.setScreen(() -> null);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().heldDurability())
+			== dev.caspel.nocten.core.Settings.HeldDurability.DAMAGED, "Held item durability is When damaged by default");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().clock())
+			== dev.caspel.nocten.core.Settings.Clock.OFF, "the clock is off by default");
+
+		// 1. Held item durability: a diamond pickaxe (1561 uses) at 40% (937 used) and 8% (1436 used)
+		int[][] res = {{1920, 1080, 3}, {854, 480, 2}};
+		for (int[] r : res) {
+			size(context, r[0], r[1], r[2]);
+			String tag = r[0] + "x" + r[1];
+			give(sp, 2, "minecraft:diamond_pickaxe[damage=937]");
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+			context.waitTicks(4);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(2));
+			context.waitTicks(8);
+			context.takeScreenshot("held-durability-40-picked-" + tag);
+			context.waitTicks(70); // past the tag's moment and the lore: the gauge on the knot stays
+			context.takeScreenshot("held-durability-40-" + tag);
+			give(sp, 2, "minecraft:diamond_pickaxe[damage=1436]");
+			context.waitTicks(20);
+			context.takeScreenshot("held-durability-8-" + tag);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+			context.waitTicks(4);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(2));
+			context.waitTicks(10);
+			context.takeScreenshot("held-durability-8-picked-" + tag);
+		}
+		size(context, 1920, 1080, 3);
+		check(context.computeOnClient(c -> c.player.getInventory().getItem(2).getDamageValue()) == 1436, "the pickaxe is at 8%");
+		prof(context, p -> p.withFeatures(p.features().withHeldDurability(dev.caspel.nocten.core.Settings.HeldDurability.OFF)));
+		context.waitTicks(10);
+		context.takeScreenshot("held-durability-8-off");
+		prof(context, p -> p.withFeatures(p.features().withHeldDurability(dev.caspel.nocten.core.Settings.HeldDurability.LOW)));
+		give(sp, 2, "minecraft:diamond_pickaxe[damage=937]");
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.waitTicks(4);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(2));
+		context.waitTicks(8);
+		context.takeScreenshot("held-durability-40-whenlow");
+		give(sp, 2, "minecraft:diamond_pickaxe[damage=1500]");
+		context.waitTicks(20);
+		context.takeScreenshot("held-durability-4-whenlow");
+		prof(context, p -> p.withFeatures(p.features().withHeldDurability(dev.caspel.nocten.core.Settings.HeldDurability.DAMAGED)));
+		give(sp, 2, "minecraft:diamond_pickaxe[damage=1436]");
+		context.waitTicks(10);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(4);
+		context.takeScreenshot("held-durability-8-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(4);
+		context.takeScreenshot("held-durability-8-paper");
+		prof(context, p -> p.withTheme(before.theme()).withStyle(before.style()));
+		prof(context, p -> p.withReducedMotion(true));
+		context.takeScreenshot("held-durability-8-reduced");
+		prof(context, p -> p.withReducedMotion(false));
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.waitTicks(40);
+
+		// 2. Effect timers (given with particles: an effect given hidden has no HUD icon, in the game and in Nocten): six effects (beneficial and harmful, one running out, an hour-long one, an endless one), then nine
+		cmd(sp, "effect give @p minecraft:strength 40 1 false");
+		cmd(sp, "effect give @p minecraft:speed 600 0 false");
+		cmd(sp, "effect give @p minecraft:haste infinite 2 false");
+		cmd(sp, "effect give @p minecraft:night_vision 7300 0 false");
+		cmd(sp, "effect give @p minecraft:weakness 95 0 false");
+		for (int[] r : res) {
+			size(context, r[0], r[1], r[2]);
+			cmd(sp, "effect give @p minecraft:slowness 8 1 false");
+			context.waitTicks(10);
+			context.takeScreenshot("effects-timers-" + r[0] + "x" + r[1]);
+		}
+		size(context, 1920, 1080, 3);
+		int pills = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.effectRows());
+		check(pills == 6, "six effects make six rows, got " + pills);
+		cmd(sp, "effect give @p minecraft:regeneration 30 0 false");
+		cmd(sp, "effect give @p minecraft:jump_boost 50 1 false");
+		cmd(sp, "effect give @p minecraft:fire_resistance 120 0 false");
+		cmd(sp, "effect give @p minecraft:slowness 8 1 false");
+		for (int[] r : res) {
+			size(context, r[0], r[1], r[2]);
+			context.waitTicks(6);
+			context.takeScreenshot("effects-timers-overflow-" + r[0] + "x" + r[1]);
+		}
+		size(context, 1920, 1080, 3);
+		pills = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.effectRows());
+		check(pills == dev.caspel.nocten.core.EffectPills.MAX_ROWS, "nine effects: the stack is capped with a +N row, got " + pills);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		context.takeScreenshot("effects-timers-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.takeScreenshot("effects-timers-paper");
+		prof(context, p -> p.withTheme(before.theme()).withStyle(before.style()));
+		cmd(sp, "effect clear @p");
+		context.waitTicks(4);
+
+		// 3. Clock: off by default; game time by day and by night, 12-hour, real time; in HUD Studio
+		for (int[] r : res) {
+			size(context, r[0], r[1], r[2]);
+			String tag = r[0] + "x" + r[1];
+			prof(context, p -> p.withFeatures(p.features().withClock(dev.caspel.nocten.core.Settings.Clock.GAME).withClock12h(false)));
+			cmd(sp, "time set 1000");
+			context.waitTicks(6);
+			context.takeScreenshot("clock-game-" + tag);
+			cmd(sp, "time set 14500");
+			context.waitTicks(6);
+			context.takeScreenshot("clock-game-night-" + tag);
+			prof(context, p -> p.withFeatures(p.features().withClock12h(true)));
+			context.waitTicks(3);
+			context.takeScreenshot("clock-game-12h-" + tag);
+			prof(context, p -> p.withFeatures(p.features().withClock(dev.caspel.nocten.core.Settings.Clock.REAL).withClock12h(false)));
+			context.waitTicks(3);
+			context.takeScreenshot("clock-real-" + tag);
+		}
+		size(context, 1920, 1080, 3);
+		cmd(sp, "time set 1000");
+		prof(context, p -> p.withFeatures(p.features().withClock(dev.caspel.nocten.core.Settings.Clock.GAME)));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen(null));
+		context.waitTicks(16); // every box has arrived (they enter one after another)
+		context.takeScreenshot("clock-studio");
+		context.setScreen(() -> null);
+		context.waitTicks(3);
+		prof(context, p -> before);
+		give(sp, 2, "minecraft:air");
+		cmd(sp, "time set day");
+		context.waitTicks(4);
 	}
 
 	private static void signals(ClientGameTestContext context, TestSingleplayerContext sp) {
@@ -1340,14 +1500,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		cmd(sp, "effect give @p minecraft:instant_health 1 5 true");
 		context.waitTicks(200); // Shift returns to Exploration
 
-		// 6. Effect pills: a stack in the top right (numerals, rings at different levels), short ones beside the food row.
-		cmd(sp, "effect give @p minecraft:strength 40 1 true");
-		cmd(sp, "effect give @p minecraft:speed 600 0 true");
-		cmd(sp, "effect give @p minecraft:haste infinite 2 true");
-		cmd(sp, "effect give @p minecraft:night_vision 20 0 true");
+		// 6. Effect pills: one stack in the top right (names, numerals, rings at different levels), short ones breathing in it.
+		// Given with particles: an effect given hidden has no HUD icon (the game hides it too), so these captures showed none.
+		cmd(sp, "effect give @p minecraft:strength 40 1 false");
+		cmd(sp, "effect give @p minecraft:speed 600 0 false");
+		cmd(sp, "effect give @p minecraft:haste infinite 2 false");
+		cmd(sp, "effect give @p minecraft:night_vision 20 0 false");
 		context.waitTicks(200);
-		cmd(sp, "effect give @p minecraft:regeneration 9 0 true");
-		cmd(sp, "effect give @p minecraft:jump_boost 7 1 true");
+		cmd(sp, "effect give @p minecraft:regeneration 9 0 false");
+		cmd(sp, "effect give @p minecraft:jump_boost 7 1 false");
 		context.waitTicks(10);
 		freeze(context);
 		frames(context, "pills", 0, 250, 500);
@@ -2624,6 +2785,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				signals(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-hudfeatures-only"))) { // quick iteration on durability, effects, clock
+				hudFeatures(context, sp);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-map-only"))) { // quick iteration on the minimap
 				minimap(context, sp);
 				return;
@@ -2833,6 +2998,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			size(context, 1920, 1080, 3);
 			longLore(context, sp);
 			signals(context, sp);
+			hudFeatures(context, sp);
 			minimap(context, sp);
 			inventory(context, sp);
 			inventoryInput(context, sp);

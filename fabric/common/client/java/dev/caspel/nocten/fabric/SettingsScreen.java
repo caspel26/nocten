@@ -62,7 +62,10 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Full armour set", "armor armour durability"),
 		Map.entry("Performance", "fps ping frames lag latency"),
 		Map.entry("Nocten inventory", "inventory crafting creative armour armor items backpack container slots recipe book chest barrel shulker furnace smoker blast hopper dispenser dropper grindstone brewing"),
-		Map.entry("Status effects", "potions potion effects buffs timers"),
+		Map.entry("Status effects", "potions potion effects buffs debuffs timers time left duration beacon"),
+		Map.entry("Held item durability", "durability tool weapon pickaxe sword axe bow elytra shield damage broken break wear repair uses mending"),
+		Map.entry("Clock", "time day night hour sun moon bed sleep days counter"),
+		Map.entry("Clock format", "time 12 24 hour am pm clock"),
 		Map.entry("Compass", "coords coordinates xyz direction heading north"),
 		Map.entry("Size", "scale gui bigger smaller zoom"),
 		Map.entry("Hotbar spacing", "gap gaps space room slots distance wide wider compact comfortable airy spread padding"),
@@ -117,7 +120,8 @@ public final class SettingsScreen extends Canvas {
 		// HUD: exactly the rows of ui/08.
 		toggle("HUD", "Compass", "Heading and coordinates at the top centre. Hidden while you fight.", "On",
 			() -> f().compass(), v -> feat(x -> x.withCompass(v)));
-		toggle("HUD", "Status effects", "Small pills with icon and time in the top right. Under 10 seconds they move beside the food row.", "On",
+		toggle("HUD", "Status effects", "Glass pills in the top right: icon, name, level and time left, the effect ending first on top and endless ones last. "
+				+ "Under 10 seconds a pill breathes; a harmful effect carries a small red diamond. More than six: the last row counts the rest.", "On",
 			() -> f().effects(), v -> feat(x -> x.withEffects(v)));
 		toggle("HUD", "Performance", "Frames per second and, on a server, your ping, in the top left.", "Off",
 			() -> f().performance(), v -> feat(x -> x.withPerformance(v)));
@@ -155,6 +159,17 @@ public final class SettingsScreen extends Canvas {
 				+ "Simple draws the name and thread. Full shows a title card with pixel art of the place. Move or hide Biome title in HUD Studio.", "Full",
 			new String[] {"Off", "Simple", "Full"}, () -> f().worldEntry().ordinal(),
 			i -> feat(x -> x.withWorldEntry(Settings.WorldEntry.values()[i])));
+		choice("HUD", "Held item durability", "For the tool, weapon or other worn-down item in your hand: the knot's upper edges become its gauge and a "
+				+ "small tag over the slot says how much is left. When damaged: the tag shows for a moment when you pick a worn item, "
+				+ "and stays at 15% or less (amber, an outlined diamond), red at 5% (a solid diamond). When low: only at 15% or less.", "When damaged",
+			java.util.Arrays.stream(Settings.HeldDurability.values()).map(v -> v.label).toArray(String[]::new),
+			() -> f().heldDurability().ordinal(), i -> feat(x -> x.withHeldDurability(Settings.HeldDurability.values()[i])));
+		choice("HUD", "Clock", "A small clock left of the compass. Game time: the world's time and the day count, after a diamond that is solid "
+				+ "while the sun is up and hollow at night. Real time: this computer's clock, only shown. Hidden while you fight; move it in HUD Studio.", "Off",
+			java.util.Arrays.stream(Settings.Clock.values()).map(v -> v.label).toArray(String[]::new),
+			() -> f().clock().ordinal(), i -> feat(x -> x.withClock(Settings.Clock.values()[i])));
+		choice("HUD", "Clock format", "24-hour (07:30) or 12-hour (7:30 AM), for game time and real time.", "24-hour",
+			new String[] {"24-hour", "12-hour"}, () -> f().clock12h() ? 1 : 0, i -> feat(x -> x.withClock12h(i == 1)));
 		// Map: the minimap and waypoints, small and local; nothing is sent anywhere.
 		toggle("Map", "Minimap", "A small map of the ground around you, top right. Drawn only from what your game has loaded; "
 				+ "nothing is sent anywhere. Hidden while you fight; move it in HUD Studio.", "On",
@@ -241,7 +256,7 @@ public final class SettingsScreen extends Canvas {
 		studioLink("Offhand", "Hide or show the offhand item. In HUD Studio: select Offhand, press H.");
 		studioLink("Full armour set", "Show every armour piece instead of only the critical one. In HUD Studio: press F.");
 		studioLink("Biome title", "The biome name when you enter a new one. In HUD Studio: select Biome title, press H.");
-		studioLink("Move HUD widgets", "Drag the compass, effects, equipment, offhand and biome title where you want them.");
+		studioLink("Move HUD widgets", "Drag the compass, clock, effects, equipment, offhand, minimap and biome title where you want them.");
 		for (int i = 0; i < all.size(); i++) {
 			String k = ALIASES.get(all.get(i).label());
 			if (k != null && !serverAddresses.containsKey(all.get(i))) all.set(i, all.get(i).withKeywords(k));

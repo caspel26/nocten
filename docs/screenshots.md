@@ -141,9 +141,24 @@ alone. Sequences use the frozen animation clock (tile labels are milliseconds af
 | `hit.jpg` | 6 damage: hearts solid white until 140 ms, then a translucent ghost draining until about 520 ms; the 200-ms shiver is 1.2 gu and barely visible in stills |
 | `vignette.jpg`, `vignette-reduced.jpg`, `vignette-contrast.jpg` | Low health: the soft vignette breathing (strongest in the corners), static with Reduced motion, crisp borders with High contrast |
 | `direction-left.jpg`, `direction-right.jpg`, `direction-behind.jpg`, `direction-reduced.jpg` | `/damage ... at` a point to the east (left), west (right) and behind while facing south: the arc on that edge (behind: above the hotbar), fading in 250 ms; Reduced motion: a brief tint on that side |
-| `pills.jpg`, `pills-contrast.jpg`, `pills-studio-offset.jpg`, `pills-1280x720.jpg` | Effect pills: Strength II with a part-empty ring, Speed, Haste III (∞, full ring) top right 4 gu apart; Regeneration, Night vision and Jump boost II under 10 s beside the food row, breathing; High contrast; the Effects Studio offset (-40, 30) moving the stack; 1280x720 GUI scale 2 |
+| `pills.jpg`, `pills-contrast.jpg`, `pills-studio-offset.jpg`, `pills-1280x720.jpg` | Effect pills (old JPEGs: short pills beside the food row; since 2026-12-31 every pill stays in the named top-right stack, see `hud-features/`). The scenario now gives the effects visible: given hidden they have no HUD icon, so recent full runs captured no pills here |
 | `record-out.jpg`, `record-in.jpg` | Recording mode: the whole Nocten HUD fading out over 200 ms with the first-use toast (crosshair and hand stay), and back |
 | `death-ahead.jpg`, `death-side.jpg`, `death-near.jpg`, `death-1280x720.jpg` | Death marker after a respawn 13 blocks away: on the compass (ticks make room) with the distance, the floating diamond over the spot, clamped to the left edge when looking away, faded at 4 blocks, and at 1280x720 |
+
+## `docs/assets/ingame/hud-features/` (tester review, 2026-12-31, JPEG; marker `nocten-hudfeatures-only`, also in the full run)
+
+Captured on 26.4.1 and 26.3 (they look the same; these are the 26.4.1 files), 1920x1080 s3 and 854x480 s2.
+
+| File | What it shows |
+|---|---|
+| `held-durability-40-picked-*`, `held-durability-40-*` | Diamond pickaxe at 40%: just picked, the tag (diamond, gauge, `40%`) under the pennant; settled, the tag gone and the knot's edges dark except the lit 40% round the top vertex |
+| `held-durability-8-*`, `held-durability-8-picked-*` | 8%: amber tag with outlined diamond stays; picked again, the pennant sits on it |
+| `held-durability-8-off`, `-40-whenlow`, `-4-whenlow` | Off: no tag or gauge; When low: nothing at 40%, red tag with solid diamond at 4% |
+| `held-durability-8-contrast`, `-8-paper`, `-8-reduced` | High contrast, Paper, Reduced motion |
+| `effects-timers-*` | Six effects: Slowness II 0:08 (harmful, running out, alarm colour) on top, Strength II, Weakness (harmful badge), Speed 10:00, Night Vision `2h 01m`, Haste III `∞` last |
+| `effects-timers-overflow-*`, `-contrast`, `-paper` | Nine effects: five rows and `+4 more`; the minimap moves under the stack; High contrast; Paper |
+| `clock-game-*`, `clock-game-night-*`, `clock-game-12h-*`, `clock-real-*` | 07:00 Day 1 (solid diamond), 20:30 (hollow), `8:30 PM`, real time with the clock icon |
+| `clock-studio` | HUD Studio with the Clock box beside (not inside) the Compass box |
 
 ## `docs/assets/ingame/minimap/` (minimap and waypoints, JPEG)
 

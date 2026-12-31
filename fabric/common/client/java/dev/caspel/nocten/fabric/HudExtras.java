@@ -107,17 +107,17 @@ final class HudExtras {
 		}
 		Fx.restore(veil);
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.readout(g, p, lay, cx, u);
-		// the short-lived pills belong to the food row: the Studio offset (the top-right stack's) never moves them over the hotbar
-		if (f.effects()) effects(g, mc, p, lay, c, cx, u, true, false);
 		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
 		g.pose().popMatrix();
 		Minimap.topPills = 0;
+		effectRows = 0;
+		if (f.effects()) trackLongest(p.getActiveEffects()); // even while a screen hides the stack, so the rings stay true
 		MapOptions map = f.map();
 		// a fight hides the navigation, except a boss fight (dragon, Wither, raid): there the player needs it most, so
 		// the minimap stays and the compass moves below the boss bars
 		int boss = HudSignals.bossBottom(g.guiHeight());
 		boolean calm = !combat || boss > 0;
-		if (f.effects() && chrome) effects(g, mc, p, lay, c, cx, u, false, map.shown() && calm);
+		if (f.effects() && chrome) effects(g, mc, p, c, u, map.shown() && calm);
 		if (mc.level != null) Waypoints.gather(p, mc.level, NoctenHud.frame);
 		if (map.shown() && calm && chrome) {
 			MapTerrain.scan(mc, p, now);
@@ -134,6 +134,15 @@ final class HudExtras {
 			if (boss > 0) g.pose().translate(0, boss);
 			compass(g, mc, p, c, cx, u);
 			if (boss > 0) WorldEntryTitle.compassFloor += (float) (boss / u);
+			g.pose().popMatrix();
+			Fx.restore(cprev);
+		}
+		// the clock, left of the compass: it shares the compass's veil and moves below boss bars with it
+		if (f.clock() != Settings.Clock.OFF && calm && chrome && compassVeil > 0.001f) {
+			float cprev = Fx.fade(compassVeil);
+			at(g, "clock", u);
+			if (boss > 0) g.pose().translate(0, boss);
+			clock(g, mc, c, cx, u, f);
 			g.pose().popMatrix();
 			Fx.restore(cprev);
 		}
@@ -490,68 +499,86 @@ final class HudExtras {
 
 	/** The longest duration seen for each active effect, so a pill's ring can show how much is left. */
 	private static final java.util.Map<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, Integer> longest = new java.util.HashMap<>();
-	private static final String[] TIMES = new String[3600], SECONDS = new String[11];
+	/** The stack of this frame: the effects with an icon, their time left, endless or not, a stable id, and their order. */
+	private static final int MAX_EFFECTS = 48;
+	private static final MobEffectInstance[] stack = new MobEffectInstance[MAX_EFFECTS];
+	private static final int[] stackLeft = new int[MAX_EFFECTS], stackId = new int[MAX_EFFECTS], stackOrder = new int[MAX_EFFECTS];
+	private static final boolean[] stackEndless = new boolean[MAX_EFFECTS];
 
 	/**
-	 * Status effects as glass pills (icon, time, the level as a small numeral, a thin ring around the icon that
-	 * empties): a tidy stack in the top right, 4 gu apart. Under 10 s a pill moves beside the food row and breathes.
-	 * {@code bottom} picks which of the two groups this call draws (they sit in different anchors).
+	 * Status effects as one tidy stack of glass pills in the top right, 4 gu apart, all one width: icon with a ring that
+	 * empties, the effect's name and level (a small Roman numeral), the time left on the right (m:ss, hours and minutes
+	 * when long, infinity for an endless effect). The effect ending first is on top, endless ones last; past
+	 * {@link EffectPills#MAX_ROWS} the last row says "+N". A harmful effect carries a small diamond on its ring and runs
+	 * out in the alarm colour; under 10 s a pill breathes where it is (steady with Reduced motion), so nothing jumps.
 	 */
-	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u, boolean bottom,
-			boolean map) {
+	private static void effects(GuiGraphicsExtractor g, Minecraft mc, Player p, Themes.Colors c, double u, boolean map) {
 		Collection<MobEffectInstance> list = p.getActiveEffects();
-		if (bottom) trackLongest(list);
-		double W = g.guiWidth() / u, H = g.guiHeight() / u, row = 0, gx = lay.foodRight();
-		// The top stack follows its Studio offset, kept on the screen. In its place the minimap moves down under it;
-		// moved, it steps below the minimap instead of sliding under it.
-		var off = bottom ? null : NoctenState.offsets().get("effects");
-		double odx = off == null ? 0 : off.dx(), ody = off == null ? 0 : off.dy(), push = 0;
+		int n = 0;
+		for (MobEffectInstance e : list) {
+			if (!e.showIcon() || n >= MAX_EFFECTS) continue;
+			stack[n] = e;
+			stackLeft[n] = e.getDuration();
+			stackEndless[n] = e.isInfiniteDuration();
+			stackId[n] = net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.getId(e.getEffect().value());
+			n++;
+		}
+		if (n == 0) { Minimap.topPills = 0; return; }
+		EffectPills.order(stackLeft, stackEndless, stackId, n, stackOrder);
+		int rows = EffectPills.shown(n);
+		syncNames(mc);
+		// one width for the whole column: the widest pill (names are capped, so it never runs across the screen)
+		float pw = 0, ph = (float) EffectPills.HEIGHT;
+		for (int r = 0; r < rows; r++) {
+			MobEffectInstance e = stack[stackOrder[r]];
+			String num = EffectPills.roman(e.getAmplifier());
+			float nw = Ui.width(name(e), Ui.STRONG, NAME_K), mw = num.isEmpty() ? 0 : Ui.width(num, Ui.STRONG, NUMERAL_K);
+			float tw = Ui.width(EffectPills.time(e.getDuration(), e.isInfiniteDuration()), Ui.STRONG, TIME_K);
+			pw = Math.max(pw, (float) EffectPills.width(nw, mw, Math.max(tw, Ui.width("0:00", Ui.STRONG, TIME_K))));
+		}
+		double W = g.guiWidth() / u, H = g.guiHeight() / u;
+		// The stack follows its Studio offset, kept on the screen. In its place the minimap moves down under it; moved,
+		// it steps below the minimap instead of sliding under it.
+		var off = NoctenState.offsets().get("effects");
+		double odx = off.dx(), ody = off.dy(), push = 0;
 		boolean moved = odx != 0 || ody != 0;
 		var mo = NoctenState.offsets().get("minimap");
 		double mapX = Minimap.lastX + mo.dx(), mapY = Minimap.lastY + mo.dy(), mapD = Minimap.D;
 		long now = Fx.millis();
 		boolean reduced = NoctenState.settings().active().reducedMotion();
+		double breath = EffectPills.breath(now / 1000.0, reduced);
+		int total = rows + (rows < n ? 1 : 0);
+		Minimap.topPills = moved ? 0 : total;
+		effectRows = total;
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
-		for (MobEffectInstance e : list) {
-			if (!e.isVisible()) continue;
-			boolean inf = e.isInfiniteDuration(), shortLeft = EffectPills.runningOut(e.getDuration(), inf);
-			if (shortLeft != bottom) continue;
-			String t = inf ? "\u221E" : shortLeft ? seconds(e.getDuration()) : time(e.getDuration());
-			String num = EffectPills.roman(e.getAmplifier());
-			float tw = Ui.width(t, Ui.STRONG, 0.86f), nw = num.isEmpty() ? 0 : Ui.width(num, Ui.STRONG, 0.62f);
-			float pw = (float) EffectPills.width(tw, nw), ph = (float) EffectPills.HEIGHT;
-			Integer max = longest.get(e.getEffect());
-			double ring = EffectPills.ring(e.getDuration(), max == null ? 0 : max, inf);
-			float x, y;
-			// level with the end of the food row, continuing it to the right
-			if (shortLeft) { x = (float) (cx / u + gx); y = (float) (lay.rowY(lay.foodX(9)) - ph / 2); gx += pw + EffectPills.GAP; }
-			else {
-				x = (float) (W - 8 - pw); y = (float) EffectPills.stackY((int) row++, 8);
-				if (!moved) Minimap.topPills = (int) row;
-				else {
-					x = (float) Math.clamp(x + odx, 4, Math.max(4, W - 4 - pw));
-					y = (float) Math.clamp(y + ody + push, 4, Math.max(4, H - 4 - ph));
-					if (map && Minimap.lastX >= 0 && x < mapX + mapD + 3 && x + pw > mapX - 3 && y < mapY + mapD + 3 && y + ph > mapY - 3) {
-						double below = mapY + mapD + 4 - y;
-						push += below;
-						y += (float) below;
-					}
+		for (int r = 0; r < total; r++) {
+			boolean more = r == rows;
+			String moreText = more ? EffectPills.more(n - rows) : null;
+			float w = more ? Ui.width(moreText, Ui.STRONG, TIME_K) + 14 : pw;
+			float x = (float) (W - 8 - w), y = (float) EffectPills.stackY(r, 8);
+			if (moved) {
+				x = (float) Math.clamp(x + odx, 4, Math.max(4, W - 4 - w));
+				y = (float) Math.clamp(y + ody + push, 4, Math.max(4, H - 4 - ph));
+				if (map && Minimap.lastX >= 0 && x < mapX + mapD + 3 && x + w > mapX - 3 && y < mapY + mapD + 3 && y + ph > mapY - 3) {
+					double below = mapY + mapD + 4 - y;
+					push += below;
+					y += (float) below;
 				}
 			}
-			if (shortLeft && rightBounds != null) y = above(rightBounds, x, pw, y + ph, ph) - ph;
-			// the Ward or the medallion on the right flank: a pill over it keeps 2 gu above it
-			if (shortLeft) y = clearOf(armorBounds, cx / u, x, pw, y, ph);
-			if (shortLeft) y = clearOf(handBounds, cx / u, x, pw, y, ph);
-			pill(g, e, x, y, pw, ph, t, tw, num, ring, shortLeft, shortLeft && harmful(e), c, EffectPills.breath(now / 1000.0, reduced));
+			if (more) { morePill(g, x, y, w, ph, moreText, c); continue; }
+			MobEffectInstance e = stack[stackOrder[r]];
+			boolean endless = e.isInfiniteDuration(), ending = EffectPills.runningOut(e.getDuration(), endless);
+			Integer max = longest.get(e.getEffect());
+			pill(g, e, x, y, w, ph, EffectPills.time(e.getDuration(), endless), EffectPills.roman(e.getAmplifier()),
+				EffectPills.ring(e.getDuration(), max == null ? 0 : max, endless), ending, harmful(e), c, ending ? breath : 0);
 		}
 		g.pose().popMatrix();
 	}
 
-	private static float clearOf(Ui.Rect box, double centre, float x, float w, float y, float h) {
-		if (box == null || box.x() < centre || x + w <= box.x() || x >= box.x() + box.w() || y >= box.y() + box.h() || y + h + 2 <= box.y()) return y;
-		return box.y() - 2 - h;
-	}
+	/** Rows of the stack drawn this frame, for the game test. */
+	static int effectRows;
+	private static final float NAME_K = 0.74f, NUMERAL_K = 0.62f, TIME_K = 0.86f;
 
 	private static void trackLongest(Collection<MobEffectInstance> list) {
 		int seen = 0;
@@ -564,6 +591,27 @@ final class HudExtras {
 	}
 
 	private static final java.util.Map<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, Identifier> sprites = new java.util.HashMap<>();
+	/** Each effect's name in the game's language, already shortened to the pill's room (built once, not per frame). */
+	private static final java.util.Map<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, String> names = new java.util.HashMap<>();
+	private static String namesLang;
+	private static float namesScale;
+
+	/** Forgets the names when the language or the text size (window, HUD size) changed. */
+	private static void syncNames(Minecraft mc) {
+		String lang = mc.getLanguageManager().getSelected();
+		float scale = Ui.width("Effect", Ui.STRONG, NAME_K);
+		if (!java.util.Objects.equals(lang, namesLang) || scale != namesScale) { names.clear(); namesLang = lang; namesScale = scale; }
+	}
+
+	private static String name(MobEffectInstance e) {
+		String s = names.get(e.getEffect());
+		if (s == null) {
+			String full = e.getEffect().value().getDisplayName().getString();
+			s = dev.caspel.nocten.core.TextFit.clip(full, (float) EffectPills.NAME_MAX, t -> Ui.width(t, Ui.STRONG, NAME_K));
+			names.put(e.getEffect(), s);
+		}
+		return s;
+	}
 
 	private static Identifier sprite(MobEffectInstance e) {
 		Identifier s = sprites.get(e.getEffect());
@@ -574,25 +622,38 @@ final class HudExtras {
 		return s;
 	}
 
-	/** A harmful effect (poison, wither, slowness...): only these run out in the alarm colour. */
+	/** A harmful effect (poison, wither, slowness...): only these carry the alarm colour. */
 	private static boolean harmful(MobEffectInstance e) {
 		return e.getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL;
 	}
 
+	private static int pillFill(Themes.Colors c) {
+		return Ui.alpha(Ui.highContrast() ? 255 : Math.max(184, Ui.tinted(0xC4)), Ui.mix(c.background(), c.deep(), 0.4f));
+	}
+
+	/** The last row when the stack is full: "+N" for the effects left out, quiet. */
+	private static void morePill(GuiGraphicsExtractor g, float x, float y, float w, float h, String t, Themes.Colors c) {
+		Ui.spriteN(g, "pill", x, y, w, h, pillFill(c));
+		Ui.spriteN(g, "pill_ring", x, y, w, h, Ui.alpha(Ui.highContrast() ? 0x90 : Ui.edge(0x1C), 0xFFFFFF));
+		Ui.text(g, t, x + 7, y + 4.1f, TIME_K, Ui.highContrast() ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.55f)), Ui.STRONG, true);
+	}
+
 	/**
-	 * One pill in gu: glass body, icon with its ring on the left cap, time, numeral. A pill running out ({@code shortLeft})
-	 * breathes: in the alarm colour for a harmful effect ({@code alarm}), in the theme's selection colour for a good one.
+	 * One pill in gu: glass body, icon with its ring on the left cap, the name and numeral, the time on the right. A
+	 * pill running out ({@code ending}) breathes: in the alarm colour for a harmful effect, in the theme's selection
+	 * colour for a good one. A harmful effect's ring is in the alarm colour and carries a small diamond (its shape, not
+	 * only its colour, says so).
 	 */
-	private static void pill(GuiGraphicsExtractor g, MobEffectInstance e, float x, float y, float w, float h, String t, float tw, String num,
-			double ring, boolean shortLeft, boolean alarm, Themes.Colors c, double breath) {
-		boolean hc = Ui.highContrast();
-		int fill = Ui.alpha(hc ? 255 : Math.max(184, Ui.tinted(0xC4)), Ui.mix(c.background(), c.deep(), 0.4f));
+	private static void pill(GuiGraphicsExtractor g, MobEffectInstance e, float x, float y, float w, float h, String t, String num,
+			double ring, boolean ending, boolean harmful, Themes.Colors c, double breath) {
+		boolean hc = Ui.highContrast(), alarm = ending && harmful;
+		int fill = pillFill(c);
 		int edge = Ui.alpha(hc ? 0x90 : Ui.edge(0x1C), 0xFFFFFF);
-		int tone = alarm ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.35f);
-		if (shortLeft && Fx.lights() && breath > 0)
-			Fx.glow(g, x + w / 2, y + h / 2, w + 18, h + 14, Ui.alpha((float) ((alarm ? 0.28 : 0.2) * breath), alarm ? c.danger() : c.structure()));
+		int tone = harmful ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.35f);
+		if (ending && Fx.lights() && breath > 0)
+			Fx.glow(g, x + w / 2, y + h / 2, w + 18, h + 14, Ui.alpha((float) ((harmful ? 0.28 : 0.2) * breath), harmful ? c.danger() : c.structure()));
 		Ui.spriteN(g, "pill", x, y, w, h, fill);
-		Ui.spriteN(g, "pill_ring", x, y, w, h, shortLeft ? (hc ? Ui.solid(tone) : Ui.alpha(0.35f + 0.35f * (float) breath, tone)) : edge);
+		Ui.spriteN(g, "pill_ring", x, y, w, h, ending ? (hc ? Ui.solid(tone) : Ui.alpha(0.45f + 0.4f * (float) breath, tone)) : edge);
 		float icx = x + 4 + 6.5f, icy = y + h / 2;
 		g.pose().pushMatrix();
 		g.pose().translate(icx - 4.5f, icy - 4.5f);
@@ -600,12 +661,20 @@ final class HudExtras {
 		int tint = Fx.apply(0xFFFFFFFF); // fades with the HUD (recording mode)
 		if ((tint >>> 24) != 0) HudBridge.blit(g, sprite(e), 0, 0, 18, 18, tint);
 		g.pose().popMatrix();
-		int ringRgb = alarm ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.5f);
-		circle(g, icx, icy, 6.2f, 1, 0.9f, Ui.alpha(hc ? 0.45f : 0.18f, 0xFFFFFF));
-		circle(g, icx, icy, 6.2f, ring, 1.1f, Ui.alpha(0.95f, ringRgb));
+		int ringRgb = harmful ? c.dangerText() : Ui.mix(c.selection(), 0xFFFFFF, 0.5f);
+		circle(g, icx, icy, 6.2f, 1, 1f, Ui.alpha(hc ? 0.5f : 0.24f, 0xFFFFFF));
+		circle(g, icx, icy, 6.2f, ring, 1.3f, Ui.alpha(0.95f, ringRgb));
+		if (harmful) { // the harmful mark: a small diamond on the ring's lower right, with a dark rim so it reads on any icon
+			Ui.diamond(g, icx + 4.6f, icy + 4.6f, 5.2f, Ui.solid(Ui.mix(c.background(), c.deep(), 0.4f)));
+			Ui.diamond(g, icx + 4.6f, icy + 4.6f, 3.4f, Ui.solid(c.dangerText()));
+		}
 		float tx = x + 4 + 13 + 3;
-		Ui.text(g, t, tx, y + 4.1f, 0.86f, Ui.solid(alarm ? c.dangerText() : 0xFFFFFF), Ui.STRONG, true);
-		if (!num.isEmpty()) Ui.text(g, num, tx + tw + 3, y + 5.4f, 0.62f, hc ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.5f)), Ui.STRONG, true); // a caption: opaque
+		String name = name(e);
+		int nameInk = hc ? Ui.WHITE : Ui.alpha(0.9f, 0xFFFFFF);
+		tx += Ui.text(g, name, tx, y + 4.9f, NAME_K, nameInk, Ui.STRONG, true);
+		if (!num.isEmpty()) Ui.text(g, num, tx + 3, y + 5.5f, NUMERAL_K, hc ? Ui.WHITE : Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.5f)), Ui.STRONG, true); // a caption: opaque
+		boolean inf = t == EffectPills.INFINITE; // the infinity sign is small in the font: a little larger, on the same line
+		Ui.textRight(g, t, x + w - 6, y + (inf ? 3.2f : 4.1f), inf ? 1.1f : TIME_K, Ui.solid(alarm ? c.dangerText() : 0xFFFFFF), Ui.STRONG);
 	}
 
 	private static final int CIRCLE = 20;
@@ -640,17 +709,57 @@ final class HudExtras {
 		}
 	}
 
-	private static String seconds(int ticks) {
-		int s = Math.clamp((ticks + 19) / 20, 0, 10);
-		String v = SECONDS[s];
-		return v != null ? v : (SECONDS[s] = s + "s");
-	}
+	// ---- clock ----
+	/**
+	 * The clock's right edge sits this far left of the screen centre: clear of the compass strip (84 gu each side) and
+	 * of the compass's HUD Studio box (120 gu each side), so the two boxes never overlap in Studio.
+	 */
+	static final float CLOCK_RIGHT = 126;
+	/** The clock's box for HUD Studio, in gu: wide enough for "12:59 PM  Day 999". */
+	static final float CLOCK_W = 78, CLOCK_TOP = 5, CLOCK_H = 17;
+	private static long clockDay = Long.MIN_VALUE, realKey = Long.MIN_VALUE;
+	private static String clockDayText = "";
+	private static int realMinute;
 
-	private static String time(int ticks) {
-		int s = ticks / 20;
-		if (s >= 3600) return (s / 3600) + "h";
-		String v = TIMES[s];
-		return v != null ? v : (TIMES[s] = (s / 60) + ":" + String.format("%02d", s % 60));
+	/**
+	 * Settings > HUD > Clock: a small time line left of the compass, level with its letters, in the compass's own
+	 * manner (white text with a soft shadow on the world, no card). Game time: the world's time (24-hour, or 12-hour by
+	 * Clock format) after a diamond that is solid while the sun is up and hollow at night, then the day count, dim.
+	 * Real time: this computer's clock after the clock icon, display only. Strings come from tables; the computer's
+	 * time is read once a minute.
+	 */
+	private static void clock(GuiGraphicsExtractor g, Minecraft mc, Themes.Colors c, int cx, double u, Settings.Features f) {
+		boolean real = f.clock() == Settings.Clock.REAL;
+		int minute;
+		if (real) {
+			long key = System.currentTimeMillis() / 60000;
+			if (key != realKey) { realKey = key; var t = java.time.LocalTime.now(); realMinute = t.getHour() * 60 + t.getMinute(); }
+			minute = realMinute;
+		} else {
+			if (mc.level == null) return;
+			long t = mc.level.getOverworldClockTime();
+			minute = dev.caspel.nocten.core.GameClock.minuteOfDay(t);
+			long day = dev.caspel.nocten.core.GameClock.day(t);
+			if (day != clockDay) { clockDay = day; clockDayText = "Day " + day; }
+		}
+		String time = dev.caspel.nocten.core.GameClock.format(minute, f.clock12h());
+		float k = 0.9f, dk = 0.74f;
+		float tw = Ui.width(time, Ui.STRONG, k), dw = real ? 0 : Ui.width(clockDayText, Ui.STRONG, dk);
+		float total = 10 + tw + (real ? 0 : 5 + dw);
+		float x = (float) (cx / u) - CLOCK_RIGHT - total, cy = 13.9f;
+		g.pose().pushMatrix();
+		g.pose().scale((float) u, (float) u);
+		if (real) Ui.icon(g, "clock", x, cy - 3.75f, 7.5f, Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.55f)));
+		else if (dev.caspel.nocten.core.GameClock.daytime(minute)) {
+			Ui.diamond(g, x + 3.6f, cy, 8.6f, Ui.alpha(Ui.shade(0.6f), c.shadow()));
+			Ui.diamond(g, x + 3.6f, cy, 6.6f, Ui.solid(c.highlight()));
+		} else {
+			Ui.diamond(g, x + 3.6f, cy, 8.8f, Ui.alpha(Ui.shade(0.6f), c.shadow()));
+			Ui.diamondRing(g, x + 3.6f, cy, 7.2f, Ui.solid(Ui.mix(c.structure(), 0xFFFFFF, 0.8f)));
+		}
+		Ui.text(g, time, x + 10, 10.6f, k, Ui.WHITE, Ui.STRONG, true);
+		if (!real) Ui.text(g, clockDayText, x + 10 + tw + 5, 11.5f, dk, Ui.highContrast() ? Ui.WHITE : Ui.alpha(0.82f, 0xFFFFFF), Ui.STRONG, true);
+		g.pose().popMatrix();
 	}
 
 	private static final String[] DIR = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
