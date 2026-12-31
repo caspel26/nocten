@@ -8,7 +8,17 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.client.gui.screens.inventory.BeaconScreen;
+import net.minecraft.client.gui.screens.inventory.CartographyTableScreen;
+import net.minecraft.client.gui.screens.inventory.CrafterScreen;
+import net.minecraft.client.gui.screens.inventory.EnchantmentScreen;
+import net.minecraft.client.gui.screens.inventory.LoomScreen;
+import net.minecraft.client.gui.screens.inventory.MerchantScreen;
+import net.minecraft.client.gui.screens.inventory.SmithingScreen;
+import net.minecraft.client.gui.screens.inventory.StonecutterScreen;
 import net.minecraft.client.gui.screens.inventory.BlastFurnaceScreen;
 import net.minecraft.client.gui.screens.inventory.BrewingStandScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -24,6 +34,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AbstractFurnaceMenu;
 import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -43,7 +54,10 @@ import net.minecraft.world.item.ItemStack;
  * <li>the native recipe book is tinted to the card, as in the inventory.</li>
  * </ul>
  *
- * Items, ghost recipes and the carried stack are vanilla's own drawing; slot counts use the inventory's Nocten
+ * The work stations (anvil, smithing, enchanting, stonecutter, loom, cartography, merchant, beacon, crafter) are skinned
+ * the same way; their interactive parts stay vanilla widgets and only their sprites are redrawn ({@link StationSkin}).
+ *
+ * <p>Items, ghost recipes and the carried stack are vanilla's own drawing; slot counts use the inventory's Nocten
  * numerals ({@link #count}). Only the exact vanilla classes are skinned; a modded subclass keeps its own look. Pointer
  * coordinates are never translated because nothing moves.
  *
@@ -77,6 +91,15 @@ public final class ContainerSkin {
 		if (c == HopperScreen.class) return Kind.HOPPER;
 		if (c == GrindstoneScreen.class) return Kind.GRINDSTONE;
 		if (c == BrewingStandScreen.class) return Kind.BREWING;
+		if (c == AnvilScreen.class) return Kind.ANVIL;
+		if (c == SmithingScreen.class) return Kind.SMITHING;
+		if (c == EnchantmentScreen.class) return Kind.ENCHANTING;
+		if (c == StonecutterScreen.class) return Kind.STONECUTTER;
+		if (c == LoomScreen.class) return Kind.LOOM;
+		if (c == CartographyTableScreen.class) return Kind.CARTOGRAPHY;
+		if (c == MerchantScreen.class) return Kind.MERCHANT; // villagers and wandering traders
+		if (c == BeaconScreen.class) return Kind.BEACON;
+		if (c == CrafterScreen.class) return Kind.CRAFTER;
 		return null;
 	}
 
@@ -91,14 +114,55 @@ public final class ContainerSkin {
 	public interface BackgroundHooked {}
 	public interface VeilHooked {}
 	public interface ChromeHooked {}
+	/**
+	 * The work stations' extra markers. SpriteHooked: StationSpriteMixin on GuiGraphicsExtractor (the sprite swap,
+	 * StationSkin.sprite). StationHooked: the screen's own text hooks (the anvil's cost line, the enchanting options'
+	 * texts, the merchant's labels and trade buttons, the beacon's labels), on the class whose code draws them.
+	 */
+	public interface SpriteHooked {}
+	public interface StationHooked {}
+
+	private static final boolean SPRITES_HOOKED = SpriteHooked.class.isAssignableFrom(GuiGraphicsExtractor.class);
+	/** 26.4 draws the enchanting options in their own button class, 26.3 inside the screen; both are merchant buttons. */
+	private static final String OPTION_BUTTON = "net.minecraft.client.gui.components.inventory.EnchantmentOptionButton";
+	private static final String TRADE_BUTTON = "net.minecraft.client.gui.screens.inventory.MerchantScreen$TradeOfferButton";
+	private static int optionHooked = -1, tradeHooked = -1;
+
+	/** 1 when the named vanilla class exists and carries StationHooked, 0 otherwise (looked up once). */
+	private static int classHooked(String name) {
+		try {
+			return StationHooked.class.isAssignableFrom(Class.forName(name, false, Screen.class.getClassLoader())) ? 1 : 0;
+		} catch (ClassNotFoundException | LinkageError e) {
+			return 0;
+		}
+	}
+
+	/** A work station's own hooks are all in place (see {@link StationHooked}); other kinds need none. */
+	private static boolean stationHooked(Object screen, Kind k) {
+		if (!SPRITES_HOOKED) return false;
+		return switch (k) {
+			case ANVIL, BEACON -> screen instanceof StationHooked;
+			case ENCHANTING -> {
+				if (screen instanceof StationHooked) yield true; // 26.3
+				if (optionHooked < 0) optionHooked = classHooked(OPTION_BUTTON);
+				yield optionHooked == 1; // 26.4
+			}
+			case MERCHANT -> {
+				if (tradeHooked < 0) tradeHooked = classHooked(TRADE_BUTTON);
+				yield screen instanceof StationHooked && tradeHooked == 1;
+			}
+			default -> true;
+		};
+	}
 
 	/**
 	 * True when {@code screen} is drawn by this skin: Settings > HUD > Nocten inventory is on, it is a skinned class and
 	 * every hook it needs is in place (see {@link BackgroundHooked}).
 	 */
 	public static boolean owns(Object screen) {
-		return kind(screen) != null && screen instanceof BackgroundHooked && screen instanceof VeilHooked && screen instanceof ChromeHooked
-			&& InventorySkin.enabled();
+		Kind k = kind(screen);
+		return k != null && screen instanceof BackgroundHooked && screen instanceof VeilHooked && screen instanceof ChromeHooked
+			&& (!k.station() || stationHooked(screen, k)) && InventorySkin.enabled();
 	}
 
 	/** True while the open screen is a skinned container (hooks that do not know their screen: slot widgets, the HUD). */
@@ -185,6 +249,47 @@ public final class ContainerSkin {
 		InventoryAccess.Frame f = (InventoryAccess.Frame) sc;
 		if (sc.getTitle() != titleSrc) { titleSrc = sc.getTitle(); title = titleSrc.getString(); }
 		if (f.nocten$inventoryTitle() != invSrc) { invSrc = f.nocten$inventoryTitle(); invTitle = invSrc == null ? "" : invSrc.getString(); }
+		StationSkin.active = kind != null && kind.station();
+		if (kind == Kind.MERCHANT && sc.getMenu() instanceof MerchantMenu mm) merchantTitle(sc, mm);
+		if (kind == Kind.ANVIL) nameField(sc);
+	}
+
+	/** The merchant's title with the trader's level, as vanilla's (merchant.title), rebuilt when the level changes. */
+	private int titleLevel = -1;
+	private Component titleLevelSrc;
+
+	private void merchantTitle(AbstractContainerScreen<?> sc, MerchantMenu mm) {
+		int lvl = mm.getTraderLevel();
+		int key = lvl > 0 && lvl <= 5 && mm.showProgressBar() ? lvl : 0;
+		if (key == titleLevel && titleLevelSrc == titleSrc) return;
+		titleLevel = key;
+		titleLevelSrc = titleSrc;
+		title = key == 0 ? titleSrc.getString()
+			: Component.translatable("merchant.title", titleSrc, Component.translatable("merchant.level." + key)).getString();
+	}
+
+	/**
+	 * The anvil's name field is vanilla's EditBox (typing, selection, IME and the rename packet stay vanilla's): only its
+	 * text colour follows the card's ink (white on dark glass, ink on Paper), without the shadow on light themes. Set
+	 * again whenever vanilla rebuilds the box (a resize) or the palette changes.
+	 */
+	private EditBox field;
+	private InventoryPalette fieldPal;
+
+	private void nameField(AbstractContainerScreen<?> sc) {
+		var cs = sc.children();
+		for (int i = 0; i < cs.size(); i++) {
+			if (cs.get(i) instanceof EditBox e) {
+				if (e != field || fieldPal != pal) {
+					field = e;
+					fieldPal = pal;
+					e.setTextColor(Ui.solid(pal.ink()));
+					e.setTextColorUneditable(Ui.alpha(0xB0, pal.ink2()));
+					e.setTextShadow(!pal.light());
+				}
+				return;
+			}
+		}
 	}
 
 	// =====================================================================================================
@@ -208,6 +313,9 @@ public final class ContainerSkin {
 			S.screen = null;
 			S.titleSrc = S.invSrc = null;
 			S.claimSlot = null;
+			S.field = null;
+			S.titleLevelSrc = null;
+			StationSkin.active = false;
 		}
 	}
 
@@ -361,12 +469,20 @@ public final class ContainerSkin {
 		float tk = 12 / 9f * Math.min(1f, 0.75f / s); // the inventory's 12-gu title at 1080p; never larger than vanilla's band
 		// always left-aligned at the card's padding (vanilla centres some titles: furnaces, dispensers, brewing), so
 		// every container reads like the inventory; vanilla's title row is kept
-		float room = (iw - 8 - 6) / s;
-		float tx = gx(L, 8), ty = (T + f.nocten$titleY() + 4) / s;
-		float tw = Ui.width(title, Ui.TITLE, tk);
-		if (tw > room) tk *= room / tw;
-		Ui.text(g, title, tx, ty - 4.65f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
-		if (!invTitle.isEmpty()) section(g, gx(L, f.nocten$inventoryLabelX()), (T + f.nocten$inventoryLabelY() + 4) / s, x + w - 8 / s - 2);
+		if (kind == null || kind.title()) {
+			int tl = kind == null ? 8 : kind.titleX();
+			float room = (iw - tl - 6) / s;
+			float tx = gx(L, tl), ty = (T + (kind == null ? f.nocten$titleY() : kind.titleY(f.nocten$titleY())) + 4) / s;
+			float tw = Ui.width(title, Ui.TITLE, tk);
+			if (tw > room) tk *= room / tw;
+			Ui.text(g, title, tx, ty - 4.65f * tk, tk, Ui.solid(pal.ink()), Ui.TITLE);
+		}
+		if (!invTitle.isEmpty() && (kind == null || kind.inventoryLabel())) {
+			float right = x + w - 8 / s - 2;
+			if (kind != null && kind.sectionEnd() > 0) right = Math.min(right, gx(L, kind.sectionEnd()));
+			if (kind == Kind.ANVIL) { float cost = StationSkin.anvilCostLeft(this, sc); if (!Float.isNaN(cost)) right = Math.min(right, cost - 5); }
+			section(g, gx(L, f.nocten$inventoryLabelX()), (T + f.nocten$inventoryLabelY() + 4) / s, right);
+		}
 		// ---- the screen's own chrome ----
 		chrome(sc, g, L, T);
 		// ---- wells ----
@@ -468,9 +584,9 @@ public final class ContainerSkin {
 	}
 
 	// ---- chrome: the vanilla texture's arrows and gauges, as threads (vanilla texture coordinates) ----
-	private float th() { return palHc ? 1 : 0.7f; }
-	private float fillTh() { return palHc ? 1.6f : 1.3f; }
-	private int track() { return Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim()); }
+	float th() { return palHc ? 1 : 0.7f; }
+	float fillTh() { return palHc ? 1.6f : 1.3f; }
+	int track() { return Ui.alpha(palHc ? 0xFF : 0xB0, pal.rim()); }
 
 	private void chrome(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int L, int T) {
 		if (kind == null) return;
@@ -521,12 +637,18 @@ public final class ContainerSkin {
 					else Ui.diamondRing(g, gx(L, 95), by, 2.4f, track());
 				}
 			}
-			default -> { }
+			default -> { if (kind.station()) StationSkin.chrome(this, sc, g, kind, L, T); }
 		}
 	}
 
+	// ---- what StationSkin reads (the open container's state, valid once begin ran this frame) ----
+	static ContainerSkin skin() { return S; }
+	InventoryPalette pal() { return pal; }
+	float gu() { return s; }
+	boolean hc() { return palHc; }
+
 	/** A straight thread: the track, and the fill from its start to {@code t} (0..1, clamped). */
-	private void seg(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float t) {
+	void seg(GuiGraphicsExtractor g, float x0, float y0, float x1, float y1, float t) {
 		Ui.bar(g, x0, y0, x1, y1, th(), track());
 		t = ContainerLayout.unit(t);
 		if (t > 0) Ui.bar(g, x0, y0, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, fillTh(), Ui.solid(pal.link()));
@@ -536,7 +658,7 @@ public final class ContainerSkin {
 	 * One arrow: a thread from {@code from} to {@code to} whose arrowhead (two short strokes) is joined to its end, the
 	 * fill running along it up to {@code t}; the head lights up when it is done.
 	 */
-	private void arrow(GuiGraphicsExtractor g, int L, int T, float from, float to, float yy, float t, boolean gauge) {
+	void arrow(GuiGraphicsExtractor g, int L, int T, float from, float to, float yy, float t, boolean gauge) {
 		float y = (T + yy) / s, x0 = gx(L, from), x1 = gx(L, to);
 		t = ContainerLayout.unit(t);
 		seg(g, x0, y, x1, y, t);
@@ -626,6 +748,13 @@ public final class ContainerSkin {
 		Slot sl = sc.getMenu().slots.get(index);
 		InventoryAccess.Frame f = (InventoryAccess.Frame) sc;
 		return new float[] {f.nocten$left() + sl.x + 8, f.nocten$top() + sl.y + 8};
+	}
+
+	/** GUI-unit point at ({@code rx}, {@code ry}) of the open container's image (vanilla's own coordinates: buttons, lists). */
+	public static float[] imagePoint(float rx, float ry) {
+		if (!(Minecraft.getInstance().gui.screen() instanceof AbstractContainerScreen<?> sc)) return null;
+		InventoryAccess.Frame f = (InventoryAccess.Frame) sc;
+		return new float[] {f.nocten$left() + rx, f.nocten$top() + ry};
 	}
 
 	/** The slot the skin draws as hovered this frame (menu index), or -1. */

@@ -3,6 +3,6 @@
 	"minVersion": "0.8",
 	"package": "dev.caspel.nocten.fabric.mixin",
 	"compatibilityLevel": "JAVA_21",
-	"client": ["GuiMixin", "GameRendererMixin", "GuiBlitInvoker", "GuiTintMixin", "OptionsBlurMixin", "PackRepositoryMixin", "LivingEntityMixin", "ClientLevelMixin", "ContainerScreenMixin", "RecipeBookScreenMixin", "CreativeScreenMixin", "ContainerBackgroundMixin", "ContainerVeilMixin", "ContainerChromeMixin", "ContainerSlotMixin", "RecipeBookTintMixin", "BossOverlayMixin", "ChatLiftMixin"],
+	"client": ["GuiMixin", "GameRendererMixin", "GuiBlitInvoker", "GuiTintMixin", "OptionsBlurMixin", "PackRepositoryMixin", "LivingEntityMixin", "ClientLevelMixin", "ContainerScreenMixin", "RecipeBookScreenMixin", "CreativeScreenMixin", "ContainerBackgroundMixin", "ContainerVeilMixin", "ContainerChromeMixin", "ContainerSlotMixin", "RecipeBookTintMixin", "StationBackgroundMixin", "StationSpriteMixin", "AnvilTextMixin", "EnchantTextMixin", "MerchantLabelMixin", "MerchantTradeMixin", "BeaconLabelMixin", "BossOverlayMixin", "ChatLiftMixin"],
 	"injectors": { "defaultRequire": 1 }
 }

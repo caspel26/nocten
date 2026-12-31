@@ -225,6 +225,19 @@ Reference: `docs/design/inventory.md`, "Containers".
 | `container-furnace.jpg` | Furnace lit and part-way through: flame and progress as thread gauges |
 | `container-brewing.jpg` | Brewing stand brewing: fuel, bubbles and progress gauges |
 | `container-crafting-854x480.jpg` | 854x480 at GUI scale 2 |
+| `container-anvil.jpg`, `container-anvil-paper.jpg`, `container-anvil-high-contrast.jpg`, `container-anvil-paper-high-contrast.jpg` | Anvil: an iron axe and a Sharpness III book laid by clicks, the rename field (vanilla's edit box) on the Nocten field, the lit arrow, the cost pill; Paper, High contrast, both |
+| `container-anvil-854x480.jpg` | The anvil at 854x480, GUI scale 2 |
+| `container-enchanting-options.jpg`, `container-enchanting.jpg` | Enchanting table with the axe and lapis at 6 levels: three option tiles (lapis diamonds, glyphs, level costs in numerals); then the second option hovered (wash and link edge, vanilla's clue tooltip) |
+| `container-enchanting-ember.jpg`, `container-enchanting-paper.jpg` | The same on Ember and Paper |
+| `container-smithing.jpg` | Smithing table on Tide: a netherite upgrade offered, vanilla's armour-stand preview on its stage |
+| `container-stonecutter.jpg` | Stonecutter: stone, a recipe chosen by a click (selected tile), another hovered |
+| `container-loom.jpg` | Loom on Orchard: banner and dye, a pattern chosen by a click, the scrollable pattern grid, vanilla's banner preview |
+| `container-cartography.jpg` | Cartography table: an explored map and paper (zoom out), the map in the Nocten frame |
+| `container-merchant.jpg`, `container-merchant-paper.jpg`, `container-merchant-854x480.jpg` | A summoned librarian with eight offers: the first chosen by a click (vanilla moves the emeralds in), the third hovered, one out of stock, the level bar, the scroll thumb; Paper; 854x480 |
+| `container-beacon.jpg` | Beacon on a one-level pyramid: an iron ingot paid, Speed chosen (selected tile), the tier pyramids, confirm and cancel |
+| `container-crafter.jpg` | Crafter powered (lit redstone diamond), four planks offering a crafting table, one empty slot switched off by a click |
+
+Each work station is opened as vanilla opens it (a right click through `useItemOn`, or `MultiPlayerGameMode.interact` on the villager); the test asserts that the exact vanilla class opened and that `ContainerSkin.openKind()` reports it skinned, and checks the result of the real clicks (anvil and smithing results, the chosen recipe, pattern and trade, the beacon's levels, the crafter's disabled slot). The same scenario passes on Fabric 26.3. The anvil, enchanting table and villager trades were also opened in the LabyMod 26.3 dev client (automation bridge): skinned, the rename field typing and updating the cost, no mixin failures in the log; there the trade offers keep LabyMod's themed buttons.
 
 ## Third-party pack check (2026-12-30)
 

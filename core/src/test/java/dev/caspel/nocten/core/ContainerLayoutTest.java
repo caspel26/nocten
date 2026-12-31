@@ -68,4 +68,36 @@ class ContainerLayoutTest {
 		assertEquals(6, ContainerLayout.chestRows(222));
 		assertEquals(1, ContainerLayout.chestRows(132));
 	}
+
+	@Test void stationsKeepVanillasOutputsAndLabels() {
+		assertEquals(ContainerLayout.RESULT_WELL, ContainerLayout.well(Kind.ANVIL, 2));
+		assertEquals(ContainerLayout.RESULT_WELL, ContainerLayout.well(Kind.SMITHING, 3));
+		assertEquals(ContainerLayout.RESULT_WELL, ContainerLayout.well(Kind.CRAFTER, 45)); // after the 9 grid and 36 player slots
+		assertEquals(ContainerLayout.WELL, ContainerLayout.well(Kind.ENCHANTING, 0));
+		assertFalse(Kind.BREWING.station());
+		assertTrue(Kind.ANVIL.station() && Kind.CRAFTER.station());
+		assertFalse(Kind.BEACON.title() || Kind.BEACON.inventoryLabel());
+		assertEquals(107, Kind.MERCHANT.titleX()); // over the trade panel, as vanilla's inventory label
+		assertEquals(8, Kind.ANVIL.titleX());
+		assertEquals(6, Kind.SMITHING.titleY(15));
+		assertEquals(4, Kind.LOOM.titleY(4));
+		assertEquals(0, Kind.ANVIL.sectionEnd());
+		assertTrue(Kind.SMITHING.sectionEnd() < 121); // stops before the armour stand (x 121)
+	}
+
+	@Test void anvilCostFollowsVanilla() {
+		assertEquals(ContainerLayout.AnvilCost.NONE, ContainerLayout.anvilCost(0, false, true, true));
+		assertEquals(ContainerLayout.AnvilCost.COST, ContainerLayout.anvilCost(5, false, true, true));
+		assertEquals(ContainerLayout.AnvilCost.BLOCKED, ContainerLayout.anvilCost(5, false, true, false));
+		assertEquals(ContainerLayout.AnvilCost.NONE, ContainerLayout.anvilCost(5, false, false, false));
+		assertEquals(ContainerLayout.AnvilCost.TOO_EXPENSIVE, ContainerLayout.anvilCost(40, false, false, false));
+		assertEquals(ContainerLayout.AnvilCost.COST, ContainerLayout.anvilCost(40, true, true, true));
+	}
+
+	@Test void beaconTiersLightWithThePyramid() {
+		assertFalse(ContainerLayout.beaconTier(0, 0));
+		assertTrue(ContainerLayout.beaconTier(1, 0));
+		assertFalse(ContainerLayout.beaconTier(3, 3));
+		assertTrue(ContainerLayout.beaconTier(4, 3));
+	}
 }

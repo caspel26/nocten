@@ -1883,6 +1883,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.takeScreenshot((String) r[2]);
 		}
 
+		// ---- the work stations ----
+		stations(context, sp, f);
+
 		// ---- the small window ----
 		size(context, 854, 480, 2);
 		use(context, table);
@@ -1901,6 +1904,241 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("container-chest-vanilla");
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
 		context.setScreen(() -> null);
+	}
+
+	private static float[] imagePoint(ClientGameTestContext context, float rx, float ry) {
+		return context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.imagePoint(rx, ry));
+	}
+
+	private static void clickAt(ClientGameTestContext context, float[] p) {
+		guiPoint(context, p);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(4);
+	}
+
+	/** The menu index of the first player-inventory slot holding {@code item}, or -1. */
+	private static int slotOf(ClientGameTestContext context, String item) {
+		return context.computeOnClient(c -> {
+			var slots = c.player.containerMenu.slots;
+			for (int i = 0; i < slots.size(); i++) {
+				var sl = slots.get(i);
+				if (sl.container instanceof net.minecraft.world.entity.player.Inventory && !sl.getItem().isEmpty()
+					&& net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(sl.getItem().getItem()).getPath().equals(item)) return i;
+			}
+			return -1;
+		});
+	}
+
+	/** Moves {@code item} from the player's inventory into menu slot {@code target} with real clicks; what is left goes back. */
+	private static void put(ClientGameTestContext context, String item, int target) {
+		int from = slotOf(context, item);
+		check(from >= 0, "no " + item + " in the inventory to put into slot " + target);
+		slotClick(context, from, InputConstants.MOUSE_BUTTON_LEFT);
+		slotClick(context, target, InputConstants.MOUSE_BUTTON_LEFT);
+		if (!"empty".equals(carried(context))) slotClick(context, from, InputConstants.MOUSE_BUTTON_LEFT);
+	}
+
+	/** Opens a work station as a right click would and checks that the exact vanilla class opened and is skinned. */
+	private static void station(ClientGameTestContext context, net.minecraft.core.BlockPos pos, Class<?> cls, String kind) {
+		use(context, pos);
+		check(context.computeOnClient(c -> c.gui.screen() != null && c.gui.screen().getClass() == cls),
+			"the " + kind + " opens vanilla's " + cls.getSimpleName() + ", got " + screenName(context));
+		check(kind.equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the " + kind + " is skinned");
+	}
+
+	/**
+	 * The work stations (ContainerSkin + StationSkin): anvil, enchanting table, smithing table, stonecutter, loom,
+	 * cartography table, villager trades, beacon and crafter, each opened as vanilla opens it (a right click, or an
+	 * interaction with a summoned villager), filled with real clicks, and captured with a button or tile hovered.
+	 */
+	private static void stations(ClientGameTestContext context, TestSingleplayerContext sp, net.minecraft.core.BlockPos f) {
+		cmd(sp, "xp set @p 30 levels");
+		String[] extra = {null, null, null, null, null, "enchanted_book[stored_enchantments={\"minecraft:sharpness\":3}]", "lapis_lazuli 12",
+			"white_banner", "red_dye 4", null, "emerald 32", null, "paper 8", null, "netherite_upgrade_smithing_template", "netherite_ingot 2",
+			"diamond_chestplate", "book 3"};
+		for (int i = 0; i < extra.length; i++) if (extra[i] != null) cmd(sp, "item replace entity @p inventory." + i + " with minecraft:" + extra[i]);
+		var anvil = f.offset(3, 0, 0);
+		var enchant = f.offset(-3, 0, 0);
+		var smith = f.offset(0, 0, 3);
+		var stone = f.offset(0, 0, -3);
+		var loom = f.offset(3, 0, 3);
+		var carto = f.offset(-3, 0, 3);
+		var crafter = f.offset(3, 0, -3);
+		var beacon = f.offset(-3, 0, -3);
+		cmd(sp, "setblock " + at(anvil) + " minecraft:anvil[facing=north]");
+		cmd(sp, "setblock " + at(enchant) + " minecraft:enchanting_table");
+		cmd(sp, "setblock " + at(smith) + " minecraft:smithing_table");
+		cmd(sp, "setblock " + at(stone) + " minecraft:stonecutter[facing=north]");
+		cmd(sp, "setblock " + at(loom) + " minecraft:loom[facing=north]");
+		cmd(sp, "setblock " + at(carto) + " minecraft:cartography_table");
+		cmd(sp, "fill " + at(beacon.offset(-1, -1, -1)) + " " + at(beacon.offset(1, -1, 1)) + " minecraft:iron_block"); // a one-level pyramid
+		cmd(sp, "fill " + at(beacon.above()) + " " + at(beacon.above(60)) + " minecraft:air"); // the beam needs the sky
+		cmd(sp, "setblock " + at(beacon) + " minecraft:beacon");
+		cmd(sp, "setblock " + at(crafter) + " minecraft:crafter[orientation=north_up]");
+		cmd(sp, "setblock " + at(crafter.east()) + " minecraft:redstone_block"); // powered before it holds anything: no craft fires
+		context.waitTicks(10); // the crafter's craft runs a few ticks after the power comes on; fill it afterwards
+		for (int i : new int[] {0, 1, 3, 4}) cmd(sp, "item replace block " + at(crafter) + " container." + i + " with minecraft:oak_planks");
+		var vill = f.offset(1, 0, -1);
+		cmd(sp, "summon minecraft:villager " + (vill.getX() + 0.5) + " " + vill.getY() + " " + (vill.getZ() + 0.5)
+			+ " {NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:librarian\",level:2},Xp:30,"
+			+ "Offers:{Recipes:["
+			+ "{buy:{id:\"minecraft:emerald\",count:9},sell:{id:\"minecraft:bookshelf\",count:1},maxUses:12,xp:5},"
+			+ "{buy:{id:\"minecraft:paper\",count:24},sell:{id:\"minecraft:emerald\",count:1},maxUses:16,xp:2},"
+			+ "{buy:{id:\"minecraft:emerald\",count:12},buyB:{id:\"minecraft:book\",count:1},sell:{id:\"minecraft:enchanted_book\",count:1,components:{\"minecraft:stored_enchantments\":{\"minecraft:mending\":1}}},maxUses:12,xp:10,specialPrice:-4},"
+			+ "{buy:{id:\"minecraft:emerald\",count:1},sell:{id:\"minecraft:lantern\",count:1},maxUses:12,uses:12,xp:1},"
+			+ "{buy:{id:\"minecraft:book\",count:4},sell:{id:\"minecraft:emerald\",count:1},maxUses:12,xp:2},"
+			+ "{buy:{id:\"minecraft:emerald\",count:5},sell:{id:\"minecraft:clock\",count:1},maxUses:12,xp:5},"
+			+ "{buy:{id:\"minecraft:emerald\",count:4},sell:{id:\"minecraft:compass\",count:1},maxUses:12,xp:5},"
+			+ "{buy:{id:\"minecraft:emerald\",count:20},sell:{id:\"minecraft:name_tag\",count:1},maxUses:12,xp:15}"
+			+ "]}}");
+		// an explored map for the cartography table: an empty map used in hand
+		give(sp, 2, "minecraft:map");
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(2));
+		context.waitTicks(3);
+		context.runOnClient(c -> c.gameMode.useItem(c.player, net.minecraft.world.InteractionHand.MAIN_HAND));
+		context.waitTicks(10);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.waitTicks(80); // the beacon checks its pyramid every 80 ticks
+
+		// ---- anvil: the axe and a book, the name field focused, the cost pill; every theme variant ----
+		station(context, anvil, net.minecraft.client.gui.screens.inventory.AnvilScreen.class, "ANVIL");
+		put(context, "iron_axe", 0);
+		put(context, "enchanted_book", 1);
+		context.waitTicks(4);
+		check(!"empty".equals(menuItem(context, 2)), "the axe and the book make a result: " + menuItem(context, 2));
+		guiPoint(context, imagePoint(context, 113, 55)); // over the arrow
+		context.takeScreenshot("container-anvil");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(3);
+		context.takeScreenshot("container-anvil-paper");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		context.takeScreenshot("container-anvil-paper-high-contrast");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		context.waitTicks(3);
+		context.takeScreenshot("container-anvil-high-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		context.waitTicks(2);
+
+		// ---- enchanting table: the axe and lapis, three options, the second hovered ----
+		station(context, enchant, net.minecraft.client.gui.screens.inventory.EnchantmentScreen.class, "ENCHANTING");
+		put(context, "iron_axe", 0);
+		put(context, "lapis_lazuli", 1);
+		context.waitTicks(10);
+		cmd(sp, "xp set @p 6 levels"); // some options affordable, others not
+		context.waitTicks(6);
+		guiPoint(context, new float[] {2, 2});
+		context.takeScreenshot("container-enchanting-options");
+		guiPoint(context, imagePoint(context, 114, 14 + 19 + 9));
+		context.waitTicks(4);
+		context.takeScreenshot("container-enchanting");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.EMBER));
+		context.waitTicks(3);
+		context.takeScreenshot("container-enchanting-ember");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(3);
+		context.takeScreenshot("container-enchanting-paper");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		cmd(sp, "xp set @p 30 levels");
+
+		// ---- smithing table: a netherite upgrade with the armour stand preview ----
+		station(context, smith, net.minecraft.client.gui.screens.inventory.SmithingScreen.class, "SMITHING");
+		put(context, "netherite_upgrade_smithing_template", 0);
+		put(context, "diamond_chestplate", 1);
+		put(context, "netherite_ingot", 2);
+		context.waitTicks(4);
+		check("1 netherite_chestplate".equals(menuItem(context, 3)), "the upgrade is offered: " + menuItem(context, 3));
+		guiPoint(context, new float[] {2, 2});
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.TIDE));
+		context.waitTicks(3);
+		context.takeScreenshot("container-smithing");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+
+		// ---- stonecutter: stone, a recipe chosen by a click, another hovered, the list scrollable ----
+		station(context, stone, net.minecraft.client.gui.screens.inventory.StonecutterScreen.class, "STONECUTTER");
+		put(context, "stone", 0);
+		context.waitTicks(4);
+		clickAt(context, imagePoint(context, 52 + 16 + 8, 24));
+		check(!"empty".equals(menuItem(context, 1)), "clicking a recipe offers it: " + menuItem(context, 1));
+		guiPoint(context, imagePoint(context, 52 + 48 + 8, 24));
+		context.waitTicks(3);
+		context.takeScreenshot("container-stonecutter");
+
+		// ---- loom: banner and dye, a pattern chosen by a click, the preview ----
+		station(context, loom, net.minecraft.client.gui.screens.inventory.LoomScreen.class, "LOOM");
+		put(context, "white_banner", 0);
+		put(context, "red_dye", 1);
+		context.waitTicks(4);
+		clickAt(context, imagePoint(context, 60 + 14 + 7, 13 + 7));
+		check(!"empty".equals(menuItem(context, 3)), "clicking a pattern offers the banner: " + menuItem(context, 3));
+		guiPoint(context, imagePoint(context, 60 + 28 + 7, 13 + 14 + 7));
+		context.waitTicks(3);
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.ORCHARD));
+		context.waitTicks(3);
+		context.takeScreenshot("container-loom");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+
+		// ---- cartography table: the explored map and paper (zoom out) ----
+		station(context, carto, net.minecraft.client.gui.screens.inventory.CartographyTableScreen.class, "CARTOGRAPHY");
+		put(context, "filled_map", 0);
+		put(context, "paper", 1);
+		context.waitTicks(4);
+		guiPoint(context, new float[] {2, 2});
+		context.takeScreenshot("container-cartography");
+
+		// ---- villager trades: a librarian with eight offers (scrolls), one discounted, one out of stock ----
+		context.setScreen(() -> null);
+		context.waitTicks(2);
+		context.runOnClient(c -> {
+			var v = c.level.getEntitiesOfClass(net.minecraft.world.entity.npc.villager.Villager.class, c.player.getBoundingBox().inflate(4)).stream().findFirst().orElse(null);
+			if (v != null) c.gameMode.interact(c.player, v, new net.minecraft.world.phys.EntityHitResult(v), net.minecraft.world.InteractionHand.MAIN_HAND);
+		});
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> c.gui.screen() != null && c.gui.screen().getClass() == net.minecraft.client.gui.screens.inventory.MerchantScreen.class),
+			"the villager opens vanilla's MerchantScreen, got " + screenName(context));
+		check("MERCHANT".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the trades are skinned");
+		check(context.computeOnClient(c -> ((net.minecraft.world.inventory.MerchantMenu) c.player.containerMenu).getOffers().size()) == 8, "the villager has its eight offers");
+		clickAt(context, imagePoint(context, 5 + 44, 18 + 10)); // the first trade: vanilla moves the emeralds in
+		check("1 bookshelf".equals(menuItem(context, 2)), "choosing a trade fills the payment and offers the result: " + menuItem(context, 2));
+		guiPoint(context, imagePoint(context, 5 + 58, 18 + 20 * 2 + 10)); // the third offer, between its items (no item tooltip)
+		context.waitTicks(3);
+		context.takeScreenshot("container-merchant");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(3);
+		context.takeScreenshot("container-merchant-paper");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		size(context, 854, 480, 2);
+		context.waitTicks(3);
+		context.takeScreenshot("container-merchant-854x480");
+		size(context, 1920, 1080, 3);
+
+		// ---- beacon: a one-level pyramid, an iron ingot paid, a primary power chosen ----
+		station(context, beacon, net.minecraft.client.gui.screens.inventory.BeaconScreen.class, "BEACON");
+		check(context.computeOnClient(c -> ((net.minecraft.world.inventory.BeaconMenu) c.player.containerMenu).getLevels()) >= 1, "the pyramid powers the beacon");
+		put(context, "iron_ingot", 0);
+		clickAt(context, imagePoint(context, 64, 33));
+		guiPoint(context, imagePoint(context, 88, 33));
+		context.waitTicks(3);
+		context.takeScreenshot("container-beacon");
+
+		// ---- crafter: powered, four planks, one slot switched off by a click ----
+		station(context, crafter, net.minecraft.client.gui.screens.inventory.CrafterScreen.class, "CRAFTER");
+		slotClick(context, 8, InputConstants.MOUSE_BUTTON_LEFT);
+		check(context.computeOnClient(c -> ((net.minecraft.world.inventory.CrafterMenu) c.player.containerMenu).isSlotDisabled(8)), "a click switches the empty slot off");
+		guiPoint(context, new float[] {2, 2});
+		context.takeScreenshot("container-crafter");
+
+		// ---- the small window: anvil ----
+		size(context, 854, 480, 2);
+		station(context, anvil, net.minecraft.client.gui.screens.inventory.AnvilScreen.class, "ANVIL");
+		put(context, "iron_axe", 0);
+		put(context, "enchanted_book", 1);
+		context.waitTicks(4);
+		guiPoint(context, new float[] {2, 2});
+		context.takeScreenshot("container-anvil-854x480");
+		size(context, 1920, 1080, 3);
+		context.setScreen(() -> null);
+		context.waitTicks(4);
 	}
 
 	private static void inventory(ClientGameTestContext context, TestSingleplayerContext sp) {

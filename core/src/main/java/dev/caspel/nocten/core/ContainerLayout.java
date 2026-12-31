@@ -12,9 +12,14 @@ package dev.caspel.nocten.core;
 public final class ContainerLayout {
 	private ContainerLayout() {}
 
-	/** The vanilla container screens Nocten skins (exact classes only; subclasses keep their own screens). */
+	/**
+	 * The vanilla container screens Nocten skins (exact classes only; subclasses keep their own screens). The work
+	 * stations after BREWING draw interactive parts (buttons, lists, a text field) that the skin restyles by redrawing
+	 * vanilla's own sprites ({@link #station}).
+	 */
 	public enum Kind {
-		CRAFTING(0), CHEST(-1), SHULKER(-1), FURNACE(2), DISPENSER(-1), HOPPER(-1), GRINDSTONE(2), BREWING(-1);
+		CRAFTING(0), CHEST(-1), SHULKER(-1), FURNACE(2), DISPENSER(-1), HOPPER(-1), GRINDSTONE(2), BREWING(-1),
+		ANVIL(2), SMITHING(3), ENCHANTING(-1), STONECUTTER(1), LOOM(3), CARTOGRAPHY(2), MERCHANT(2), BEACON(-1), CRAFTER(45);
 
 		private final int result;
 
@@ -22,7 +27,52 @@ public final class ContainerLayout {
 
 		/** Menu index of the output slot that gets the larger well, or -1. */
 		public int result() { return result; }
+
+		/** A work station: its interactive sprites are redrawn in the Nocten language and its own hooks must be in place. */
+		public boolean station() { return ordinal() >= ANVIL.ordinal(); }
+
+		/** Vanilla draws a title on this screen (the beacon has none: its two power labels stand in for it). */
+		public boolean title() { return this != BEACON; }
+
+		/** Vanilla draws the player inventory label on this screen (not on the beacon). */
+		public boolean inventoryLabel() { return this != BEACON; }
+
+		/** The title's left edge in image units: the card padding, or the trade panel's edge on the merchant. */
+		public int titleX() { return this == MERCHANT ? 107 : 8; }
+
+		/** The title row: vanilla's, except the smithing table's (beside its old hammer art), which joins the others' top row. */
+		public int titleY(int vanilla) { return this == SMITHING ? 6 : vanilla; }
+
+		/**
+		 * Where the inventory section's hairline must stop (image units) so it does not run through a preview that
+		 * reaches into the label row (the armour stand, the banner's output, the map), or 0 for the card's edge.
+		 */
+		public int sectionEnd() {
+			return switch (this) {
+				case SMITHING -> 117;
+				case LOOM -> 137;
+				case CARTOGRAPHY -> 63;
+				default -> 0;
+			};
+		}
 	}
+
+	/** What the anvil's cost line says (vanilla's rule in AnvilScreen.extractLabels). */
+	public enum AnvilCost { NONE, COST, BLOCKED, TOO_EXPENSIVE }
+
+	/**
+	 * The anvil's cost line: nothing without a cost or (affordable) result, "Too Expensive!" from 40 levels unless the
+	 * player has infinite materials, else the cost, shown as blocked when the result cannot be taken.
+	 */
+	public static AnvilCost anvilCost(int cost, boolean infinite, boolean hasResult, boolean mayPickup) {
+		if (cost <= 0) return AnvilCost.NONE;
+		if (cost >= 40 && !infinite) return AnvilCost.TOO_EXPENSIVE;
+		if (!hasResult) return AnvilCost.NONE;
+		return mayPickup ? AnvilCost.COST : AnvilCost.BLOCKED;
+	}
+
+	/** A beacon tier marker (0..3) is lit once the pyramid has more levels than the tier (vanilla's button rule). */
+	public static boolean beaconTier(int levels, int tier) { return tier < levels; }
 
 	/** A slot's item square, a normal well around it and an output well (vanilla's output frame is 26). */
 	public static final float ITEM = 16, WELL = 17, RESULT_WELL = 24;
