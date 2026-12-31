@@ -160,7 +160,7 @@ final class Ward {
 	private static String label(int i) {
 		Piece pc = pieces[i];
 		if (!pc.worn) return "0%";
-		return Math.max(pc.left > 0 ? 1 : 0, Math.round(pc.left * 100)) + "%";
+		return Ui.percent((int) Math.max(pc.left > 0 ? 1 : 0, Math.round(pc.left * 100)));
 	}
 
 	/** Which way the tags go: outward from the Ward (the side away from the hotbar), or stacked above it. */
@@ -234,7 +234,7 @@ final class Ward {
 		if (crit) rim = (rim & 0xFF000000) | Ui.mix(rim, c.danger(), 0.35f);
 		float rimTh = Ui.hair(g, 1f);
 		// a warning tints its own rim edge too, so the piece reads even where the gauge is a pixel or two wide
-		int[] rims = new int[4];
+		int[] rims = RIMS;
 		for (int i = 0; i < 4; i++) {
 			Piece pc = pieces[i];
 			rims[i] = pc.worn && pc.level != Durability.OK && !creative ? (rim & 0xFF000000) | Ui.mix(rim, wear(c, pc.level), 0.55f) : rim;
@@ -243,7 +243,7 @@ final class Ward {
 		for (int i = 0; i < 4; i++) gauge(g, x, y, i, calm, c, reduced, now);
 		// the score inside, clear of every gauge (|x| + |y| stays under the inset)
 		if (score >= 0) {
-			String v = Integer.toString(score);
+			String v = Ui.num(score);
 			float k = Math.min(0.82f, 10.5f / Math.max(1, Ui.width(v, Ui.STRONG)));
 			long since = now - scoreAt;
 			boolean fresh = since >= 0 && since < 1500;
@@ -263,6 +263,8 @@ final class Ward {
 	}
 
 	/** The diamond outline as four straight strokes (helmet, chestplate, boots, leggings edge), each at least one physical pixel. */
+	private static final int[] RIMS = new int[4];
+
 	private static void diamondEdges(GuiGraphicsExtractor g, float x, float y, float r, float th, int[] argb) {
 		Ui.line(g, x - r, y, x, y - r, th, argb[0]);
 		Ui.line(g, x, y - r, x + r, y, th, argb[1]);

@@ -68,7 +68,18 @@ final class NoctenHud {
 	static double frameDt;
 
 	// ---- cost of the HUD, only while a test or a profile asks for it (one boolean read otherwise) ----
-	private static final long[] cost = new long[1024], wall = new long[1024];
+	private static final long[] cost = new long[1024], wall = new long[1024], alloc = new long[1024];
+	/**
+	 * Bytes the render thread has allocated so far, when the game test supplies a probe (it uses the JDK's
+	 * com.sun.management bean; the mod itself never touches it). Null: allocations are not recorded.
+	 */
+	private static java.util.function.LongSupplier allocProbe;
+
+	/** Test hook: the allocation probe (see {@link #allocProbe}), or null. */
+	public static void allocProbe(java.util.function.LongSupplier probe) { allocProbe = probe; }
+
+	/** Sorted bytes allocated by each of the last up-to-1024 HUD extractions (empty without a probe). */
+	public static long[] extractionAlloc() { return allocProbe == null ? new long[0] : sorted(alloc); }
 	private static long costN;
 	private static boolean profiling;
 	private static final java.lang.management.ThreadMXBean THREADS = java.lang.management.ManagementFactory.getThreadMXBean();
@@ -125,11 +136,15 @@ final class NoctenHud {
 			for (int i = 0; i < 470; i++) { g.pose().pushMatrix(); g.pose().translate(i % 7, 0); g.pose().scale(2, 2); g.fill(0, 0, 1, 1, 0x01000000); g.pose().popMatrix(); }
 			baseline += THREADS.getCurrentThreadCpuTime() - b0; baselineN++;
 		}
+		var probe = allocProbe;
+		long a0 = probe == null ? 0 : probe.getAsLong();
 		long c0 = THREADS.getCurrentThreadCpuTime(), w0 = System.nanoTime();
 		try { extract0(g); } finally {
+			long w1 = System.nanoTime(), c1 = THREADS.getCurrentThreadCpuTime();
 			int k = (int) (costN++ & (cost.length - 1));
-			cost[k] = THREADS.getCurrentThreadCpuTime() - c0;
-			wall[k] = System.nanoTime() - w0;
+			cost[k] = c1 - c0;
+			wall[k] = w1 - w0;
+			alloc[k] = probe == null ? 0 : probe.getAsLong() - a0;
 		}
 	}
 
@@ -335,7 +350,7 @@ final class NoctenHud {
 		}
 		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.draw(g, p, lay, c, cx, u, now, prof.reducedMotion());
 		if (p.experienceLevel > 0) {
-			String lv = Integer.toString(p.experienceLevel);
+			String lv = Ui.num(p.experienceLevel);
 			int col = c.structure() == 0xB9A0E7 ? 0xD9C6FF : c.highlight();
 			double lp = levelUp.progress(now);
 			float pop = travel && lp < 1 ? (float) (1 + 0.32 * Ease.swell(Math.min(1, lp * levelUp.durationMs() / 420.0))) : 1f;
@@ -556,7 +571,7 @@ final class NoctenHud {
 		ItemOverlay.draw(g, mc, st, shape, null);
 		g.pose().popMatrix();
 		if (st.getCount() > 1) {
-			String n = Integer.toString(st.getCount());
+			String n = Ui.num(st.getCount());
 			text(g, n, x / u + 17.5 - Ui.width(n, Ui.STRONG, 0.86f), y / u + 9.4, 0.86f, Ui.WHITE, u);
 		}
 	}
@@ -579,7 +594,9 @@ final class NoctenHud {
 	private static final ItemStack[] lmStack = new ItemStack[9];
 	private static final LoreModel[] lm = new LoreModel[9];
 	private static final long[] lmHash = new long[9];
-	private static Object lmKey;
+	private static String lmLang;
+	private static boolean lmAdvanced;
+	private static java.lang.ref.WeakReference<Object> lmLevel = new java.lang.ref.WeakReference<>(null);
 
 	private static void sync(Minecraft mc, Player p, SlotSwitchController ctl, int sel, long now) {
 		if (ctl != synced) { // a new controller (settings or profile changed) starts empty: refill it
@@ -589,9 +606,13 @@ final class NoctenHud {
 			trail.jump(ctl.nodeX());
 			trailSlot = sel;
 		}
-		Object key = java.util.List.of(mc.getLanguageManager().getSelected(), mc.options.advancedItemTooltips, mc.level == null ? 0 : System.identityHashCode(mc.level));
-		boolean rebuild = !key.equals(lmKey);
-		lmKey = key;
+		// the tooltip models depend on the language, the advanced-tooltips option and the level (compared in place, no key object)
+		String lang = mc.getLanguageManager().getSelected();
+		boolean adv = mc.options.advancedItemTooltips;
+		boolean rebuild = !java.util.Objects.equals(lang, lmLang) || adv != lmAdvanced || mc.level != lmLevel.get();
+		lmLang = lang;
+		lmAdvanced = adv;
+		if (mc.level != lmLevel.get()) lmLevel = new java.lang.ref.WeakReference<>(mc.level);
 		for (int i = 0; i < 9; i++) {
 			ItemStack st = p.getInventory().getItem(i);
 			if (rebuild || lmStack[i] == null || !ItemStack.matches(lmStack[i], st)) { // only when the stack (item, components, count) changed
@@ -917,8 +938,18 @@ final class NoctenHud {
 
 	/** The style a lore segment is drawn in (see {@link #drawLine}). */
 	private static Style segStyle(Style face, LoreModel.Segment s) {
-		return face.withBold(s.bold() && face == Style.EMPTY).withItalic(s.italic());
+		// cached per face: a fresh Style per segment per frame defeated Ui's run cache (it is keyed by Style identity)
+		Style[] forFace = SEG_STYLES.get(face);
+		if (forFace == null) {
+			if (SEG_STYLES.size() > 16) SEG_STYLES.clear();
+			SEG_STYLES.put(face, forFace = new Style[4]);
+		}
+		int i = (s.bold() ? 2 : 0) | (s.italic() ? 1 : 0);
+		Style st = forFace[i];
+		return st != null ? st : (forFace[i] = face.withBold(s.bold() && face == Style.EMPTY).withItalic(s.italic()));
 	}
+
+	private static final java.util.IdentityHashMap<Style, Style[]> SEG_STYLES = new java.util.IdentityHashMap<>();
 
 	private static String clip(String s, Style st, float k, float maxW) {
 		return dev.caspel.nocten.core.TextFit.clip(s, maxW, t -> Ui.width(t, st, k));

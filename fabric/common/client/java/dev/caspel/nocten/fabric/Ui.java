@@ -44,6 +44,8 @@ final class Ui {
 
 	/** Picks the faces of the theme in effect. Cheap; called once per frame by the HUD and by every screen. */
 	static void sync() {
+		long now = System.currentTimeMillis();
+		if (now - runsSince > RUN_TTL_MS) { clearRuns(); runsSince = now; } // once per frame, not per text
 		ThemeStyle.Type t = NoctenState.style().type();
 		String d = density;
 		try {
@@ -54,6 +56,7 @@ final class Ui {
 		if (t.equals(synced) && d.equals(density)) return;
 		synced = t;
 		density = d;
+		clearRuns(); // the faces change: their runs (widths) belong to the old ones
 		NAMES = font("names");
 		TEXT = t.text() == ThemeStyle.Face.PLEX ? font("ui") : face(t.text(), false);
 		STRONG = face(t.text(), t.semibold());
@@ -251,8 +254,75 @@ final class Ui {
 	}
 
 	// ---- text (gu coordinates, k = size multiplier) ----
-	static Component c(String s, Style st) { return Component.literal(s).withStyle(st); }
-	static float width(String s, Style st, float k) { return f().width(c(s, st)) * legible(k); }
+	/**
+	 * A laid-out text run: the styled Component (immutable, so it is drawn again and again; it also keeps its own
+	 * visual-order cache) and its advance width at size 1. The HUD and the menus draw the same few hundred strings every
+	 * frame, and building a Component and walking its glyphs for each draw and each measure was the largest source of
+	 * per-frame garbage (audit: performance pass).
+	 */
+	record Run(Component comp, int width) {}
+
+	/**
+	 * Runs by style (identity: Nocten's faces are a handful of shared Style instances, and Style.hashCode allocates) and
+	 * text. Bounded: cleared at {@link #RUN_CAP} entries, when the faces change ({@link #sync}) and every
+	 * {@link #RUN_TTL_MS} so a resource reload that changes glyph widths is picked up without a reload hook.
+	 */
+	private static final java.util.IdentityHashMap<Style, java.util.HashMap<String, Run>> RUNS = new java.util.IdentityHashMap<>();
+	private static Style lastRunStyle;
+	private static java.util.HashMap<String, Run> lastRuns;
+	private static int runCount;
+	private static long runsSince = Long.MIN_VALUE;
+	static final int RUN_CAP = 4096;
+	static final long RUN_TTL_MS = 5000;
+	/** Run lookups and misses since start (read by the profile). */
+	static long runHits, runMisses;
+
+	static void clearRuns() {
+		RUNS.clear();
+		runCount = 0;
+		lastRunStyle = null;
+		lastRuns = null;
+	}
+
+	static Run run(String s, Style st) {
+		if (runCount >= RUN_CAP) clearRuns();
+		java.util.HashMap<String, Run> m = lastRuns;
+		if (st != lastRunStyle || m == null) {
+			m = RUNS.get(st);
+			if (m == null) RUNS.put(st, m = new java.util.HashMap<>());
+			lastRunStyle = st;
+			lastRuns = m;
+		}
+		Run r = m.get(s);
+		if (r != null) { runHits++; return r; }
+		runMisses++;
+		Component comp = Component.literal(s).withStyle(st);
+		r = new Run(comp, f().width(comp));
+		m.put(s, r);
+		runCount++;
+		return r;
+	}
+
+	static Component c(String s, Style st) { return run(s, st).comp(); }
+	static float width(String s, Style st, float k) { return run(s, st).width() * legible(k); }
+
+	private static final String[] NUMS = new String[1025];
+
+	/** {@code n} as text, from a table for 0..1024 (counts, levels, armour points, percentages): no per-frame strings. */
+	static String num(int n) {
+		if (n < 0 || n >= NUMS.length) return Integer.toString(n);
+		String s = NUMS[n];
+		return s != null ? s : (NUMS[n] = Integer.toString(n));
+	}
+
+	private static final String[] PERCENT = new String[101];
+
+	/** "n%" for 0..100, from a table. */
+	static String percent(int n) {
+		if (n < 0 || n > 100) return n + "%";
+		String s = PERCENT[n];
+		return s != null ? s : (PERCENT[n] = n + "%");
+	}
 	static float width(String s, Style st) { return width(s, st, 1f); }
 
 	/** Draws text whose cap line starts near y. Returns the width in gu. */
@@ -273,10 +343,10 @@ final class Ui {
 		g.pose().translate(x, y);
 		g.pose().scale(k, k);
 		int col = Fx.apply(argb);
-		Component comp = c(s, st); // one Component for the draw and the measure
-		if ((col >>> 24) != 0) g.text(f(), comp, 0, 0, onSurface(col), shadow && !light);
+		Run r = run(s, st); // one cached run for the draw and the measure
+		if ((col >>> 24) != 0) g.text(f(), r.comp(), 0, 0, onSurface(col), shadow && !light);
 		g.pose().popMatrix();
-		return f().width(comp) * k;
+		return r.width() * k;
 	}
 
 	static void textRight(GuiGraphicsExtractor g, String s, float right, float y, float k, int argb, Style st) {

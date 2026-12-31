@@ -21,7 +21,8 @@ Both 26.4.1 and 26.3 were run for this set; the files below are the 26.4.1 captu
 | `critical-health.jpg` | 5 HP: large number, red left thread, red edges, shaking hearts | DESIGN_SPEC |
 | `absorption-poison.jpg` | Absorption row above, poison hearts, short effects beside the food | DESIGN_SPEC |
 | `more-than-20hp.jpg` | 40 max health compacted to ten hearts with `31 / 40`, damage flash | DESIGN_SPEC |
-| `pause-menu.jpg` | Pause rail, partial blur, Theme focused | ui/02 |
+| `pause-menu.jpg` | Pause rail (compact: 0.82 labels, values dim at the band's end), partial blur, Theme focused | ui/02 |
+| `hub-compact-854x480.jpg`, `hub-compact-2560x1440.jpg` | The compact rail at the smallest window and at 1440p GUI scale 4, Settings focused with its description | owner feedback |
 | `pause-social.jpg`, `pause-other-mods.jpg` | The two groups holding the other vanilla buttons | ui/02 |
 | `pulse.jpg` | Pulse, what's new from the bundled changelog | ui/06 layout |
 | `settings.jpg` | Settings, HUD, Hotbar curve focused | ui/08 |

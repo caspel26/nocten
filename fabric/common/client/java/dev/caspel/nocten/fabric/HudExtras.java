@@ -60,11 +60,16 @@ final class HudExtras {
 
 	/** Draws one widget shifted by its Studio offset. */
 	static void at(GuiGraphicsExtractor g, String id, double u, Runnable draw) {
+		at(g, id, u);
+		draw.run();
+		g.pose().popMatrix();
+	}
+
+	/** Pushes the pose shifted by a widget's Studio offset (pair with popMatrix); no lambda per frame. */
+	private static void at(GuiGraphicsExtractor g, String id, double u) {
 		var o = NoctenState.offsets().get(id);
 		g.pose().pushMatrix();
 		g.pose().translate((float) (o.dx() * u), (float) (o.dy() * u));
-		draw.run();
-		g.pose().popMatrix();
 	}
 
 	static boolean critical(Player p) { return p.getHealth() + p.getAbsorptionAmount() <= 6; }
@@ -111,13 +116,15 @@ final class HudExtras {
 		if (mc.level != null) Waypoints.gather(p, mc.level, NoctenHud.frame);
 		if (map.shown() && !combat && chrome) {
 			MapTerrain.scan(mc, p, now);
-			at(g, "minimap", u, () -> Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt));
+			at(g, "minimap", u);
+			Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt);
+			g.pose().popMatrix();
 		}
 		WorldEntryTitle.compassFloor = Float.NEGATIVE_INFINITY;
-		if (f.compass() && !combat && chrome) at(g, "compass", u, () -> compass(g, mc, p, c, cx, u));
+		if (f.compass() && !combat && chrome) { at(g, "compass", u); compass(g, mc, p, c, cx, u); g.pose().popMatrix(); }
 		biomeBounds = null;
 		if (f.biomeTitle() && f.worldEntry() != Settings.WorldEntry.OFF)
-			at(g, "biome", u, () -> biomeBounds = entry.draw(g, mc, p, c, cx, u, now, f.worldEntry()));
+			{ at(g, "biome", u); biomeBounds = entry.draw(g, mc, p, c, cx, u, now, f.worldEntry()); g.pose().popMatrix(); }
 		if (f.performance() && chrome) performance(g, mc, p, u);
 		if (chrome && map.worldMarkers()) waypointMarkers(g, mc, p, c, u, now);
 		if (chrome && !Waypoints.deathHere) deathMarker(g, mc, p, prof, c, u, now);
@@ -165,14 +172,22 @@ final class HudExtras {
 
 	/** FPS and ping, top left, off by default (DESIGN_SPEC "Laterali"). Ping only on a server. */
 	private static void performance(GuiGraphicsExtractor g, Minecraft mc, Player p, double u) {
-		String t = mc.getFps() + " fps";
+		int fps = mc.getFps(), ping = -1;
 		var conn = mc.getConnection();
 		if (conn != null && !mc.isLocalServer()) {
 			var info = conn.getPlayerInfo(p.getUUID());
-			if (info != null) t += "   " + info.getLatency() + " ms";
+			if (info != null) ping = info.getLatency();
 		}
-		NoctenHud.text(g, t, 12, 10.6, 0.86f, Ui.WHITE, u);
+		if (fps != perfFps || ping != perfPing) { // the numbers change about once a second: the text is built then, not every frame
+			perfFps = fps;
+			perfPing = ping;
+			perfText = fps + " fps" + (ping >= 0 ? "   " + ping + " ms" : "");
+		}
+		NoctenHud.text(g, perfText, 12, 10.6, 0.86f, Ui.WHITE, u);
 	}
+
+	private static int perfFps = -1, perfPing = -2;
+	private static String perfText = "";
 
 	static int equipment(Player p, Settings.Features f, long now) {
 		if (f.equipmentLayout() == EquipmentLayout.WARD) { // the Ward shows every piece worn
@@ -312,7 +327,7 @@ final class HudExtras {
 			g.pose().scale(7 / 8f, 7 / 8f);
 			HudBridge.blit(g, ARMOUR_ICON, 0, 0, 8, 8, Ui.WHITE);
 			g.pose().popMatrix();
-			String value = Integer.toString(p.getArmorValue());
+			String value = Ui.num(p.getArmorValue());
 			Ui.textCenter(g, value, 0, -14.5f, Math.min(0.8f, 13 / Ui.width(value, Ui.STRONG)), Ui.WHITE, Ui.STRONG);
 			Fx.restore(opacity);
 			g.pose().popMatrix();
@@ -332,7 +347,7 @@ final class HudExtras {
 				if (!st.isEmpty()) NoctenHud.item(g, mc, st, -8, -9, 1, ItemOverlay.Shape.CREST);
 				if (showTab(row, st)) {
 					// never squeezed: at 854x480 a 16-gu "100%" read as "1C0%". The tab grows to its text instead.
-					String label = Math.max(1, Math.round(remaining(st) * 100)) + "%";
+					String label = Ui.percent((int) Math.max(1, Math.round(remaining(st) * 100)));
 					float k = 0.8f, lw = Ui.width(label, Ui.STRONG, k), tw = Math.max(20, lw + 6);
 					int level = Durability.level(remaining(st));
 					int ink = Ui.alpha(Ui.highContrast() || level == Durability.CRIT ? 255 : 217, wearColor(c, level));
@@ -641,14 +656,23 @@ final class HudExtras {
 		Ui.spriteF(g, "caret", (float) cxg - 2.8f, 2.8f, 5.6f, 5.6f, Ui.solid(c.highlight()));
 		g.pose().popMatrix();
 		if (marks > 0) compassMarkers(g, cxg, u);
-		String xyz = p.blockPosition().getX() + "   " + p.blockPosition().getY() + "   " + p.blockPosition().getZ();
+		String xyz = coordinates(p.getBlockX(), p.getBlockY(), p.getBlockZ());
 		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
 		// the block ends under the coordinates, or under the focused marker's name and distance
 		WorldEntryTitle.compassFloor = (float) ((markerLabel ? 40 : 31.5) + NoctenState.offsets().get("compass").dy());
 	}
 
+	private static int xyzX = Integer.MIN_VALUE, xyzY, xyzZ;
+	private static String xyzText = "";
+
+	/** The coordinates line, rebuilt only when the block position changes. */
+	private static String coordinates(int x, int y, int z) {
+		if (x != xyzX || y != xyzY || z != xyzZ) { xyzX = x; xyzY = y; xyzZ = z; xyzText = x + "   " + y + "   " + z; }
+		return xyzText;
+	}
+
 	private static void criticalNumber(GuiGraphicsExtractor g, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u) {
-		String hpText = Integer.toString((int) Math.ceil(p.getHealth()));
+		String hpText = Ui.num((int) Math.ceil(p.getHealth()));
 		NoctenHud.text(g, hpText, cx / u + lay.heartsLeft() - 1 - Ui.width(hpText, Ui.STRONG, 1.16f), lay.rowY(lay.slotX(1)) - 5, 1.16f, Ui.solid(c.dangerText()), u);
 	}
 
@@ -853,7 +877,7 @@ final class HudExtras {
 			}
 			if (markCount[m] > 1) {
 				Ui.diamondRing(g, x, 10.5f, 7, Ui.alpha(a, markRgb[m]));
-				Ui.text(g, Integer.toString(markCount[m]), x + 4.4f, 12.6f, 0.7f, Ui.alpha(a, Ui.WHITE), Ui.STRONG, true);
+				Ui.text(g, Ui.num(markCount[m]), x + 4.4f, 12.6f, 0.7f, Ui.alpha(a, Ui.WHITE), Ui.STRONG, true);
 			}
 			Ui.diamond(g, x, 13.5f, 8.4f, Ui.alpha(Ui.shade(0.6f) * a, c.shadow()));
 			Ui.diamond(g, x, 13.5f, m == focus ? 6.8f : 6.2f, Ui.alpha(a, markRgb[m]));

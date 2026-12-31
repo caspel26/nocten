@@ -58,6 +58,7 @@ final class WorldEntryTitle {
 	private WeakReference<Level> previous = new WeakReference<>(null);
 	private String key, name, caption, title;
 	private float[] advance = new float[0];
+	private Object lastBiome;
 	private Kind kind;
 	private boolean night, rain, thunder;
 	private long start;
@@ -91,8 +92,12 @@ final class WorldEntryTitle {
 		var pos = player.blockPosition();
 		if (level == null || !level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return null;
 		var biome = level.getBiome(pos);
-		String current = biome.getRegisteredName();
-		if (previous.get() != level || !current.equals(key)) {
+		// the registered name is built as a new String on every call: compare the holder first (the same biome is the
+		// same holder), and only look at the name when it changed
+		boolean sameLevel = previous.get() == level;
+		String current = sameLevel && biome == lastBiome ? key : biome.getRegisteredName();
+		lastBiome = biome;
+		if (!sameLevel || !current.equals(key)) {
 			previous = new WeakReference<>(level);
 			key = current;
 			Identifier id = Identifier.parse(key);

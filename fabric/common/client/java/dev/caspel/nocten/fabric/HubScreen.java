@@ -33,10 +33,22 @@ public final class HubScreen extends Canvas {
 	}
 
 	/**
-	 * The rail at x = 23, the icon column centred at {@link #ICON_X} and the entries' text at {@link #TEXT_X}: every row,
-	 * with or without an icon, keeps the same left edge.
+	 * The compact rail (owner feedback: the first rail was a big list filling more than half the window). The thread at
+	 * x = 23, the icon column centred at {@link #ICON_X}, the entries' text at {@link #TEXT_X} and their values
+	 * right-aligned, small and dim, at the end of a {@link #BAND_W}-gu band: a launcher's side panel, not a list. Sizes
+	 * are in gu, and a Nocten screen is always 360 gu tall (Canvas), so the rail follows the window's height and never the
+	 * GUI scale: GUI scale 4 at 1080p draws it exactly as GUI scale 2 does. From the first row to Save and quit it takes
+	 * about 44% of the window's height. Main labels are 0.82 (61% of the first rail's 1.34), rows {@link #ROW} gu apart
+	 * (1.5 x their text height).
 	 */
-	private static final float RAIL_X = 23, ICON_X = 34, TEXT_X = 46, BAND_W = 167, ICON = 12, SMALL_ICON = 10, SMALL_TEXT = 17;
+	private static final float RAIL_X = 23, ICON_X = 33, TEXT_X = 42, BAND_W = 138, ICON = 9, SMALL_ICON = 8, SMALL_TEXT = 12;
+	/** Type: Back to game, the main entries, their values, the small links. */
+	private static final float BACK_K = 0.88f, MAIN_K = 0.82f, HINT_K = 0.7f, SMALL_K = 0.74f;
+	/** Row pitch of the main entries and of the link grid, and the gaps between the groups. */
+	private static final float ROW = 9.4f, SMALL_ROW = 9f, FIRST_Y = 33, AFTER_BACK = 15, BEFORE_GRID = 13, BEFORE_END = 14;
+	/** Animation keys per row, made once (a key built per row per frame was garbage for nothing). */
+	private static final String[] LIT = new String[64], SMALL_LIT = new String[64];
+	static { for (int i = 0; i < LIT.length; i++) { LIT[i] = "lit" + i; SMALL_LIT[i] = "small" + i; } }
 	private static final List<String> SOCIAL = List.of("menu.other_players", "menu.shareToLan", "menu.playerReporting",
 		"menu.server_links", "menu.friends", "gui.socialInteractions.title");
 	private final PauseScreen vanilla;
@@ -48,6 +60,8 @@ public final class HubScreen extends Canvas {
 	private final List<Float> rows = new ArrayList<>();
 	/** Where each entry's text (with its hint) ends this frame, in gu (the description stands just after it). */
 	private float[] rowEnd = new float[32];
+	/** Each entry's value this frame (read once per frame, for the row and for narration). */
+	private String[] hints = new String[32];
 	private int selected;
 	private double diamondY = -1, diamondV;
 	/** When the focused entry last changed (descriptions appear after 350 ms, audit #36). */
@@ -286,7 +300,6 @@ public final class HubScreen extends Canvas {
 	}
 
 	private void paintRail(GuiGraphicsExtractor g) {
-		var c = Ui.colors();
 		layout();
 		rail(g, part(0));
 		boolean travel = Fx.travel();
@@ -297,8 +310,7 @@ public final class HubScreen extends Canvas {
 		}
 		if (group != null) {
 			float prev = Fx.fade(part(1));
-			Ui.railTitle(g, group, TEXT_X, 13, RAIL_X);
-			Ui.hairline(g, TEXT_X, 28, BAND_W - 16);
+			groupTitle(g, group);
 			Fx.restore(prev);
 		}
 		if (inWorld() && group == null) status(g, part(1));
@@ -318,8 +330,9 @@ public final class HubScreen extends Canvas {
 		float bandY = (float) diamondY;
 		float slide = exiting && travel ? -12 * (float) Ease.inCubic(exitP) : 0;
 		float mainLight = anim("mainLight", cur.kind() != Kind.SMALL ? 1 : 0, 200, false) * (exiting ? 1 : reveal(0, 140, 0, 260));
-		Ui.backlight(g, RAIL_X + 0.5f, bandY, BAND_W + 20, 22, mainLight * part(1 + selected));
-		if (rowEnd.length < items.size()) rowEnd = new float[items.size()];
+		Ui.backlight(g, RAIL_X + 0.5f, bandY, BAND_W + 8, ROW + 2.6f, mainLight * part(1 + selected));
+		if (rowEnd.length < items.size()) { rowEnd = new float[items.size()]; hints = new String[items.size()]; }
+		float valueRight = RAIL_X + BAND_W - 4;
 		for (int i = 0; i < items.size(); i++) {
 			Item it = items.get(i);
 			Ui.Rect b = boxes.get(i);
@@ -327,58 +340,95 @@ public final class HubScreen extends Canvas {
 			float cy = rows.get(i);
 			float in = part(1 + i);
 			float prev = Fx.fade(in);
-			float dx = (travel ? (1 - in) * -14 : 0) + slide;
+			float dx = (travel ? (1 - in) * -10 : 0) + slide;
+			String hint = hints[i] = it.hint().get();
 			if (it.kind() == Kind.END && i > 0) // a restrained separator before leaving the world
-				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - 14.5f, 150, Ui.highContrast() ? 1 : 0.6f, Ui.separator());
+				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - BEFORE_END / 2 - 0.5f, BAND_W - 20, Ui.highContrast() ? 1 : 0.6f, Ui.separator());
 			// hierarchy (audit #36): inactive entries at 82%, the focused one white over 140 ms
-			float lit = anim("lit" + i, on ? 1 : 0, 140, true);
+			float lit = anim(i < LIT.length ? LIT[i] : "lit" + i, on ? 1 : 0, 140, true);
+			int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
 			if (it.kind() != Kind.SMALL) {
 				float x = TEXT_X + dx;
-				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
+				boolean back = i == 0;
 				if (it.label().equals("Mod list")) col = Ui.WHITE;
-				float k = it.kind() == Kind.END ? Ui.H1 : MAIN_K;
-				Ui.glyph(g, iconFor(it.label()), ICON_X - ICON / 2 + dx, cy - 0.4f, ICON, lit, it.enabled());
-				float w = Ui.text(g, it.label(), x, cy - 6.2f * k / Ui.H1, k, col, Ui.TITLE);
-				String hint = it.hint().get();
-				float end = x + w;
-				if ("Esc".equals(hint)) end = Ui.keycap(g, x + w + 6, cy - 3.4f, hint, null) - 3; // a key, as everywhere else
-				else if (group != null && hint != null) end = x + w + 6 + Ui.chip(g, hint, x + w + 6, cy, Math.max(32, W - x - w - 16), false);
-				else if (hint != null) end = x + w + 6 + Ui.text(g, hint, x + w + 6, cy - 3.0f, Ui.BODY, it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : it.label().equals("Mod list") ? Ui.faint() : Ui.dim(), Ui.STRONG);
-				rowEnd[i] = end;
+				float k = back ? BACK_K : MAIN_K;
+				Ui.glyph(g, iconFor(it.label()), ICON_X - ICON / 2 + dx, cy - 0.2f, ICON, lit, it.enabled());
+				// the cap line sits so the caps are centred on the row (cap height 0.7 em of the 9.5-unit face)
+				Ui.text(g, it.label(), x, capTop(cy, k), k, col, Ui.TITLE);
+				if ("Esc".equals(hint)) smallKey(g, valueRight + dx, cy, hint);
+				else if (hint != null) {
+					// the value: small and dim at the end of the band, a little brighter on the focused row; never over the label
+					float room = valueRight - (x + Ui.width(it.label(), Ui.TITLE, k) + 8);
+					String v = Ui.fitLabel(hint, Ui.STRONG, HINT_K, room);
+					int vc = it.label().equals("Pulse") && Pulse.hasNew() ? Ui.link() : Ui.alpha(0.78f + 0.22f * lit, Ui.dim());
+					Ui.textRight(g, v, valueRight + dx, capTop(cy, HINT_K), HINT_K, vc, Ui.STRONG);
+				}
+				if (back && group == null) Ui.hairline(g, TEXT_X + dx, cy + AFTER_BACK / 2 + 0.2f, BAND_W - TEXT_X + RAIL_X - 4);
+				rowEnd[i] = RAIL_X + BAND_W;
 			} else {
-				int col = !it.enabled() ? Ui.faint() : Ui.alpha(0.82f + 0.18f * lit, 0xFFFFFF);
-				float sl = anim("small" + i, on ? 1 : 0, 180, false);
-				Ui.backlight(g, b.x() + 2 + dx, cy, b.w() + 10, 15, sl);
-				Ui.glyph(g, iconFor(it.label()), b.x() + 2 + dx, cy - 0.2f, SMALL_ICON, lit, it.enabled());
-				Ui.text(g, it.label(), b.x() + 2 + SMALL_TEXT + dx, cy - 4f, Ui.BODY, col, Ui.STRONG);
+				float sl = anim(i < SMALL_LIT.length ? SMALL_LIT[i] : "small" + i, on ? 1 : 0, 180, false);
+				Ui.backlight(g, b.x() + 1 + dx, cy, b.w() + 6, SMALL_ROW + 1.5f, sl);
+				Ui.glyph(g, iconFor(it.label()), b.x() + 2 + dx, cy - 0.1f, SMALL_ICON, lit, it.enabled());
+				Ui.text(g, it.label(), b.x() + 2 + SMALL_TEXT + dx, capTop(cy, SMALL_K), SMALL_K, col, Ui.STRONG);
 				rowEnd[i] = b.x() + b.w();
 			}
 			Fx.restore(prev);
 		}
-		// The focused entry, explained after 350 ms (audit #36), under the last entry.
+		// The focused entry, explained after 350 ms (audit #36), beside its row.
 		String about = ABOUT.get(items.get(selected).label());
 		long held = Fx.millis() - focusSince;
 		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty() && !exiting) {
 			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / 160f);
-			// beside the focused row, 12 gu after its text, its node level with the row (it pointed at the sky)
-			float fx = rowEnd[selected] + 12 + (Fx.travel() ? (1 - a) * 3 : 0);
+			// beside the focused row, 8 gu after the band, its node level with the row
+			float fx = rowEnd[selected] + 8 + (Fx.travel() ? (1 - a) * 3 : 0);
 			float prevA = Fx.fade(a);
 			Ui.tooltipBeside(g, about, fx, rows.get(selected), 170, 1f, W);
 			Fx.restore(prevA);
 		}
-		if (!exiting) narrateFocus(items.get(selected).label() + (items.get(selected).hint().get() == null ? "" : ", " + items.get(selected).hint().get()));
+		if (!exiting) {
+			String h = hints[selected];
+			if (selected != narratedSel || !java.util.Objects.equals(h, narratedHint)) { // the text is built only when it changes
+				narratedSel = selected;
+				narratedHint = h;
+				narrateFocus(items.get(selected).label() + (h == null ? "" : ", " + h));
+			}
+		}
 		if (NoctenState.lastError() != null) {
 			Ui.protect(g, TEXT_X, H - 30, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, NoctenState.lastError(), TEXT_X, H - 30, Ui.SMALL, Ui.dangerText(), Ui.STRONG);
 		}
 	}
 
-	/** Main entries in the rail: a little larger than body titles, so the menu reads at a glance. */
-	private static final float MAIN_K = Ui.ENTRY;
+	/**
+	 * Where to draw text of size {@code k} so its capitals are centred on {@code cy}: a Nocten face's caps start about
+	 * 1.75 units under the draw position and are 6.65 units tall, so the centre is 5.05 units down (at the legible size).
+	 */
+	private static float capTop(float cy, float k) { return cy - 5.05f * Ui.legible(k); }
+
+	private int narratedSel = -1;
+	private String narratedHint;
+
+	/** A small key cap, right-aligned at {@code right} and centred on the row: "Esc" on Back to game. */
+	private static void smallKey(GuiGraphicsExtractor g, float right, float cy, String key) {
+		float k = 0.66f, lk = Ui.legible(k), kw = Ui.width(key, Ui.STRONG, k) + 5, h = 6.65f * lk + 4.4f;
+		Ui.spriteN(g, "pill", right - kw, cy - h / 2, kw, h, Ui.alpha(Ui.highContrast() ? 255 : 0xC8, Ui.mix(Ui.glassFill(), Ui.accent(), Ui.light() ? 0.1f : 0.18f)));
+		Ui.text(g, key, right - kw + 2.5f, capTop(cy, k), k, Ui.alpha(0.9f, Ui.fg()), Ui.STRONG);
+	}
+
+	/** Social / Other mods: the group's name on the thread, small, with a hairline under it. */
+	private static void groupTitle(GuiGraphicsExtractor g, String title) {
+		float cy = 17;
+		Ui.diamond(g, RAIL_X, cy, 8, Ui.solid(Ui.glassFill()));
+		Ui.diamondRing(g, RAIL_X, cy, 8, Ui.focusColor());
+		Ui.diamond(g, RAIL_X, cy, 3.4f, Ui.link());
+		Ui.text(g, title, TEXT_X, capTop(cy, 1f), 1f, Ui.ink(), Ui.TITLE);
+		Ui.hairline(g, TEXT_X, 26, BAND_W - TEXT_X + RAIL_X - 4);
+	}
 
 	/**
 	 * A quiet line of world status above the entries: the day and time, the weather and how long this session has run.
-	 * Character without clutter: the theme and profile are already on their entries.
+	 * Character without clutter: the theme and profile are already on their entries. The text is rebuilt only when one
+	 * of its parts changes (it used a String.format every frame).
 	 */
 	private void status(GuiGraphicsExtractor g, float a) {
 		var mc = Minecraft.getInstance();
@@ -386,45 +436,50 @@ public final class HubScreen extends Canvas {
 		long t = mc.level.getOverworldClockTime();
 		long day = t / 24000 + 1, tod = Math.floorMod(t, 24000L);
 		int hh = (int) ((tod / 1000 + 6) % 24), mm = (int) (tod % 1000 * 60 / 1000);
-		String weather = mc.level.isThundering() ? "Storm" : mc.level.isRaining() ? "Rain" : "Clear";
-		long mins = Math.max(0, (System.currentTimeMillis() - NoctenState.sessionStart()) / 60000);
-		String session = NoctenState.sessionStart() <= 0 ? null : mins < 1 ? "Just started" : mins < 60 ? mins + " min" : (mins / 60) + " h " + (mins % 60) + " min";
-		String line = "Day " + day + "  ·  " + String.format(java.util.Locale.ROOT, "%02d:%02d", hh, mm) + "  ·  " + weather
-			+ (session == null ? "" : "  ·  " + session);
+		int weather = mc.level.isThundering() ? 2 : mc.level.isRaining() ? 1 : 0;
+		long mins = NoctenState.sessionStart() <= 0 ? -1 : Math.max(0, (System.currentTimeMillis() - NoctenState.sessionStart()) / 60000);
+		long key = ((day * 1440 + hh * 60 + mm) * 4 + weather) * 100_000 + (mins + 1);
+		if (key != statusKey || statusLine == null) {
+			statusKey = key;
+			String session = mins < 0 ? null : mins < 1 ? "Just started" : mins < 60 ? mins + " min" : (mins / 60) + " h " + (mins % 60) + " min";
+			statusLine = "Day " + day + "  ·  " + (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm + "  ·  "
+				+ (weather == 2 ? "Storm" : weather == 1 ? "Rain" : "Clear") + (session == null ? "" : "  ·  " + session);
+		}
 		float prev = Fx.fade(a * 0.95f);
-		Ui.diamond(g, ICON_X, 16.2f, 4.5f, Ui.solid(Ui.colors().structure()));
-		Ui.text(g, line, TEXT_X, 12.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		Ui.diamond(g, ICON_X, 15.2f, 3.6f, Ui.solid(Ui.colors().structure()));
+		Ui.text(g, statusLine, TEXT_X, capTop(15.2f, 0.74f), 0.74f, Ui.dim(), Ui.STRONG);
 		Fx.restore(prev);
 	}
 
-	/** Row centres and hit boxes, top to bottom, as in ui/02 (main rows a little taller for the larger type). */
+	private long statusKey = Long.MIN_VALUE;
+	private String statusLine;
+
+	/** Row centres and hit boxes, top to bottom: Back to game, the main entries, the link grid, then Save and quit. */
 	private void layout() {
 		boxes.clear();
 		rows.clear();
-		float y = 40;
+		float y = group != null ? 40 : FIRST_Y;
 		Kind prev = null;
-		boolean first = true;
-		// the small links stand in a fixed grid of two columns (they wrapped 3 / 1 / 2), the second column after the
-		// widest link of the first
+		// the small links stand in a fixed grid of two columns, the second column after the widest link of the first
 		float start = ICON_X - SMALL_ICON / 2, col = 0;
 		int k = 0;
-		for (Item it : items) if (it.kind() == Kind.SMALL && k++ % 2 == 0) col = Math.max(col, SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4);
+		for (Item it : items) if (it.kind() == Kind.SMALL && k++ % 2 == 0) col = Math.max(col, SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, SMALL_K) + 4);
 		k = 0;
-		for (Item it : items) {
+		for (int i = 0; i < items.size(); i++) {
+			Item it = items.get(i);
 			if (it.kind() == Kind.SMALL) {
-				float w = SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, Ui.BODY) + 4;
-				if (prev != Kind.SMALL) { y += 24.5f; k = 0; }
-				else if (k % 2 == 0) y += 15;
-				float x = start + (k % 2 == 0 ? 0 : col + 10);
-				boxes.add(new Ui.Rect(x - 2, y - 7, w, 14));
+				float w = SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, SMALL_K) + 4;
+				if (prev != Kind.SMALL) { y += BEFORE_GRID; k = 0; }
+				else if (k % 2 == 0) y += SMALL_ROW;
+				float x = start + (k % 2 == 0 ? 0 : col + 8);
+				boxes.add(new Ui.Rect(x - 2, y - SMALL_ROW / 2, w, SMALL_ROW));
 				k++;
 			} else {
-				if (!first) y += prev == null ? 0 : prev == Kind.SMALL ? 25.5f : (items.indexOf(it) == 1 ? 26.5f : 20.5f);
-				boxes.add(new Ui.Rect(RAIL_X, y - 10, BAND_W, 20));
+				if (i > 0) y += prev == Kind.SMALL ? BEFORE_END : i == 1 && group == null ? AFTER_BACK : it.kind() == Kind.END ? BEFORE_END : ROW;
+				boxes.add(new Ui.Rect(RAIL_X, y - ROW / 2, BAND_W, ROW));
 			}
 			rows.add(y);
 			prev = it.kind();
-			first = false;
 		}
 	}
 

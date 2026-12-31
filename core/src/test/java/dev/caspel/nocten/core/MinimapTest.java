@@ -410,6 +410,20 @@ class MinimapTest {
 		assertTrue(sq[n + 4] > mask[n + 4], "a rounded square covers more than the circle near its corners");
 	}
 
+	@Test void repaintOnlyWhenTheViewMovesAQuarterPixel() {
+		int n = 204;
+		double bpp = 1 / 3.0;
+		assertFalse(MapRaster.needsRepaint(0, 0, 0, bpp, n), "standing still");
+		assertFalse(MapRaster.needsRepaint(0.03, -0.02, 0, bpp, n), "one frame of walking at 144 fps is under a quarter pixel");
+		assertTrue(MapRaster.needsRepaint(0.1, 0, 0, bpp, n), "0.3 px");
+		assertTrue(MapRaster.needsRepaint(0, -0.1, 0, bpp, n));
+		// a turn moves the rim most: 0.1 degree at 102 px radius is 0.18 px, 0.2 degree is 0.36 px
+		assertFalse(MapRaster.needsRepaint(0, 0, 0.1, bpp, n));
+		assertTrue(MapRaster.needsRepaint(0, 0, 0.2, bpp, n));
+		assertFalse(MapRaster.needsRepaint(0, 0, 359.9, bpp, n), "turns wrap round");
+		assertTrue(MapRaster.needsRepaint(Double.NaN, 0, 0, bpp, n), "no picture yet");
+	}
+
 	/** The per-frame cost of painting the minimap picture, written down in docs/status.md. */
 	@Test void rasterCostIsSmall() {
 		MapCache c = new MapCache();

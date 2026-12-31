@@ -275,7 +275,7 @@ public final class NoctenState {
 		static dev.caspel.nocten.core.Themes.Colors colors(dev.caspel.nocten.core.Themes.Colors target) {
 			long now = Fx.millis();
 			if (to == null) { to = shown = from = target; return target; }
-			if (!target.equals(to)) {
+			if (target != to && !target.equals(to)) { // identity first: called by every colour lookup, many times a frame
 				boolean continuous = now - lastChange < 120;
 				from = continuous ? target : current(now);
 				to = target;
@@ -407,4 +407,13 @@ public final class NoctenState {
 	public static double[] hudSections() { return NoctenHud.sectionMillis(); }
 
 	public static long[] hudWall() { return NoctenHud.extractionWall(); }
+
+	/** Sorted bytes allocated per HUD extraction while profiling, when the test supplied a probe. */
+	public static long[] hudAlloc() { return NoctenHud.extractionAlloc(); }
+
+	/** Test hook: a probe returning the render thread's allocated bytes so far (null: off). */
+	public static void hudAllocProbe(java.util.function.LongSupplier probe) { NoctenHud.allocProbe(probe); }
+
+	/** Text-run cache lookups and misses since start (Ui.run), for the profile. */
+	public static long[] textRuns() { return new long[] {Ui.runHits, Ui.runMisses}; }
 }

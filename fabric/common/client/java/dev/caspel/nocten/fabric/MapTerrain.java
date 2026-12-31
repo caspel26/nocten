@@ -48,7 +48,7 @@ final class MapTerrain {
 	/** Time the scanner may spend per frame. */
 	static final long BUDGET_NS = 300_000;
 	/** A scanned chunk is looked at again after this long (shorter under a ceiling, where the player's height matters). */
-	static final long STALE_MS = 6000, STALE_CEILING_MS = 2500;
+	static final long STALE_MS = 15000, STALE_CEILING_MS = 2500; // block changes mark their chunk at once (ClientLevelMixin): the pass is a safety net
 	static final int CAVE_DEPTH = 6; // the cave view shows the floor from the feet down this far
 	static final int RADIUS = 7; // 15 chunks across: fits the 16-chunk cache window, so no chunk evicts another
 
@@ -251,7 +251,10 @@ final class MapTerrain {
 		if (failed) { grid(g, x, y, size, px, pz, yaw, northUp, square, blocksPerGu, tint); return; }
 		if (northUp) yaw = 180; // only the player arrow turns
 		double bpp = blocksPerGu * size / n;
-		boolean changed = px != lastX || pz != lastZ || yaw != lastYaw || bpp != lastBpp || northUp != lastNorth || cache.version() != lastVersion;
+		// the camera moves a little every frame while walking or turning: repaint (and upload) only once the picture would
+		// shift by a quarter pixel, or when the zoom, the orientation or the remembered ground changed
+		boolean changed = bpp != lastBpp || northUp != lastNorth || cache.version() != lastVersion
+			|| MapRaster.needsRepaint(px - lastX, pz - lastZ, yaw - lastYaw, bpp, n);
 		if (changed && frame != paintedFrame) {
 			long t0 = System.nanoTime();
 			MapRaster.render(cache, n, px, pz, yaw, northUp, bpp, mask, pixels);

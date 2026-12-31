@@ -91,8 +91,8 @@ final class StatusRows {
 	/** Above the hearts, composed after gear even if a Studio offset puts a crest here. */
 	static void readout(GuiGraphicsExtractor g, Player p, HotbarLayout lay, int cx, double u) {
 		float abs = p.getAbsorptionAmount();
-		String hp = p.getMaxHealth() > 20 && !HudExtras.critical(p) ? fmt(shownHp) + " / " + fmt(p.getMaxHealth()) : "";
-		String gold = abs > 20 ? "+" + fmt(abs) : "";
+		String hp = p.getMaxHealth() > 20 && !HudExtras.critical(p) ? hpText(shownHp, p.getMaxHealth()) : "";
+		String gold = abs > 20 ? goldText(abs) : "";
 		if (hp.isEmpty() && gold.isEmpty()) return;
 		float k = Math.min(0.86f, 76 / Math.max(1, Ui.width(hp, Ui.STRONG) + Ui.width(gold, Ui.STRONG)));
 		double y = lay.heartY(0) - (abs > 0 ? 22 : 14);
@@ -100,10 +100,25 @@ final class StatusRows {
 		if (!gold.isEmpty()) NoctenHud.text(g, gold, cx / u + lay.heartX(9) + 4 - Ui.width(gold, Ui.STRONG, k), y, k, Ui.solid(0xFFD86B), u);
 	}
 
+	private static float hpA = Float.NaN, hpB = Float.NaN, goldV = Float.NaN;
+	private static String hpS = "", goldS = "";
+
+	/** "hp / max", rebuilt only when either number changes (the readout used to build it every frame). */
+	private static String hpText(float hp, float max) {
+		if (hp != hpA || max != hpB) { hpA = hp; hpB = max; hpS = fmt(hp) + " / " + fmt(max); }
+		return hpS;
+	}
+
+	private static String goldText(float abs) {
+		if (abs != goldV) { goldV = abs; goldS = "+" + fmt(abs); }
+		return goldS;
+	}
+
 	private static String fmt(float v) {
 		return Math.abs(v - Math.round(v)) < 0.05 ? Integer.toString(Math.round(v)) : String.format(Locale.ROOT, "%.1f", v);
 	}
 
+	private static final java.util.Map<String, String> HUD_SPRITES = new java.util.HashMap<>();
 	private static final String[] FOOD_FULL = {"food_full", "food_full_half"}, FOOD_LOW = {"food_low", "food_low_half"};
 	private static final java.util.Map<String, String[]> HEART_IDS = new java.util.HashMap<>();
 	/** {full, half} sprite names for a heart kind, built once per kind. */
@@ -132,7 +147,7 @@ final class StatusRows {
 		g.pose().pushMatrix();
 		g.pose().translate((float) x, (float) y);
 		g.pose().scale((float) u, (float) u);
-		Ui.sprite(g, "hud/" + name, 0, 0, 9, 9, argb);
+		Ui.sprite(g, HUD_SPRITES.computeIfAbsent(name, n -> "hud/" + n), 0, 0, 9, 9, argb); // no string built per heart per frame
 		g.pose().popMatrix();
 	}
 }

@@ -58,4 +58,21 @@ public final class MapRaster {
 			}
 		}
 	}
+
+	/** The smallest shift, in pixels, that makes the picture worth painting again (see {@link #needsRepaint}). */
+	public static final double REPAINT_PX = 0.25;
+
+	/**
+	 * Whether the view moved far enough since the last picture to paint it again: the centre shifted, or the rim turned,
+	 * by at least {@link #REPAINT_PX} of a pixel. Below that the nearest-block picture is the same to the eye, so a
+	 * player walking at 144 fps costs a repaint and a texture upload every few frames instead of every frame.
+	 * {@code dYaw} in degrees (any range; it is wrapped); {@code n} the picture's width in pixels.
+	 */
+	public static boolean needsRepaint(double dx, double dz, double dYaw, double blocksPerPixel, int n) {
+		if (Double.isNaN(dx) || Double.isNaN(dz) || Double.isNaN(dYaw) || blocksPerPixel <= 0) return true;
+		double moved = Math.max(Math.abs(dx), Math.abs(dz)) / blocksPerPixel;
+		double turn = Math.abs(((dYaw % 360) + 540) % 360 - 180);
+		double rim = Math.toRadians(turn) * n / 2.0; // how far the picture's edge travels, in pixels
+		return moved >= REPAINT_PX || rim >= REPAINT_PX;
+	}
 }

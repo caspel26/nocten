@@ -35,6 +35,11 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
 		context.waitTicks(6);
 		context.takeScreenshot("res-" + tag + "-pause");
+		if ((w == 854 && h == 480) || (w == 2560 && h == 1440 && scale == 4)) { // the compact rail at the smallest and a large window
+			for (int i = 0; i < 4; i++) context.getInput().pressKey(InputConstants.KEY_DOWN);
+			context.waitTicks(12); // the focused entry's description appears after 350 ms
+			context.takeScreenshot("hub-compact-" + w + "x" + h);
+		}
 		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().focus(5));
 		context.waitTicks(16); // past the staggered entrance (about 700 ms)
 		context.takeScreenshot("res-" + tag + "-settings");
@@ -687,35 +692,64 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * CPU time inside Nocten's HUD extraction (the whole per-frame HUD: hotbar, thread, hearts, minimap, pennant), measured
-	 * with System.nanoTime around each frame in a real client: still HUD, then switching slots with lore. This is CPU time on
-	 * the render thread only; GPU time is not measured. The log line is quoted in docs/status.md.
+	 * with the thread CPU clock around each frame in a real client: still HUD, switching slots with lore, turning (the
+	 * minimap repaints), and hidden (recording mode: Nocten draws nothing, the baseline of its fixed cost). Also the bytes
+	 * the render thread allocates per extraction (com.sun.management, here in the test only) and the text-run cache's hit
+	 * rate. CPU time on the render thread only; GPU time is not measured. The game test runs in a virtual display with a
+	 * software-ish GPU, so absolute numbers are for comparing passes and builds, not for promising FPS on real machines.
+	 * The log lines are quoted in docs/status.md.
 	 */
 	private static void profile(ClientGameTestContext context) {
-		String[] names = {"still", "switching"};
+		String[] names = {"still", "switching", "turning", "hidden"};
 		context.waitTicks(400); // warm-up: let the JIT compile the HUD path before measuring steady state
-		for (int k = 0; k < 2; k++) {
+		context.runOnClient(c -> {
+			var bean = java.lang.management.ManagementFactory.getThreadMXBean();
+			if (bean instanceof com.sun.management.ThreadMXBean sun && sun.isThreadAllocatedMemorySupported()) {
+				sun.setThreadAllocatedMemoryEnabled(true);
+				dev.caspel.nocten.fabric.NoctenState.hudAllocProbe(sun::getCurrentThreadAllocatedBytes);
+			}
+		});
+		double[] meanCpu = new double[names.length];
+		for (int k = 0; k < names.length; k++) {
+			int pass = k;
+			if (k == 3) { context.runOnClient(c -> dev.caspel.nocten.fabric.HudSignals.recording(true)); context.waitTicks(10); }
 			long[] d0 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.drawCounts());
+			long[] r0 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.textRuns());
+			context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats()); // restart the minimap counters
 			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.profileHud(true));
 			for (int i = 0; i < 40; i++) {
-				if (k == 1) { int slot = i % 9; context.runOnClient(c -> c.player.getInventory().setSelectedSlot(slot)); }
-				context.waitTicks(6);
+				if (pass == 1) { int slot = i % 9; context.runOnClient(c -> c.player.getInventory().setSelectedSlot(slot)); }
+				if (pass == 2) {
+					for (int t = 0; t < 6; t++) { context.runOnClient(c -> c.player.setYRot(c.player.getYRot() + 1.5f)); context.waitTicks(1); }
+				} else context.waitTicks(6);
 			}
 			long[] us = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudCosts());
 			long[] wl = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudWall());
+			long[] al = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudAlloc());
 			double[] sec = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudSections());
 			long frames = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudFrames());
 			long[] d1 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.drawCounts());
+			long[] r1 = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.textRuns());
+			String map = context.computeOnClient(c -> dev.caspel.nocten.fabric.Waypoints.mapStats());
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.profileHud(false));
+			if (pass == 3) context.runOnClient(c -> dev.caspel.nocten.fabric.HudSignals.recording(false));
+			int n = us.length;
+			if (n == 0) { check(false, "the profile recorded no frames"); continue; }
+			meanCpu[k] = java.util.Arrays.stream(us).average().orElse(0) / 1e3;
 			System.out.printf("PROFILE calibration: 470 plain fills with a matrix push each cost %.3f ms on this machine%n", (Double) context.computeOnClient(c -> (Double) dev.caspel.nocten.fabric.NoctenState.hudBaseline()));
 			System.out.printf("PROFILE primitives %s per frame: fills %.0f, sprites %.0f, texts %.0f%n", names[k], (d1[0] - d0[0]) / (double) frames, (d1[1] - d0[1]) / (double) frames, (d1[2] - d0[2]) / (double) frames);
 			System.out.printf("PROFILE sections %s (mean ms per frame): thread %.3f, node+items %.3f, extras %.3f, nexus+pennant %.3f%n", names[k], sec[2], sec[3], sec[4], sec[5]);
-			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.profileHud(false));
-			int n = us.length;
-			if (n == 0) { check(false, "the profile recorded no frames"); continue; }
-			System.out.printf("PROFILE hud-extract %s: frames=%d cpu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms; wall p50=%.3f p95=%.3f max=%.3f ms%n", names[k], n,
-				us[n / 2] / 1e6, us[(int) (n * 0.95)] / 1e6, us[Math.min(n - 1, (int) (n * 0.99))] / 1e6, us[n - 1] / 1e6,
-				wl[n / 2] / 1e6, wl[(int) (n * 0.95)] / 1e6, wl[n - 1] / 1e6);
-			check(us[n / 2] < (k == 0 ? 6_000_000L : 9_000_000L), "median HUD extraction CPU time under the regression guard (" + us[n / 2] / 1e6 + " ms)"); // loose on purpose: a VM, not a benchmark rig
+			System.out.printf("PROFILE hud-extract %s: frames=%d cpu mean=%.1f p50=%.1f p95=%.1f p99=%.1f max=%.1f us; wall p50=%.1f p95=%.1f us%n", names[k], n,
+				meanCpu[k], us[n / 2] / 1e3, us[(int) (n * 0.95)] / 1e3, us[Math.min(n - 1, (int) (n * 0.99))] / 1e3, us[n - 1] / 1e3,
+				wl[n / 2] / 1e3, wl[(int) (n * 0.95)] / 1e3);
+			if (al.length > 0)
+				System.out.printf("PROFILE hud-alloc %s: mean=%.1f KB p95=%.1f KB per frame%n", names[k], java.util.Arrays.stream(al).average().orElse(0) / 1024.0, al[(int) (al.length * 0.95)] / 1024.0);
+			long hits = r1[0] - r0[0], misses = r1[1] - r0[1];
+			System.out.printf("PROFILE text-runs %s: %.1f lookups per frame, %.2f%% misses; minimap: %s%n", names[k], (hits + misses) / (double) frames, hits + misses == 0 ? 0 : 100.0 * misses / (hits + misses), map);
+			if (k < 2) check(us[n / 2] < (k == 0 ? 6_000_000L : 9_000_000L), "median HUD extraction CPU time under the regression guard (" + us[n / 2] / 1e6 + " ms)"); // loose on purpose: a VM, not a benchmark rig
 		}
+		System.out.printf("PROFILE nocten-hud on vs hidden: %.1f us vs %.1f us mean CPU per frame (difference %.1f us)%n", meanCpu[0], meanCpu[3], meanCpu[0] - meanCpu[3]);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudAllocProbe(null));
 	}
 
 	/** The three interactive steps with real keys and clicks (theme cards, layout and spacing, try it), then Skip (nothing changes). */
