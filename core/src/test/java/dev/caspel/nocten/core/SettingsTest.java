@@ -193,4 +193,45 @@ class SettingsTest {
 		assertEquals(Settings.HeldDurability.DAMAGED, legacy.heldDurability());
 		assertEquals(Settings.Clock.OFF, legacy.clock());
 	}
+
+	@Test void deathScreenAndChatStyleRoundTripAndDefaultWhenAbsent(@TempDir Path dir) throws IOException {
+		var defaults = Settings.defaults();
+		var f = defaults.active().features();
+		assertEquals(Settings.Skin.NOCTEN, f.deathScreen(), "the Nocten death screen is on by default");
+		assertEquals(Settings.Skin.NOCTEN, f.chatStyle(), "the Nocten chat style is on by default");
+		assertEquals(Settings.Skin.NOCTEN, f.withDeathScreen(null).deathScreen());
+		assertEquals(Settings.Skin.NOCTEN, f.withChatStyle(null).chatStyle());
+		// every other with* keeps them
+		var vanilla = f.withDeathScreen(Settings.Skin.VANILLA).withChatStyle(Settings.Skin.VANILLA);
+		assertEquals(Settings.Skin.VANILLA, vanilla.withCompass(false).withClock12h(true).withSize(3).deathScreen());
+		assertEquals(Settings.Skin.VANILLA, vanilla.withHeldDurability(Settings.HeldDurability.LOW).withMap(MapOptions.DEFAULT).chatStyle());
+		var file = dir.resolve("hud.properties");
+		var profiles = new java.util.HashMap<>(defaults.profiles());
+		for (var death : Settings.Skin.values()) for (var chat : Settings.Skin.values()) {
+			var features = f.withDeathScreen(death).withChatStyle(chat).withCompass(false);
+			profiles.put(Settings.EXPLORATION, defaults.active().withFeatures(features));
+			new Settings(Settings.EXPLORATION, profiles).save(file);
+			var loaded = Settings.load(file);
+			assertEquals(features, loaded.active().features());
+			assertEquals(Settings.Skin.NOCTEN, loaded.profiles().get(Settings.COMBAT).features().deathScreen(), "other profiles keep theirs");
+		}
+		// a file from before these settings (no keys) reads Nocten for both; a damaged value too; the rest stays
+		String saved = Files.readString(file).replaceAll("(?m)^profile\\.[a-z]+\\.(deathScreen|chatStyle)=.*$", "");
+		assertFalse(saved.contains("deathScreen") || saved.contains("chatStyle"));
+		Files.writeString(file, saved);
+		var old = Settings.load(file).active().features();
+		assertEquals(Settings.Skin.NOCTEN, old.deathScreen());
+		assertEquals(Settings.Skin.NOCTEN, old.chatStyle());
+		assertFalse(old.compass());
+		Files.writeString(file, saved + "\nprofile.exploration.deathScreen=FANCY\nprofile.exploration.chatStyle=\n");
+		var broken = Settings.load(file).active().features();
+		assertEquals(Settings.Skin.NOCTEN, broken.deathScreen());
+		assertEquals(Settings.Skin.NOCTEN, broken.chatStyle());
+		// the 19-component constructor (before these settings) gives the defaults
+		var legacy = new Settings.Features(true, true, true, true, true, true, false, false, false, 0, true, true, MapOptions.DEFAULT,
+				HotbarLayout.Spacing.DEFAULT, HotbarLayout.EquipmentLayout.DEFAULT, Settings.WorldEntry.FULL,
+				Settings.HeldDurability.DEFAULT, Settings.Clock.DEFAULT, false);
+		assertEquals(Settings.Skin.NOCTEN, legacy.deathScreen());
+		assertEquals(Settings.Skin.NOCTEN, legacy.chatStyle());
+	}
 }

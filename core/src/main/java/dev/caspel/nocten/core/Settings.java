@@ -38,19 +38,28 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         public static final Clock DEFAULT = OFF;
     }
 
+    /** A vanilla screen Nocten can redraw (Settings > HUD > Death screen, Chat style): Nocten (the default) or the game's own. */
+    public enum Skin {
+        NOCTEN("Nocten"), VANILLA("Vanilla");
+        public final String label;
+        Skin(String label) { this.label = label; }
+        public static final Skin DEFAULT = NOCTEN;
+    }
+
     /**
      * Optional HUD elements. Every flag is a plain on/off preference; {@code size} is the HUD size in physical pixels
      * per design unit (0 = automatic, screen height / 360, otherwise 2, 3 or 4). {@code followWorld}: the accent leans
      * a little toward the time of day, the weather and the dimension. {@code damageDirection}: a short arc on the
      * screen edge toward what hit you. {@code heldDurability}, {@code clock} and {@code clock12h} came later: a file
-     * without them reads the defaults (When damaged, Off, 24-hour).
+     * without them reads the defaults (When damaged, Off, 24-hour); so did {@code deathScreen} and {@code chatStyle}
+     * (both Nocten when absent).
      */
     public record Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
                            boolean offhand, boolean biomeTitle, boolean fullEquipmentSet,
                            boolean performance, boolean strongSelection, int size,
                            boolean followWorld, boolean damageDirection, MapOptions map, HotbarLayout.Spacing spacing,
                            HotbarLayout.EquipmentLayout equipmentLayout, WorldEntry worldEntry,
-                           HeldDurability heldDurability, Clock clock, boolean clock12h) {
+                           HeldDurability heldDurability, Clock clock, boolean clock12h, Skin deathScreen, Skin chatStyle) {
         public static final Features DEFAULT = new Features(true, true, true, true, true, true, false, false, false, 0, true, true, MapOptions.DEFAULT, HotbarLayout.Spacing.DEFAULT, HotbarLayout.EquipmentLayout.DEFAULT);
 
         public Features {
@@ -61,6 +70,19 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             if (spacing == null) spacing = HotbarLayout.Spacing.DEFAULT;
             if (heldDurability == null) heldDurability = HeldDurability.DEFAULT;
             if (clock == null) clock = Clock.DEFAULT;
+            if (deathScreen == null) deathScreen = Skin.DEFAULT;
+            if (chatStyle == null) chatStyle = Skin.DEFAULT;
+        }
+
+        public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
+                           boolean offhand, boolean biomeTitle, boolean fullEquipmentSet,
+                           boolean performance, boolean strongSelection, int size,
+                           boolean followWorld, boolean damageDirection, MapOptions map, HotbarLayout.Spacing spacing,
+                           HotbarLayout.EquipmentLayout equipmentLayout, WorldEntry worldEntry,
+                           HeldDurability heldDurability, Clock clock, boolean clock12h) {
+            this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance,
+                    strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry,
+                    heldDurability, clock, clock12h, Skin.DEFAULT, Skin.DEFAULT);
         }
 
         public Features(boolean criticalBorders, boolean compass, boolean effects, boolean equipment,
@@ -113,30 +135,34 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
             this(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, false, false, 0);
         }
 
-        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withFollowWorld(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, v, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withDamageDirection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, v, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
+        public Features withCriticalBorders(boolean v) { return new Features(v, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withCompass(boolean v) { return new Features(criticalBorders, v, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withEffects(boolean v) { return new Features(criticalBorders, compass, v, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withEquipment(boolean v) { return new Features(criticalBorders, compass, effects, v, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withOffhand(boolean v) { return new Features(criticalBorders, compass, effects, equipment, v, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withBiomeTitle(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, v, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withFullEquipmentSet(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, v, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withPerformance(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, v, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withStrongSelection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, v, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withSize(int v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, v, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withFollowWorld(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, v, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withDamageDirection(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, v, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
         /** Minimap and waypoints (Settings > HUD). */
-        public Features withMap(MapOptions v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, v, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
+        public Features withMap(MapOptions v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, v, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
         /** Hotbar spacing (Settings > HUD). */
-        public Features withSpacing(HotbarLayout.Spacing v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, v, equipmentLayout, worldEntry, heldDurability, clock, clock12h); }
-        public Features withEquipmentLayout(HotbarLayout.EquipmentLayout v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, v, worldEntry, heldDurability, clock, clock12h); }
-        public Features withWorldEntry(WorldEntry v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, v, heldDurability, clock, clock12h); }
+        public Features withSpacing(HotbarLayout.Spacing v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, v, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withEquipmentLayout(HotbarLayout.EquipmentLayout v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, v, worldEntry, heldDurability, clock, clock12h, deathScreen, chatStyle); }
+        public Features withWorldEntry(WorldEntry v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, v, heldDurability, clock, clock12h, deathScreen, chatStyle); }
         /** Settings > HUD > Held item durability. */
-        public Features withHeldDurability(HeldDurability v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, v, clock, clock12h); }
+        public Features withHeldDurability(HeldDurability v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, v, clock, clock12h, deathScreen, chatStyle); }
         /** Settings > HUD > Clock. */
-        public Features withClock(Clock v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, v, clock12h); }
+        public Features withClock(Clock v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, v, clock12h, deathScreen, chatStyle); }
         /** Settings > HUD > Clock format: true for 12-hour (AM/PM), false for 24-hour. */
-        public Features withClock12h(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, v); }
+        /** Settings > HUD > Death screen: Nocten's redrawn death screen, or the game's own. */
+        public Features withDeathScreen(Skin v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, v, chatStyle); }
+        /** Settings > HUD > Chat style: Nocten's glass strips and input field, or the game's flat bars. */
+        public Features withChatStyle(Skin v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, clock12h, deathScreen, v); }
+        public Features withClock12h(boolean v) { return new Features(criticalBorders, compass, effects, equipment, offhand, biomeTitle, fullEquipmentSet, performance, strongSelection, size, followWorld, damageDirection, map, spacing, equipmentLayout, worldEntry, heldDurability, clock, v, deathScreen, chatStyle); }
     }
 
     /**
@@ -310,7 +336,9 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
                         enumValue(data, p + "worldEntry", defaults.features().worldEntry()),
                         enumValue(data, p + "heldDurability", defaults.features().heldDurability()),
                         enumValue(data, p + "clock", defaults.features().clock()),
-                        bool(data, p + "clock12h", defaults.features().clock12h())),
+                        bool(data, p + "clock12h", defaults.features().clock12h()),
+                        enumValue(data, p + "deathScreen", defaults.features().deathScreen()),
+                        enumValue(data, p + "chatStyle", defaults.features().chatStyle())),
                 ThemeStyle.read(data, p + "style.", theme));
     }
 
@@ -364,6 +392,8 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty(p + "heldDurability", f.heldDurability().name());
         data.setProperty(p + "clock", f.clock().name());
         data.setProperty(p + "clock12h", Boolean.toString(f.clock12h()));
+        data.setProperty(p + "deathScreen", f.deathScreen().name());
+        data.setProperty(p + "chatStyle", f.chatStyle().name());
         data.setProperty(p + "equipmentLayout", f.equipmentLayout().name());
         data.setProperty(p + "hotbarSpacing", f.spacing().name());
         MapOptions m = f.map();

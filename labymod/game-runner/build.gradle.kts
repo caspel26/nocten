@@ -6,7 +6,7 @@
 //   GuiMixin (pause menu -> Nocten rail)       -> mixins/MixinGui (also honours the LabyMod "Enabled" switch)
 //   FabricLoader                               -> LabyLoader
 //   NoctenScreen (26.3 shim)                   -> synced as NoctenScreenBase, extended by NoctenScreen
-//   NoctenInventoryScreen / NoctenCreativeScreen (26.3 shims) -> synced as they are (plain Minecraft)
+//   NoctenInventoryScreen / NoctenCreativeScreen / NoctenDeathScreen (26.3 shims) -> synced as they are (plain Minecraft)
 //   Container skins' 26.3 mixins (mixin/Container*Mixin, RecipeBookTintMixin) -> synced as they are (v26_3 mixin/*.java)
 // The files are copied into build/ at build time and never forked into src/.
 val noctenPackage = "dev.caspel.nocten.labymod.v26_3.client"
@@ -23,6 +23,8 @@ val syncNoctenClientV26_3 = tasks.register<Sync>("syncNoctenClientV26_3") {
         include("dev/caspel/nocten/fabric/mixin/*.java")
         // The Nocten inventory's 26.3 screen shims (vanilla InventoryScreen / CreativeModeInventoryScreen subclasses).
         include("dev/caspel/nocten/fabric/NoctenInventoryScreen.java", "dev/caspel/nocten/fabric/NoctenCreativeScreen.java")
+        // The Nocten death screen's 26.3 shim (a vanilla DeathScreen subclass).
+        include("dev/caspel/nocten/fabric/NoctenDeathScreen.java")
     }
     // Fabric's 26.3 Screen shim becomes the base of LabyMod's NoctenScreen (src/v26_3), which only adds a fix for
     // LabyMod's theme background.

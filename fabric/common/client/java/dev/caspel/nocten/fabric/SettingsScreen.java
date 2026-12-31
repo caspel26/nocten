@@ -62,6 +62,8 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Full armour set", "armor armour durability"),
 		Map.entry("Performance", "fps ping frames lag latency"),
 		Map.entry("Nocten inventory", "inventory crafting creative armour armor items backpack container slots recipe book chest barrel shulker furnace smoker blast hopper dispenser dropper grindstone brewing"),
+		Map.entry("Death screen", "death died dying die respawn game over hardcore spectate killed score title screen red"),
+		Map.entry("Chat style", "chat message messages input text box typing talk command commands suggestions autocomplete background bars"),
 		Map.entry("Status effects", "potions potion effects buffs debuffs timers time left duration beacon"),
 		Map.entry("Held item durability", "durability tool weapon pickaxe sword axe bow elytra shield damage broken break wear repair uses mending"),
 		Map.entry("Clock", "time day night hour sun moon bed sleep days counter"),
@@ -91,6 +93,7 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Add a waypoint", "waypoint map mark home"),
 		Map.entry("Minimap zoom", "map minimap zoom"));
 
+	private static final String[] SKINS = java.util.Arrays.stream(Settings.Skin.values()).map(v -> v.label).toArray(String[]::new);
 	private static final String[] SPACINGS = java.util.Arrays.stream(dev.caspel.nocten.core.HotbarLayout.Spacing.values()).map(v -> v.label).toArray(String[]::new);
 
 	/** Profile the changes apply to; null means every profile (the default, as in ui/08). */
@@ -149,6 +152,14 @@ public final class SettingsScreen extends Canvas {
 				+ "Every click, shortcut and recipe works as in the game. Off shows the vanilla screens. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::inventory, null, null, () -> ClientPrefs.inventory() ? "On" : "Off", null, null,
 			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
+		choice("HUD", "Death screen", "Nocten: the world dims behind a quiet thread, the cause and your score, and two glass actions, Respawn and "
+				+ "Title Screen. They wake after a second, as in the game, and work with the mouse or the arrows and Enter. "
+				+ "Hardcore, Spectate and the quit question behave exactly as in the game. Vanilla: the game's red screen.", "Nocten",
+			SKINS, () -> f().deathScreen().ordinal(), i -> feat(x -> x.withDeathScreen(Settings.Skin.values()[i])));
+		choice("HUD", "Chat style", "Nocten: chat lines on soft tinted glass with a thin thread down the left, the typing field as glass with the "
+				+ "focus ring, and command suggestions in the same glass. The text, colours, links, scrolling, trust markers and suggestions "
+				+ "stay the game's own. Vanilla: the game's black bars.", "Nocten",
+			SKINS, () -> f().chatStyle().ordinal(), i -> feat(x -> x.withChatStyle(Settings.Skin.values()[i])));
 		choice("HUD", "Equipment layout", "Ward, the default, is one diamond beside the hotbar: its four edges show your helmet, chestplate, leggings and boots, "
 				+ "the armour score sits inside, and the offhand has its own round medallion on the other side (both swap sides with Main Hand: Left). "
 				+ "Thread follows the curve. Split places a pair on each side. Square groups armour in two rows. "

@@ -239,6 +239,34 @@ Reference: `docs/design/inventory.md`, "Containers".
 
 Each work station is opened as vanilla opens it (a right click through `useItemOn`, or `MultiPlayerGameMode.interact` on the villager); the test asserts that the exact vanilla class opened and that `ContainerSkin.openKind()` reports it skinned, and checks the result of the real clicks (anvil and smithing results, the chosen recipe, pattern and trade, the beacon's levels, the crafter's disabled slot). The same scenario passes on Fabric 26.3. The anvil, enchanting table and villager trades were also opened in the LabyMod 26.3 dev client (automation bridge): skinned, the rename field typing and updating the cost, no mixin failures in the log; there the trade offers keep LabyMod's themed buttons.
 
+## Death screen and chat (2026-12-31)
+
+`NoctenClientGameTest.screens` (marker `nocten-screens-only` under `fabric/v26_x/build/`, read like the other
+`*-only` markers) ran alone on 26.4.1 and 26.3 and passed: `/kill` opens `NoctenDeathScreen` (still a vanilla
+`DeathScreen`); a click before the one-second delay does nothing; a click on Respawn respawns; Right focuses Title
+Screen, Enter opens vanilla's quit question (Nocten veil), its own Respawn answer respawns; Enter, Space and a click at
+854x480 respawn; `setScreen(null)` for a dead player builds the skinned screen too (no cause); with Death screen:
+Vanilla the exact vanilla class opens and its button respawns; T opens the chat, typed text is sent with Enter and
+comes back into the chat; `/t` shows vanilla's suggestions and Tab completes. Captures in
+`docs/assets/ingame/screens/` (26.4.1 unless named, 1920x1080 GUI scale 3 unless named):
+
+| File | What it shows |
+|---|---|
+| `death-screen.jpg`, `death-screen-26.3.jpg` | The Nocten death screen after the delay: tracked Grenze title, the thread and its hollow knot, the cause, the score, Respawn lit and Title Screen |
+| `death-screen-entrance.jpg` | 300 ms in: the veil arriving, the title rising, the thread drawing with the light at its head, actions not yet in |
+| `death-screen-hover.jpg`, `death-screen-keyboard.jpg` | The backlight under the pointer on Respawn; keyboard focus on Title Screen (backlight and the one ring) |
+| `death-screen-confirm.jpg` | Vanilla's quit question over the Nocten veil (instead of the red gradient) |
+| `death-screen-paper.jpg`, `death-screen-paper-high-contrast.jpg`, `death-screen-high-contrast.jpg`, `death-screen-ember.jpg` | Paper (pale sheet, ink), Paper with High contrast, High contrast, Ember |
+| `death-screen-854x480.jpg` | 854x480, GUI scale 2 |
+| `death-screen-hardcore.jpg` | The hardcore variant (the screen a hardcore world builds, constructed in the test): Game Over! in the danger tone, red thread and knot, Spectate World, a long cause wrapped onto two lines |
+| `death-screen-reduced-motion.jpg` | Reduced motion, 100 ms after death: no entrance, everything already there, actions still asleep |
+| `death-screen-vanilla.jpg` | Death screen: Vanilla, the game's own screen |
+| `chat-messages.jpg`, `chat-messages-854x480.jpg` | The HUD chat: a server `say`, a long message wrapped over three lines with a link, a client system message, a gold message, the player's own message; glass strips with the thread |
+| `chat-open.jpg`, `chat-open-854x480.jpg` | The chat open: the glass field with the focus ring, text being typed; at 854x480 with suggestions |
+| `chat-suggestions.jpg`, `chat-suggestions-26.3.jpg` | `/t`: vanilla's suggestion list in the same glass, teammsg selected |
+| `chat-open-high-contrast.jpg`, `chat-open-paper.jpg`, `chat-open-vanilla.jpg` | High contrast, Paper (the chat stays dark), and Chat style: Vanilla |
+| `labymod-death-screen.jpg`, `labymod-chat-suggestions.jpg` | The LabyMod 26.3 dev client (automation bridge screenshots, 930x966 window at GUI scale 2, stored at the bridge's scaled size): the death screen after `/kill`; the chat open with `/t` (Nocten field and suggestion list; the messages are LabyMod's own chat) |
+
 ## Third-party pack check (2026-12-30)
 
 `nocten-pack-only` is a marker file under `fabric/v26_4/build/` whose first line is the path of a resource pack zip. The

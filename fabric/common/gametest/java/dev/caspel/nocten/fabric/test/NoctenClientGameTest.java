@@ -1580,6 +1580,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.HudSignals.deathMarker().active(c.player.getX(), c.player.getY(), c.player.getZ(),
 			c.level.dimension().identifier().toString(), dev.caspel.nocten.fabric.Fx.millis())), "arriving dismisses the marker");
 		cmd(sp, "gamerule immediate_respawn false");
+		cmd(sp, "gamerule keep_inventory true"); // no dropped items floating in front of the captures
+		cmd(sp, "kill @e[type=item]");
 		context.setScreen(() -> null);
 		context.waitTicks(5);
 	}
@@ -2977,6 +2979,271 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+
+	// =====================================================================================================
+	// death screen and chat (marker nocten-screens-only)
+	// =====================================================================================================
+
+	private static dev.caspel.nocten.fabric.NoctenDeathScreen deathScreen(ClientGameTestContext context) {
+		return screen(context, dev.caspel.nocten.fabric.NoctenDeathScreen.class);
+	}
+
+	/** /kill, then waits for the death screen. */
+	private static void die(TestSingleplayerContext sp, ClientGameTestContext context) {
+		context.waitTicks(10); // a respawn that just finished settles first
+		for (int attempt = 0; attempt < 3; attempt++) {
+			cmd(sp, "kill @p");
+			for (int i = 0; i < 40 && !context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen); i++) context.waitTicks(2);
+			if (context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen)) return;
+			System.out.println("[nocten-test] /kill did not open a death screen (attempt " + attempt + "), screen " + screenName(context));
+		}
+		throw new AssertionError("/kill never opened a death screen, screen " + screenName(context));
+	}
+
+	private static boolean alive(ClientGameTestContext context) {
+		return context.computeOnClient(c -> c.player != null && c.player.isAlive() && !(c.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen));
+	}
+
+	private static void respawned(ClientGameTestContext context, String how) {
+		for (int i = 0; i < 100 && !context.computeOnClient(c -> c.player != null && c.player.isAlive() && c.gui.screen() == null); i++) context.waitTicks(2);
+		check(alive(context), how + " respawns the player, screen " + screenName(context));
+	}
+
+	private static void deathSetting(ClientGameTestContext context, dev.caspel.nocten.core.Settings.Skin v) {
+		prof(context, p -> p.withFeatures(p.features().withDeathScreen(v)));
+	}
+
+	private static void chatSetting(ClientGameTestContext context, dev.caspel.nocten.core.Settings.Skin v) {
+		prof(context, p -> p.withFeatures(p.features().withChatStyle(v)));
+	}
+
+	/** Every message text in the chat (through the visible-message filter, then the filter is set back to all). */
+	private static java.util.List<String> chatTexts(ClientGameTestContext context) {
+		return context.computeOnClient(c -> {
+			java.util.List<String> out = new java.util.ArrayList<>();
+			var chat = c.gui.hud.getChat();
+			chat.setVisibleMessageFilter(m -> { out.add(m.content().getString()); return true; });
+			chat.setVisibleMessageFilter(m -> true);
+			return out;
+		});
+	}
+
+	/** Esc until the chat is closed (the first Esc only closes an open suggestion list). */
+	private static void closeChat(ClientGameTestContext context) {
+		for (int i = 0; i < 3 && context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen); i++) {
+			context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+			context.waitTicks(2);
+		}
+	}
+
+	/** Opens the chat with T, empties the field (vanilla keeps an unsent draft) and types {@code text}. */
+	private static void openChat(ClientGameTestContext context, String text) {
+		context.getInput().pressKey(o -> o.keyChat);
+		context.waitTicks(3);
+		context.runOnClient(c -> {
+			if (c.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen cs)
+				for (var w : cs.children()) if (w instanceof net.minecraft.client.gui.components.EditBox e) e.setValue("");
+		});
+		if (!text.isEmpty()) context.getInput().typeChars(text);
+		context.waitTicks(6);
+	}
+
+	private static void screens(ClientGameTestContext context, TestSingleplayerContext sp) {
+		size(context, 1920, 1080, 3);
+		context.setScreen(() -> null);
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "gamerule show_death_messages true");
+		cmd(sp, "gamerule immediate_respawn false");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().deathScreen()) == dev.caspel.nocten.core.Settings.Skin.NOCTEN,
+			"the Nocten death screen is the default");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().chatStyle()) == dev.caspel.nocten.core.Settings.Skin.NOCTEN,
+			"the Nocten chat style is the default");
+
+		// ---- the death screen: /kill, then Respawn with the mouse ----
+		die(sp, context);
+		var ds = deathScreen(context);
+		check(ds != null, "/kill opens the Nocten death screen, got " + screenName(context));
+		check(context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen), "it is still a vanilla DeathScreen");
+		check(!context.computeOnClient(c -> ds.actionsActive()), "the actions sleep for the first second, as in vanilla");
+		check(!context.computeOnClient(c -> ds.causeText()).isEmpty(), "the cause of death is shown");
+		context.waitTicks(6);
+		context.takeScreenshot("death-screen-entrance");
+		// a click during the delay does nothing (vanilla's inactive button)
+		click(context, context.computeOnClient(c -> ds.actionPoint(0)));
+		check(deathScreen(context) != null, "a click before the delay does not respawn");
+		context.waitTicks(30);
+		check(context.computeOnClient(c -> ds.actionsActive()), "after a second both actions are awake");
+		context.takeScreenshot("death-screen");
+		point(context, context.computeOnClient(c -> ds.actionPoint(0)));
+		context.waitTicks(4);
+		context.takeScreenshot("death-screen-hover");
+		click(context, context.computeOnClient(c -> ds.actionPoint(0)));
+		respawned(context, "a click on Respawn");
+
+		// ---- the keyboard: Right to Title Screen, Left back, Enter respawns ----
+		die(sp, context);
+		var ks = deathScreen(context);
+		check(ks != null, "a second death opens it again");
+		context.waitTicks(28);
+		context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> ks.focusedAction()) == 1, "Right focuses Title Screen");
+		context.takeScreenshot("death-screen-keyboard");
+		// Title Screen asks first (vanilla's question, with the Nocten veil behind it)
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen.TitleConfirmScreen),
+			"Title Screen asks to confirm (vanilla), got " + screenName(context));
+		context.takeScreenshot("death-screen-confirm");
+		// vanilla's question: its own one-second delay, then its "Respawn" answer respawns (and setScreen(null) briefly
+		// builds a death screen of its own for the still-dead player: the second way in, also skinned)
+		context.waitTicks(26);
+		context.runOnClient(c -> {
+			for (var w : c.gui.screen().children())
+				if (w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals(net.minecraft.network.chat.Component.translatable("deathScreen.respawn").getString())) {
+					b.onPress(keyEvent(InputConstants.KEY_RETURN, 0));
+					break;
+				}
+		});
+		context.waitTicks(1);
+		System.out.println("[nocten-test] after the question's Respawn: " + screenName(context));
+		respawned(context, "the question's Respawn");
+		// Enter on the default action (Respawn) respawns
+		die(sp, context);
+		context.waitTicks(28);
+		check(deathScreen(context) != null, "the death screen again");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		respawned(context, "Enter on Respawn");
+
+		// ---- themes, contrast and sizes ----
+		die(sp, context);
+		context.waitTicks(30);
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(3);
+		context.takeScreenshot("death-screen-paper");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		context.takeScreenshot("death-screen-paper-high-contrast");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		context.waitTicks(3);
+		context.takeScreenshot("death-screen-high-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.EMBER));
+		context.waitTicks(3);
+		context.takeScreenshot("death-screen-ember");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		size(context, 854, 480, 2);
+		context.waitTicks(24); // a resize runs vanilla's init again, and with it the one-second delay
+		context.takeScreenshot("death-screen-854x480");
+		var small = deathScreen(context);
+		check(small != null, "the death screen survives a resize");
+		click(context, context.computeOnClient(c -> small.actionPoint(0)));
+		respawned(context, "a click on Respawn at 854x480");
+		size(context, 1920, 1080, 3);
+
+		// ---- hardcore (the screen as a hardcore world builds it) and a long cause that wraps ----
+		cmd(sp, "kill @p");
+		context.waitFor(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.DeathScreen, 200);
+		context.setScreen(() -> dev.caspel.nocten.fabric.DeathSkin.replace(new net.minecraft.client.gui.screens.DeathScreen(
+			net.minecraft.network.chat.Component.literal("Player was doomed to fall by a Zombie wielding a very long and very particularly named Diamond Sword of the Endless Northern Watchtower"),
+			true, net.minecraft.client.Minecraft.getInstance().player)));
+		context.waitTicks(32);
+		var hs = deathScreen(context);
+		check(hs != null && context.computeOnClient(c -> hs.hardcoreScreen()), "the hardcore death screen is skinned");
+		context.takeScreenshot("death-screen-hardcore");
+		click(context, context.computeOnClient(c -> hs.actionPoint(0))); // Spectate World: vanilla respawns (spectator in a real hardcore world)
+		respawned(context, "Spectate World");
+
+		// ---- Reduced motion: no entrance ----
+		prof(context, p -> p.withReducedMotion(true));
+		die(sp, context);
+		// the second way in: setScreen(null) for a dead player builds vanilla's death screen inside Gui (no cause)
+		context.runOnClient(c -> c.gui.setScreen(null));
+		check(deathScreen(context) != null,
+			"the death screen Gui builds for a dead player is skinned too, got " + screenName(context));
+		check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.NoctenDeathScreen n && n.causeText().isEmpty()), "and has no cause, as in vanilla");
+		context.waitTicks(2);
+		context.takeScreenshot("death-screen-reduced-motion");
+		context.waitTicks(28);
+		context.getInput().pressKey(InputConstants.KEY_SPACE);
+		respawned(context, "Space on Respawn");
+		prof(context, p -> p.withReducedMotion(false));
+
+		// ---- Vanilla: the game's own screen ----
+		deathSetting(context, dev.caspel.nocten.core.Settings.Skin.VANILLA);
+		die(sp, context);
+		check(context.computeOnClient(c -> c.gui.screen() != null && c.gui.screen().getClass() == net.minecraft.client.gui.screens.DeathScreen.class),
+			"Death screen: Vanilla shows the game's DeathScreen, got " + screenName(context));
+		context.waitTicks(28);
+		context.takeScreenshot("death-screen-vanilla");
+		context.runOnClient(c -> {
+			for (var w : c.gui.screen().children()) if (w instanceof net.minecraft.client.gui.components.Button b) { b.onPress(keyEvent(InputConstants.KEY_RETURN, 0)); break; }
+		});
+		respawned(context, "vanilla's Respawn");
+		deathSetting(context, dev.caspel.nocten.core.Settings.Skin.NOCTEN);
+
+		// ---- chat: messages (a long wrapped one, a link, a system message), the open field, suggestions, sending ----
+		sp.getConnection().waitForChunksRender(); // the world rebuilt after the last respawn
+		context.waitTicks(60); // and its chunks faded in (they fade from the fog colour: pale squares in a capture)
+		context.runOnClient(c -> c.gui.hud.getChat().clearMessages(false));
+		cmd(sp, "say Good evening from the server");
+		cmd(sp, "tellraw @a {\"text\":\"A long message that has to wrap across more than one line of the chat, with \",\"extra\":[{\"text\":\"a coloured link\",\"color\":\"aqua\",\"underlined\":true,\"click_event\":{\"action\":\"open_url\",\"url\":\"https://example.org\"}},{\"text\":\" and some more words after it so that it really wraps twice at this chat width.\"}]}");
+		context.runOnClient(c -> c.gui.hud.getChat().addClientSystemMessage(net.minecraft.network.chat.Component.literal("Waypoint saved: Home (system message)")));
+		cmd(sp, "tellraw @a {\"text\":\"Night falls in 2 minutes\",\"color\":\"gold\"}");
+		context.waitTicks(6);
+		context.takeScreenshot("chat-messages");
+		context.getInput().pressKey(o -> o.keyChat);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen), "T opens the chat, got " + screenName(context));
+		context.getInput().typeChars("Hello from Nocten");
+		context.waitTicks(3);
+		context.takeScreenshot("chat-open");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "Enter sends and closes the chat, got " + screenName(context));
+		check(context.computeOnClient(c -> c.gui.hud.getChat().getRecentChat().contains("Hello from Nocten")), "the sent text is in the chat history");
+		check(chatTexts(context).stream().anyMatch(t -> t.contains("Hello from Nocten")), "the sent message came back into the chat: " + chatTexts(context));
+		// command suggestions (vanilla's list, in Nocten glass)
+		openChat(context, "/t"); // commands every player has (teammsg, tell, tm, trigger)
+		context.takeScreenshot("chat-suggestions");
+		context.getInput().pressKey(InputConstants.KEY_TAB); // vanilla's Tab completes
+		context.waitTicks(3);
+		String completed = context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen cs ? ((net.minecraft.client.gui.components.EditBox) cs.children().stream()
+			.filter(w -> w instanceof net.minecraft.client.gui.components.EditBox).findFirst().orElseThrow()).getValue() : "");
+		check(completed.startsWith("/t") && completed.length() > 2, "Tab completes the suggestion, got " + completed);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // the first Esc closes the list (vanilla), the second the chat
+		context.waitTicks(2);
+		if (context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen)) context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "Esc closes the chat, got " + screenName(context));
+		size(context, 854, 480, 2);
+		context.takeScreenshot("chat-messages-854x480");
+		openChat(context, "/t");
+		context.takeScreenshot("chat-open-854x480");
+		closeChat(context);
+		context.waitTicks(3);
+		size(context, 1920, 1080, 3);
+		// High contrast, Paper, and the vanilla style for comparison
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		openChat(context, "hi");
+		context.takeScreenshot("chat-open-high-contrast");
+		closeChat(context);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		openChat(context, "Paper");
+		context.takeScreenshot("chat-open-paper");
+		closeChat(context);
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		chatSetting(context, dev.caspel.nocten.core.Settings.Skin.VANILLA);
+		openChat(context, "/t");
+		context.takeScreenshot("chat-open-vanilla");
+		closeChat(context);
+		chatSetting(context, dev.caspel.nocten.core.Settings.Skin.NOCTEN);
+		context.setScreen(() -> null);
+		cmd(sp, "gamerule keep_inventory false");
+		context.waitTicks(3);
+	}
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		dev.caspel.nocten.fabric.NoctenState.markOnboarded();
@@ -3029,6 +3296,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-map-only"))) { // quick iteration on the minimap
 				minimap(context, sp);
+				return;
+			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-screens-only"))) { // quick iteration on the death screen and chat
+				screens(context, sp);
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-containers-only"))) { // quick iteration on the container skins
@@ -3241,6 +3512,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			inventory(context, sp);
 			inventoryInput(context, sp);
 			containers(context, sp);
+			screens(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

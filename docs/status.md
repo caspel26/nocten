@@ -532,5 +532,34 @@ Crafting table, chests (single, double, barrel, ender chest, every 9 x N menu), 
 - **New**: compact pause rail scaled to window height; performance pass (minimap repaint gate, text cache, fewer per-frame allocations); Ward detail card with per-piece wear (opens only when a piece is under 60%, on hover or in menus); skinned containers (crafting table, chests/barrels/ender chest/shulker, furnaces, dispenser/dropper/hopper, grindstone, brewing stand); chat lifted above the hearts; compass kept under boss bars; Paper menus on a pale sheet.
 - **Verified**: core tests, both Fabric builds, the LabyMod build and full game tests on 26.4.1 and 26.3 pass on the final commit. In LabyMod (dev client, 26.3) the crafting table, chest and furnace were opened and skinned; the startup log showed no Nocten mixin errors after fixing a miss that LabyMod's injection counting turned into an error.
 - **Not verified**: frame rate in a real game (only a game-test profile hook exists: create `nocten-profile-only` to run it); animations seen live; sounds heard; other containers and the tooltip, recipe-book tint and chat lift in LabyMod.
-- **Still vanilla**: anvil, smithing, enchanting, beacon, stonecutter, loom, cartography, villager trades, crafter, mount inventories, lectern, death screen, chat box, Options, advancements.
+- **Still vanilla**: anvil, smithing, enchanting, beacon, stonecutter, loom, cartography, villager trades, crafter, mount inventories, lectern, Options, advancements (the death screen and chat were redrawn on 2026-12-31, below).
 - **Wanted next** (from the tester review in this session): held-tool durability, readable effect timers, optional clock, skins for the remaining containers and the death screen.
+
+### Death screen and chat (2026-12-31)
+The two vanilla screens that still clashed are redrawn in Nocten's identity; design and limits in
+`docs/design/death-and-chat.md`. Settings > HUD > **Death screen** and **Chat style**, each Nocten (default) or
+Vanilla, per profile in core `Settings.Features` (enum `Settings.Skin`; files without the keys read Nocten, unit-tested),
+found by search (death, respawn, hardcore, chat, command, suggestions...).
+- **Death screen**: the exact vanilla `DeathScreen` becomes `NoctenDeathScreen`, a subclass in `fabric/v26_x` (synced
+  into LabyMod) whose behaviour is vanilla's (buttons, the one-second delay, respawn, the quit question, hardcore /
+  spectate, reporting draft, cause component and score); the shared `DeathSkin` only draws and routes input: blurred
+  world with a grey wash and veil, tracked Grenze title, a thread drawing across with a hollow knot, the cause (links
+  and hovers kept), the score, Respawn (primary, lit) and Title Screen as glass actions with the backlight and the one
+  focus ring; arrows / Tab / Enter / Space and the mouse; entrance choreography, none with Reduced motion; five themes,
+  Paper's pale sheet, High contrast, hardcore in the danger tone. The quit question keeps vanilla's buttons over the
+  Nocten veil. Swapped only when the duck mixin applied (`DeathScreenMixin`), via `GuiDeathMixin` (both ways a death
+  screen is made), every hook optional: a dropped mixin leaves the vanilla screen.
+- **Chat**: three wrap-the-fill hooks (`ChatStripMixin`, `ChatInputMixin`, `ChatSuggestionsMixin`, all
+  `require = 0, expect = 0`): message strips as the theme's dark glass at vanilla's opacity with a soft right end and a
+  hairline thread, the input as a glass field with the focus ring, suggestion and usage rows in the same glass. Text,
+  events, scrolling, trust markers, the EditBox and suggestions stay vanilla; `ChatLiftMixin` unchanged.
+- **Verified**: `:core:test`, both Fabric builds and game-test source sets, `cd labymod && ./gradlew build`. Game test
+  `screens` (marker `nocten-screens-only`) passed on 26.4.1 and 26.3, with respawn by mouse and keyboard and chat
+  sending checked (see docs/screenshots.md); captures looked at. **LabyMod 26.3 dev client**: `/kill` opened the Nocten
+  death screen, Respawn by a click and by Right, Left, Enter worked, the chat field took typing and sent ("Typed in the
+  Nocten field" reached the server), `/t` showed the restyled suggestions; the log has no "Mixin apply for mod nocten
+  failed", no InvalidInjection and no Nocten exception (`ChatStripMixin` is never applied there: LabyMod draws its own
+  chat messages, so its message strips stay LabyMod's).
+- **Limits**: desaturation is approximated (no colour shader); the quit question's buttons and font are vanilla's;
+  26.4's draft-report tooltip is not shown (its icon is); in LabyMod the message strips are LabyMod's own. The full
+  game-test suite was not run in this pass (only the `screens` scenario, which the full suite now also runs at its end).

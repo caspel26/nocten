@@ -65,6 +65,19 @@ final class Ui {
 		ITEM = face(t.names(), t.semibold());
 	}
 
+	private static final java.util.Map<String, Style> DISPLAY = new java.util.HashMap<>();
+
+	/**
+	 * A face rasterised for text drawn {@code k} times the body size (display titles): the oversample level is chosen
+	 * for the glyphs' real size on screen, so a large title is not a magnified body raster. Cached, so the Style keeps
+	 * its identity (the text runs are keyed by it). Call when laying out, not per frame.
+	 */
+	static Style displayFace(String name, float k) {
+		String d;
+		try { d = densityFor(Math.round(Minecraft.getInstance().getWindow().getHeight() * Math.max(1, k))); } catch (RuntimeException e) { d = ""; }
+		return DISPLAY.computeIfAbsent(name + d, n -> Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("nocten", n))));
+	}
+
 	static Style face(ThemeStyle.Face f, boolean semibold) {
 		return switch (f) {
 			case GROTESK -> font("title");

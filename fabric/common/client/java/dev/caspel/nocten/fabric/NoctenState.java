@@ -300,6 +300,7 @@ public final class NoctenState {
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		if (mc == null || mc.gui == null) return vanilla;
 		if (InventorySkin.owning()) return Math.max(1, style().material().blur());
+		if (DeathSkin.owning()) return DeathSkin.blur(style().material().blur());
 		if (mc.gui.screen() instanceof Canvas cv) return cv.rampedBlur(style().material().blur());
 		Canvas closing = mc.gui.screen() == null ? Canvas.Exit.active() : null;
 		if (closing == null || closing.sharpWorld() != null || closing.frosted() != null) return vanilla;
