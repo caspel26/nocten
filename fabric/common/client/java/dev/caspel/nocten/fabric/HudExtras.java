@@ -96,7 +96,8 @@ final class HudExtras {
 		float veil = Fx.fade(gearVeil);
 		if (f.equipmentLayout() == EquipmentLayout.WARD) {
 			Ward.update(p, f, combat, now);
-			if (gearVeil > 0.001f) ward(g, mc, p, lay, c, cx, u, prof.reducedMotion(), now);
+			if (gearVeil > 0.001f) ward(g, mc, p, lay, c, cx, u, dy, prof.reducedMotion(), now);
+			else lastWard = null;
 		} else if (gearVeil > 0.001f) {
 			int mask = f.equipment() ? equipment(p, f, now) : 0;
 			var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
@@ -139,19 +140,36 @@ final class HudExtras {
 		return mc.options != null && mc.options.mainHand().get() == net.minecraft.world.entity.HumanoidArm.LEFT;
 	}
 
-	/** The Ward and the offhand medallion, each at its own Studio offset; they rest on the thread while in place. */
+	/** The Ward's bounds at the last frame (gu), for the pointer test; null when it was not drawn. */
+	private static Ui.Rect lastWard;
+
+	/**
+	 * The Ward and the offhand medallion, each at its own Studio offset; they rest on the thread while in place. The
+	 * Ward's detail card opens while an inventory or HUD Studio is open, or while the pointer of any open screen is on
+	 * the Ward (last frame's bounds; {@code dy} is the bottom shift the pose already carries).
+	 */
 	private static void ward(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Themes.Colors c, int cx, double u,
-			boolean reduced, long now) {
-		if (p.isSpectator()) return;
+			float dy, boolean reduced, long now) {
+		if (p.isSpectator()) { lastWard = null; return; }
 		double width = g.guiWidth() / u, height = g.guiHeight() / u;
 		Ward.lastWidth = width;
 		var row = lay.gear(width, EquipmentLayout.WARD, 15, leftHanded(mc));
 		boolean thread = lay.wardOnThread(row);
 		float cxg = (float) (cx / u);
+		var screen = mc.gui.screen();
+		boolean inspect = screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> || screen instanceof StudioScreen;
+		boolean hover = false;
+		if (screen != null && lastWard != null) {
+			var w = mc.getWindow();
+			double mx = mc.mouseHandler.getScaledXPos(w) / u, my = (mc.mouseHandler.getScaledYPos(w) - dy) / u;
+			hover = mx >= lastWard.x() && mx <= lastWard.x() + lastWard.w() && my >= lastWard.y() && my <= lastWard.y() + lastWard.h();
+		}
+		Ward.reveal(inspect, hover, now);
+		lastWard = null;
 		if (Ward.armourShown(now)) {
 			var box = Ward.box(row, false, true, width);
 			var off = gearShift(box, "equipment", width, height);
-			armorBounds = box.moved(cx / u, off.dx(), off.dy());
+			armorBounds = lastWard = box.moved(cx / u, off.dx(), off.dy());
 			g.pose().pushMatrix();
 			g.pose().translate((float) (off.dx() * u), (float) (off.dy() * u));
 			g.pose().scale((float) u, (float) u);
@@ -165,7 +183,7 @@ final class HudExtras {
 			g.pose().pushMatrix();
 			g.pose().translate((float) (off.dx() * u), (float) (off.dy() * u));
 			g.pose().scale((float) u, (float) u);
-			Ward.drawMedallion(g, mc, p, lay, row, c, cxg, thread && off.dx() == 0 && off.dy() == 0, reduced, now);
+			Ward.drawMedallion(g, mc, p, lay, row, c, cxg, thread && off.dx() == 0 && off.dy() == 0, width, reduced, now);
 			g.pose().popMatrix();
 		}
 	}
@@ -433,7 +451,9 @@ final class HudExtras {
 		int level = Durability.level(left);
 		int ink = Ui.solid(wearColor(Ui.colors(), level));
 		boolean gauge = !st.isEmpty() && st.isDamageableItem();
-		int gaugeInk = level == Durability.OK && !Ui.highContrast() ? Ui.alpha(140, Ui.mix(ink, edge, 0.4f)) : ink;
+		// the same rule as the Ward's card: what is left solid and clearly lit, a warning in its colour and thicker
+		int gaugeInk = level == Durability.OK && !Ui.highContrast() ? Ui.solid(Ui.mix(ink, Ui.WHITE, 0.25f)) : ink;
+		float gw = level == Durability.OK ? 1 : 1.6f;
 		int track = !gauge ? edge : Ui.solid(Ui.mix(fill, edge, Ui.highContrast() ? 0.44f : 0.32f));
 		for (int side = -1; side <= 1; side += 2) {
 			float end = x + side * r;
@@ -443,8 +463,8 @@ final class HudExtras {
 			if (!gauge) continue;
 			float t = (float) Math.clamp(2 * left - (side > 0 ? 1 : 0), 0, 1);
 			if (t * r < 1) continue;
-			if (side < 0) Ui.bar(g, end, y + 5, end + r * t, y + 5 + 4 * t, 1, gaugeInk);
-			else Ui.bar(g, x, y + 9, x + r * t, y + 9 - 4 * t, 1, gaugeInk);
+			if (side < 0) Ui.bar(g, end, y + 5, end + r * t, y + 5 + 4 * t, gw, gaugeInk);
+			else Ui.bar(g, x, y + 9, x + r * t, y + 9 - 4 * t, gw, gaugeInk);
 		}
 		if (!st.isEmpty() && st.getRarity() != net.minecraft.world.item.Rarity.COMMON) {
 			var color = net.minecraft.network.chat.Style.EMPTY.withColor(st.getRarity().color()).getColor();

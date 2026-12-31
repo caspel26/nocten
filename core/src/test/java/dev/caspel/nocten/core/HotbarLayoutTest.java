@@ -214,6 +214,46 @@ class HotbarLayoutTest {
         assertTrue(gear.at(Gear.SCORE).y() + Gear.WARD_R < hud.rowY(hud.slotX(1)) - 8);
     }
 
+    private static boolean overlaps(double l, double t, double r, double b, double l2, double t2, double r2, double b2) {
+        return l < r2 && l2 < r && t < b2 && t2 < b;
+    }
+
+    @Test void wardDetailOpensAboveTheWardAwayFromTheHotbarAndStaysOnScreen() {
+        double w = 80, h = 52; // wider and taller than the card Ward draws
+        int[][] screens = {{854, 480, 2}, {1280, 720, 2}, {1920, 1080, 3}, {1024, 768, 2}, {600, 900, 2}, {2560, 1080, 2}};
+        for (int[] sc : screens) {
+            double width = widthGu(sc[0], sc[1], sc[2]);
+            for (var spacing : HotbarLayout.Spacing.values()) {
+                for (double curve : new double[] {0, 1, 1.6}) {
+                    for (boolean left : new boolean[] {false, true}) {
+                        var hud = HotbarLayout.fitted(sc[1] / sc[2], curve, spacing, width);
+                        var gear = hud.gear(width, EquipmentLayout.WARD, 15, left);
+                        var ward = gear.at(Gear.SCORE);
+                        var card = HotbarLayout.wardDetail(gear, w, h, width);
+                        String at = sc[0] + "x" + sc[1] + " " + spacing + " " + curve + (left ? " left" : "");
+                        double l = card.x(), t = card.y(), r = l + w, b = t + h;
+                        // on screen with its margin
+                        assertTrue(l >= -width / 2 + HotbarLayout.DETAIL_MARGIN - 1e-9 && r <= width / 2 - HotbarLayout.DETAIL_MARGIN + 1e-9, at);
+                        assertTrue(t >= HotbarLayout.DETAIL_MARGIN - 1e-9, at);
+                        // above the Ward, joined to its top vertex
+                        assertTrue(b <= ward.y() - Gear.WARD_R + 1e-9, at);
+                        assertTrue(ward.x() >= l && ward.x() <= r, at);
+                        // never over the hotbar, the hearts (with absorption) or the food row
+                        assertFalse(overlaps(l, t, r, b, hud.slotX(1) - 12, hud.slotY(1) - 12, hud.slotX(9) + 12, 360), at);
+                        double rowTop = hud.absorptionY(0) - 5, rowBottom = hud.heartY(0) + 5;
+                        assertFalse(overlaps(l, t, r, b, hud.heartX(0) - 5, rowTop, hud.heartX(9) + 5, rowBottom), at);
+                        assertFalse(overlaps(l, t, r, b, hud.foodX(0) - 5, rowTop, hud.foodX(9) + 5, rowBottom), at);
+                        // on the thread it grows outward: its inner edge is the Ward's inner edge
+                        if (hud.wardOnThread(gear)) {
+                            if (ward.x() < 0) assertEquals(ward.x() + Gear.WARD_R, r, 1e-9, at);
+                            else assertEquals(ward.x() - Gear.WARD_R, l, 1e-9, at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test void spacingIsKeptOnCommonScreensAndNarrowedOnNarrowOnes() {
         int[][] screens = {{1280, 720, 2}, {1920, 1080, 3}, {2560, 1440, 4}, {3440, 1440, 3}, {854, 480, 2}, {5120, 1440, 4}, {1920, 1080, 1}};
         for (int[] sc : screens) {

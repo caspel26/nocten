@@ -95,6 +95,10 @@ with lore, absorption, a short effect pill beside the food row, the offhand and 
 (Nexus labels and stem on the wider pitch) and `airy-studio.jpg` (Studio boxes for offhand and equipment follow it);
 `compare-1920x1080.jpg` stacks the bottom of Compact, Comfortable and Airy at 1080p.
 
+The Ward states (`NoctenClientGameTest.wardStates`, 1920x1080 and 854x480): `equipment-layout-ward-full-set-*` (the
+resting emblem alone), `-one-weak-*` (chestplate at 40%: the detail card is open), `-detail-*` (chestplate at 12%:
+amber bar, outline diamond, highlighted row), `-critical-*` (boots at 2%: red, solid diamond) and `-nothing-worn-*`.
+
 ## `docs/assets/ingame/resolutions/`
 
 `<width>x<height>-s<gui scale>-{hud,pause,settings,hub}.jpg` (JPEG, quality 90, to keep the repository small) for

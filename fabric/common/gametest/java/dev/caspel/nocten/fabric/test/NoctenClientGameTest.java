@@ -1038,8 +1038,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * The Ward (the default equipment layout) in its states, at 1920x1080 and 854x480: a full diamond set with a shield
-	 * in the offhand, one weak piece (the chestplate at 40%: the brightest gauge), a critical piece (boots at 2%: red,
-	 * with its tag), and nothing worn or held (both fade away, the thread's tails stay clean).
+	 * in the offhand (the resting emblem alone), one weak piece (the chestplate at 40%: under 60%, so the detail card is
+	 * open), the detail card with the chestplate at 12% (amber, highlighted; {@code equipment-layout-ward-detail-*}), a
+	 * critical piece (boots at 2%: red, solid diamond), and nothing worn or held (both fade away, the thread's tails stay
+	 * clean).
 	 */
 	private static void wardStates(ClientGameTestContext context, TestSingleplayerContext sp, dev.caspel.nocten.core.Settings.Features before) {
 		prof(context, p -> p.withFeatures(before.withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE)
@@ -1048,6 +1050,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		String[][] states = {
 			{"full-set", "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots", "shield"},
 			{"one-weak", "diamond_helmet", "diamond_chestplate[damage=317]", "diamond_leggings", "diamond_boots", "shield"},
+			// the detail card open by itself: the chestplate at 12% (63 of 528 left), amber with its outline diamond, highlighted
+			{"detail", "diamond_helmet", "diamond_chestplate[damage=465]", "diamond_leggings", "diamond_boots", "shield"},
 			{"critical", "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots[damage=420]", "shield"},
 			{"nothing-worn", "air", "air", "air", "air", "air"}};
 		String[] slots = {"armor.head", "armor.chest", "armor.legs", "armor.feet", "weapon.offhand"};

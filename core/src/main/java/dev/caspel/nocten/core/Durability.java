@@ -12,7 +12,13 @@ public final class Durability {
 	/** Share left at which the pulse grows stronger and faster. */
 	public static final double CRITICAL = 0.05;
 
+	/** Share left under which the Ward opens its per-piece readout on its own (no warning colour yet). */
+	public static final double DETAIL = 0.60;
+
 	public static final int OK = 0, LOW = 1, CRIT = 2;
+
+	/** True when a worn piece is far enough down that the Ward shows which one: under {@link #DETAIL} left. */
+	public static boolean detail(double left) { return left < DETAIL; }
 
 	/** Share of durability left, 0..1; 1 for anything that cannot be damaged. */
 	public static double left(int damage, int max) {

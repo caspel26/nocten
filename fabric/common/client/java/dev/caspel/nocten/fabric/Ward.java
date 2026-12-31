@@ -7,6 +7,7 @@ import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -24,6 +25,14 @@ import net.minecraft.world.item.ItemStack;
  * <p>Calm by default: the Ward is always there while armour is worn and only its intensity rises (4 s after a change,
  * in a fight, with a warning, with Full equipment set). Each object fades out (200 ms) when nothing is worn or held.
  * High contrast: opaque glass, solid strokes, no light. Reduced motion: fades only, no scale, slide or drain.
+ *
+ * <p>The detail card: the diamond alone cannot say which piece is worn, so when a piece is under 60% (core
+ * {@link Durability#DETAIL}), while the pointer is on the Ward, while an inventory or HUD Studio is open, or with Full
+ * equipment set, a glass card rises out of its top vertex (core {@link HotbarLayout#wardDetail}: above the Ward,
+ * growing away from the hotbar, on screen). One row per piece, head to feet: the item's own icon (an empty slot's
+ * vanilla silhouette when nothing is worn), a thin bar whose length is what is left (solid, the worn part a faint
+ * track), the percentage, and for a warning a diamond after it (an outline at 15%, solid at 5%). The most worn piece
+ * gets a soft band and a knot. While the card is open the small tags are not drawn.
  */
 final class Ward {
 	private Ward() {}
@@ -77,12 +86,28 @@ final class Ward {
 		}
 	}
 
-	private static final Presence armour = new Presence(), hand = new Presence();
+	private static final Presence armour = new Presence(), hand = new Presence(), detail = new Presence();
 	private static Item handItem;
 	private static long handAt = Long.MIN_VALUE / 2, contextUntil, scoreAt = Long.MIN_VALUE / 2, lastFrame;
 	private static int score = -1;
 	private static float intensity;
-	private static boolean creative;
+	private static boolean creative, worn60, fullSet;
+	/** The most worn damageable piece (lowest share left, under 100%), or -1. */
+	private static int weakest = -1;
+	/** The offhand's wear: its level and percentage when it is damageable and damaged (else OK). */
+	private static int handLevel = Durability.OK, handPct = 100;
+
+	/** Detail card geometry (gu): row pitch, icon, bar length and thickness, the percentage's size. */
+	static final float ROW = 11, ICON = 10, BAR = 26, BAR_TH = 2, PCT_K = 0.72f, CARD_H = 3 + 4 * ROW + 3;
+	private static final Identifier[] EMPTY = {Identifier.withDefaultNamespace("container/slot/helmet"),
+			Identifier.withDefaultNamespace("container/slot/chestplate"), Identifier.withDefaultNamespace("container/slot/leggings"),
+			Identifier.withDefaultNamespace("container/slot/boots")};
+
+	/** The percentage column: as wide as "100%" (a cached text run, no allocation). */
+	private static float pctW() { return Ui.width(Ui.percent(100), Ui.STRONG, PCT_K); }
+
+	/** Card width: knot column, icon, gap, bar, gap, percentage, warning mark, padding. */
+	static float cardW() { return 6 + ICON + 3 + BAR + 4 + pctW() + 2 + 5 + 3; }
 	/** The HUD's width in gu at the last frame (Studio sizes its boxes with it). */
 	static double lastWidth = 640;
 
@@ -131,11 +156,29 @@ final class Ward {
 		boolean broke = false;
 		for (Piece pc : pieces) broke |= now - pc.brokeAt < BROKE_MS;
 		armour.set(f.equipment() && (any || broke), now);
+		// which piece is the most worn, and whether any is far enough down for the detail card to open by itself
+		weakest = -1;
+		worn60 = false;
+		double min = 1;
+		for (int i = 0; i < 4; i++) {
+			Piece pc = pieces[i];
+			if (!pc.worn || creative || !pc.icon.isDamageableItem()) continue;
+			worn60 |= Durability.detail(pc.left);
+			if (pc.left < min - 1e-9) { min = pc.left; weakest = i; }
+		}
+		fullSet = f.fullEquipmentSet();
 		ItemStack off = p.getOffhandItem();
 		Item held = off.isEmpty() ? null : off.getItem();
 		if (held != handItem) { handItem = held; handAt = now; }
 		hand.set(f.offhand() && held != null, now);
-		boolean context = now < contextUntil || combat || warn || f.fullEquipmentSet();
+		handLevel = Durability.OK;
+		handPct = 100;
+		if (!off.isEmpty() && Durability.shown(off.isDamageableItem(), off.getDamageValue(), off.getMaxDamage())) {
+			double left = Durability.left(off.getDamageValue(), off.getMaxDamage());
+			handLevel = creative ? Durability.OK : Durability.level(left);
+			handPct = (int) Math.max(left > 0 ? 1 : 0, Math.round(left * 100));
+		}
+		boolean context = now < contextUntil || combat || warn || f.fullEquipmentSet() || detail.visible;
 		double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) / 1000.0, 0, 0.1);
 		lastFrame = now;
 		intensity = Ui.approach(intensity, context ? 1 : 0, dt, CALM_MS, false);
@@ -149,6 +192,16 @@ final class Ward {
 			if (show) tags[tagCount++] = i;
 		}
 	}
+
+	/**
+	 * Opens or closes the detail card: a piece under 60%, the pointer on the Ward ({@code hover}), an inventory or
+	 * HUD Studio open ({@code inspect}), or Full equipment set. Called once per frame after {@link #update}.
+	 */
+	static void reveal(boolean inspect, boolean hover, long now) {
+		detail.set(armour.visible && (worn60 || hover || inspect || fullSet), now);
+	}
+
+	private static boolean detailShown(long now) { return detail.visible || detail.amount(now) > 0; }
 
 	static boolean armourShown(long now) { return armour.visible || armour.amount(now) > 0; }
 	static boolean handShown(long now) { return hand.visible || hand.amount(now) > 0; }
@@ -174,10 +227,28 @@ final class Ward {
 	static HudExtras.GearBox box(Gear row, boolean medallion, boolean withTags, double widthGu) {
 		if (medallion) {
 			var h = row.at(Gear.HAND);
-			return new HudExtras.GearBox(h.x() - M - 1, h.y() - M - 1, 2 * M + 2, 2 * M + 4);
+			double l = h.x() - M - 1, r = h.x() + M + 1, t = h.y() - M - 1, b = h.y() + M + 3;
+			if (handLevel != Durability.OK) {
+				float tw = handTagW();
+				if (handTagAbove(h.x(), widthGu, tw)) {
+					l = Math.min(l, h.x() - tw / 2);
+					r = Math.max(r, h.x() + tw / 2);
+					t = h.y() - M - 3 - TAG_H;
+				} else if (h.x() < 0) l = h.x() - M - TAG_GAP - tw;
+				else r = h.x() + M + TAG_GAP + tw;
+			}
+			return new HudExtras.GearBox(l, t, r - l, b - t);
 		}
 		var w = row.at(Gear.SCORE);
 		double l = w.x() - R - 1, r = w.x() + R + 1, t = w.y() - R - 1, b = w.y() + R + 3;
+		if (detailShown(Fx.millis())) { // the card, whole (not as it animates), so a Studio offset does not shift while it opens
+			float cw = cardW();
+			double sx = HotbarLayout.wardDetailX(row, cw, widthGu);
+			l = Math.min(l, sx);
+			r = Math.max(r, sx + cw);
+			t = Math.min(t, HotbarLayout.wardDetailY(row, CARD_H));
+			withTags = false;
+		}
 		if (withTags && tagCount > 0) {
 			float widest = 0;
 			for (int k = 0; k < tagCount; k++) widest = Math.max(widest, tagWidth(label(tags[k])));
@@ -255,7 +326,94 @@ final class Ward {
 		}
 		g.pose().popMatrix();
 		Fx.restore(prev);
-		tags(g, mc, c, x, y, w.x(), widthGu, a, now);
+		float d = detail.amount(now);
+		if (d > 0) card(g, mc, row, c, cxg, widthGu, x, y, a, d, reduced, now);
+		if (d < 1) tags(g, mc, c, x, y, w.x(), widthGu, a * (1 - d), now);
+	}
+
+	/**
+	 * The detail card ({@code d} 0..1 open): a link from the Ward's top vertex with a clasp, then the glass card with
+	 * one row per piece. Opening, it rises 4 gu from the clasp, grows from 90% and its bars fill (none of it with
+	 * Reduced motion: a plain fade).
+	 */
+	private static void card(GuiGraphicsExtractor g, Minecraft mc, Gear row, Themes.Colors c, float cxg, double widthGu,
+			float wx, float wy, float a, float d, boolean reduced, long now) {
+		boolean hc = Ui.highContrast(), travel = Fx.travel();
+		float w = cardW(), h = CARD_H, pw = pctW();
+		float x0 = cxg + (float) HotbarLayout.wardDetailX(row, w, widthGu), y0 = (float) HotbarLayout.wardDetailY(row, h), bottom = y0 + h;
+		float ax = Math.clamp(wx, x0 + 4, x0 + w - 4), top = wy - R;
+		float prev = Fx.fade(a * d);
+		int link = HudExtras.threadInk(Ui.link());
+		// the link grows up out of the Ward's top vertex; the clasp sits on the card's lower edge
+		float hair = Ui.hair(g, 0.8f);
+		float reach = travel ? d : 1;
+		if (top > bottom) Ui.rect(g, ax - hair / 2, top - (top - bottom) * reach, hair, (top - bottom) * reach, link);
+		g.pose().pushMatrix();
+		if (travel && d < 1) {
+			float k = 0.9f + 0.1f * d;
+			g.pose().translate(ax, bottom + 4 * (1 - d));
+			g.pose().scale(k, k);
+			g.pose().translate(-ax, -bottom);
+		}
+		int fill = Ui.alpha(hc ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
+		if (!hc) Ui.glassShape(g, x0 - 1, y0 + 1, w + 2, h + 2, Ui.alpha(Ui.shade(0.35f), c.shadow()), 0);
+		Ui.glassShape(g, x0, y0, w, h, fill, link);
+		Ui.diamond(g, ax, bottom, 3.6f, Ui.solid(link));
+		// bars fill once as the card opens
+		float grow = travel && detail.visible ? Ui.ease((now - detail.at) / 320f) : 1;
+		float th = Ui.hair(g, BAR_TH);
+		for (int i = 0; i < 4; i++) {
+			Piece pc = pieces[i];
+			float ry = y0 + 3 + i * ROW, cy = ry + ROW / 2;
+			float ix = x0 + 6, bx = ix + ICON + 3, px = bx + BAR + 4 + pw, mx = px + 2 + 2.5f;
+			boolean wears = pc.worn && pc.icon.isDamageableItem();
+			int level = pc.worn && !creative ? pc.level : Durability.OK;
+			int rgb = wear(c, level);
+			if (i == weakest) { // the most worn: a soft band and a knot on the card's edge
+				Ui.rect(g, x0 + 1.5f, ry + 0.5f, w - 3, ROW - 1, Ui.alpha(hc ? 0.28f : 0.13f, rgb));
+				Ui.diamond(g, x0 + 3.2f, cy, 3.4f, Ui.solid(level == Durability.OK ? Ui.mix(c.selection(), Ui.WHITE, 0.25f) : rgb));
+			}
+			if (pc.worn) {
+				if (a * d > 0.5f && !pc.icon.isEmpty()) NoctenHud.item(g, mc, pc.icon, ix, cy - ICON / 2, ICON / 16f, ItemOverlay.Shape.CREST);
+			} else empty(g, i, ix, cy - ICON / 2, ICON, Ui.alpha(hc ? 0.6f : 0.34f, Ui.WHITE));
+			// the worn part: a faint track the whole length
+			int track = hc ? Ui.solid(Ui.mix(Ui.mix(c.background(), c.deep(), 0.4f), Ui.link(), pc.worn ? 0.34f : 0.22f))
+					: Ui.alpha(pc.worn ? 0.3f : 0.16f, Ui.link());
+			Ui.rect(g, bx, cy - th / 2, BAR, th, track);
+			if (!pc.worn) continue;
+			if (!wears) { // does not wear: a full bar in the structure colour, a small diamond at its end, no number
+				Ui.rect(g, bx, cy - th / 2, BAR * grow, th, Ui.alpha(hc ? 1f : 0.7f, c.structure()));
+				Ui.diamond(g, bx + BAR, cy, 3.4f, Ui.solid(c.structure()));
+				continue;
+			}
+			double pulse = Durability.pulse(level, now / 1000.0, reduced);
+			int ink = level != Durability.OK ? Ui.alpha(hc ? 1f : (float) (0.85 + 0.15 * pulse), rgb)
+					: Ui.solid(Ui.mix(c.selection(), Ui.WHITE, hc ? 0.4f : 0.25f));
+			float len = (float) (BAR * pc.left) * grow, lost = (float) (BAR * pc.shown(now)) * grow;
+			if (pc.left > 0) len = Math.max(len, 1); // a sliver stays visible down to 1%
+			if (level != Durability.OK && Fx.lights()) Fx.glowLine(g, bx, cy, bx + Math.max(len, 2), cy, 6, Ui.alpha((float) (0.16 + 0.24 * pulse), rgb));
+			if (lost > len + 0.05f) Ui.rect(g, bx + len, cy - th / 2, lost - len, th, Ui.alpha(0.8f, Ui.WHITE)); // the lost span, before it drains
+			Ui.rect(g, bx, cy - th / 2, len, th, ink);
+			int text = level == Durability.OK ? (hc ? Ui.WHITE : Ui.alpha(0.78f, Ui.WHITE))
+					: Ui.solid(level == Durability.LOW ? c.durabilityLow() : c.dangerText());
+			Ui.textRight(g, label(i), px, cy - 4.5f * PCT_K + 0.3f, PCT_K, text, Ui.STRONG);
+			// never colour alone: a warning also gets a diamond after its number, an outline when low, solid when critical
+			if (level == Durability.LOW) Ui.diamondRing(g, mx, cy, 5.4f, Ui.solid(c.durabilityLow()));
+			else if (level == Durability.CRIT) Ui.diamond(g, mx, cy, 5f, Ui.solid(c.danger()));
+		}
+		g.pose().popMatrix();
+		Fx.restore(prev);
+	}
+
+	/** An empty armour slot: the game's own silhouette for it (container/slot/helmet...), tinted and faint. */
+	private static void empty(GuiGraphicsExtractor g, int i, float x, float y, float size, int argb) {
+		int col = Fx.apply(argb);
+		if ((col >>> 24) == 0) return;
+		g.pose().pushMatrix();
+		g.pose().translate(x, y);
+		g.pose().scale(size / 16f, size / 16f);
+		HudBridge.blit(g, EMPTY[i], 0, 0, 16, 16, col);
+		g.pose().popMatrix();
 	}
 
 	private static int wear(Themes.Colors c, int level) {
@@ -358,9 +516,19 @@ final class Ward {
 		}
 	}
 
-	/** The offhand medallion: round glass with the held item inside, a durability arc on its lower rim. */
+	/** The medallion's warning tag: the percentage and the level's diamond (the item is already in the medallion). */
+	private static float handTagW() { return 3 + Ui.width(Ui.percent(handPct), Ui.STRONG, TAG_K) + 2.5f + 5 + 3; }
+
+	/** The tag goes outward beside the medallion, or above it where the screen's edge is too near (the narrow fallback). */
+	private static boolean handTagAbove(double handX, double widthGu, float tw) { return Math.abs(handX) + M + TAG_GAP + tw > widthGu / 2 - 4; }
+
+	/**
+	 * The offhand medallion: round glass with the held item inside (its count and cooldown veil drawn by
+	 * {@link NoctenHud#item}), a durability arc on its lower rim, and for a warning a percentage tag beside it with the
+	 * same diamond mark as the Ward's card (outline when low, solid when critical).
+	 */
 	static void drawMedallion(GuiGraphicsExtractor g, Minecraft mc, Player p, HotbarLayout lay, Gear row, Themes.Colors c, float cxg,
-			boolean onThread, boolean reduced, long now) {
+			boolean onThread, double widthGu, boolean reduced, long now) {
 		float a = hand.amount(now);
 		if (a <= 0) return;
 		var h = row.at(Gear.HAND);
@@ -388,17 +556,31 @@ final class Ward {
 		}
 		if (!st.isEmpty() && Durability.shown(st.isDamageableItem(), st.getDamageValue(), st.getMaxDamage())) {
 			double left = Durability.left(st.getDamageValue(), st.getMaxDamage());
-			int level = Durability.level(left);
+			int level = handLevel;
 			double pulse = Durability.pulse(level, now / 1000.0, reduced);
 			int rgb = wear(c, level);
-			float r = M - 2.3f, th = Ui.hair(g, 1.2f);
+			float r = M - 2.3f, th = Ui.hair(g, level == Durability.OK ? 1.2f : 1.6f);
 			double half = 0.42 * Math.PI; // the lower rim, retracting toward the bottom
-			HudExtras.arc(g, x, y, r, Math.PI - half, Math.PI + half, th, hc ? Ui.solid(Ui.mix(c.deep(), Ui.link(), 0.44f)) : Ui.alpha(0.6f, c.deep()));
+			// the worn part a faint track, what is left solid (the same rule as the Ward's card)
+			HudExtras.arc(g, x, y, r, Math.PI - half, Math.PI + half, th, hc ? Ui.solid(Ui.mix(Ui.mix(c.background(), c.deep(), 0.4f), Ui.link(), 0.34f)) : Ui.alpha(0.3f, Ui.link()));
 			if (level != Durability.OK && Fx.lights()) Fx.glowDiamond(g, x, y + r, 10 + 6 * (float) pulse, Ui.alpha((float) (0.35 * pulse), rgb));
-			int ink = level == Durability.OK ? Ui.alpha(hc ? 1f : 0.9f, hc ? Ui.WHITE : c.selection()) : Ui.alpha(hc ? 1f : (float) (0.8 + 0.2 * pulse), rgb);
+			int ink = level == Durability.OK ? Ui.solid(Ui.mix(c.selection(), Ui.WHITE, hc ? 0.4f : 0.25f)) : Ui.alpha(hc ? 1f : (float) (0.8 + 0.2 * pulse), rgb);
 			HudExtras.arc(g, x, y, r, Math.PI - half * left, Math.PI + half * left, th, ink);
 		}
 		g.pose().popMatrix();
+		if (handLevel != Durability.OK && !st.isEmpty()) {
+			float tw = handTagW(), tx, ty;
+			if (handTagAbove(h.x(), widthGu, tw)) { tx = x - tw / 2; ty = y - M - 3 - TAG_H; }
+			else { tx = h.x() < 0 ? x - M - TAG_GAP - tw : x + M + TAG_GAP; ty = y - TAG_H / 2; }
+			int fill = Ui.alpha(hc ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
+			Ui.glassShape(g, tx, ty, tw, TAG_H, fill, HudExtras.threadInk(Ui.link()));
+			boolean low = handLevel == Durability.LOW;
+			int ink = Ui.solid(low ? c.durabilityLow() : c.dangerText());
+			float lw = Ui.text(g, Ui.percent(handPct), tx + 3, ty + TAG_H / 2 - 4.5f * TAG_K + 0.3f, TAG_K, ink, Ui.STRONG);
+			float mx = tx + 3 + lw + 2.5f + 2.5f, my = ty + TAG_H / 2;
+			if (low) Ui.diamondRing(g, mx, my, 5.4f, Ui.solid(c.durabilityLow()));
+			else Ui.diamond(g, mx, my, 5f, Ui.solid(c.danger()));
+		}
 		Fx.restore(prev);
 	}
 }

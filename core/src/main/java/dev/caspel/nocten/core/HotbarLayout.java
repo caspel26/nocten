@@ -157,6 +157,32 @@ public record HotbarLayout(int height, double curvature, double pitch) {
         return new Gear(EquipmentLayout.WARD, 1, java.util.List.of(ward, ward, ward, ward, hand, ward));
     }
 
+    /** The gap between the Ward's top vertex and its detail card (a short link with a clasp), and the card's screen margin. */
+    public static final double DETAIL_GAP = 5, DETAIL_MARGIN = 4;
+
+    /**
+     * Where the Ward's per-piece detail card ({@code w} x {@code h} gu) opens: straight above the Ward, joined to its
+     * top vertex, with its inner edge on the Ward's inner edge so it grows away from the hotbar (to the left on the
+     * left flank, to the right when Main Hand = Left mirrors the Ward). It stays {@link #DETAIL_MARGIN} inside the
+     * screen (the narrow fallback at a screen edge folds it inward). Returns the card's top-left corner.
+     */
+    public static Socket wardDetail(Gear ward, double w, double h, double widthGu) {
+        return new Socket(wardDetailX(ward, w, widthGu), wardDetailY(ward, h));
+    }
+
+    /** The detail card's left edge (see {@link #wardDetail}); no allocation, for the per-frame draw. */
+    public static double wardDetailX(Gear ward, double w, double widthGu) {
+        var c = ward.at(Gear.SCORE);
+        double r = Gear.WARD_R, half = widthGu / 2 - DETAIL_MARGIN;
+        double x = c.x() < 0 ? c.x() + r - w : c.x() - r;
+        return Math.max(-half, Math.min(x, half - w));
+    }
+
+    /** The detail card's top edge (see {@link #wardDetail}). */
+    public static double wardDetailY(Gear ward, double h) {
+        return Math.max(DETAIL_MARGIN, ward.at(Gear.SCORE).y() - Gear.WARD_R - DETAIL_GAP - h);
+    }
+
     /** True when the Ward and its medallion rest on the thread (not the narrow-screen fallback). */
     public boolean wardOnThread(Gear gear) {
         return Math.abs(gear.at(Gear.SCORE).y() + Gear.WARD_R - base(gear.at(Gear.SCORE).x())) < 1e-6;
