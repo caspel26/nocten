@@ -26,6 +26,14 @@ final class Backdrop {
 			inv.backdrop(g);
 			return;
 		}
+		if (ContainerSkin.owning()) {
+			// A skinned container (crafting table, chest, furnace...): the same blur and veil, the HUD crisp above them.
+			g.nextStratum();
+			if (mc.options.getMenuBackgroundBlurriness() >= 1) g.blurBeforeThisStratum();
+			blurred = true;
+			ContainerSkin.backdrop(g);
+			return;
+		}
 		if (mc.gui.screen() instanceof NoctenScreen s && s.blurWorld() && s.crispHud() && mc.options.getMenuBackgroundBlurriness() >= 1) {
 			g.nextStratum();
 			g.blurBeforeThisStratum();

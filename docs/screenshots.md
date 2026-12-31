@@ -194,6 +194,23 @@ moved). Reference: `docs/design/inventory.md` and its studies.
 | `inventory/double-click.jpg` | After a double click gathers three stone piles on the cursor | game test `inventoryInput` (26.4) |
 | `inventory/creative-delete.jpg` | Creative player tab after the destroy slot deleted the carried stack | game test `inventoryInput` (26.4) |
 
+## Container skins (`docs/assets/ingame/inventory/container-*.jpg`, Fabric 26.4.1, 2026-12-31)
+
+Captured by `NoctenClientGameTest.containers` (marker `nocten-containers-only` under `fabric/v26_x/build/` runs only
+this scenario). The blocks are placed with `setblock` and opened through `MultiPlayerGameMode.useItemOn`, as a right
+click would; the recipe is laid and the stack shift-clicked with real mouse input through vanilla's own handlers.
+Reference: `docs/design/inventory.md`, "Containers".
+
+| File | What it shows |
+|---|---|
+| `container-crafting.jpg` | Crafting table: four planks laid by clicks, the crafting table offered (lit chevron, output well), the sword hovered with the Nocten tooltip |
+| `container-crafting-paper.jpg`, `container-crafting-high-contrast.jpg` | The same on Paper, and with High contrast |
+| `container-crafting-book.jpg` | The native recipe book, tinted to the card |
+| `container-chest.jpg`, `container-chest-double.jpg` | Single chest (sword hovered) and a large chest (6 rows, first well hovered), slots exactly where vanilla puts them |
+| `container-furnace.jpg` | Furnace lit and part-way through: flame and progress as thread gauges |
+| `container-brewing.jpg` | Brewing stand brewing: fuel, bubbles and progress gauges |
+| `container-crafting-854x480.jpg` | 854x480 at GUI scale 2 |
+
 ## Third-party pack check (2026-12-30)
 
 `nocten-pack-only` is a marker file under `fabric/v26_4/build/` whose first line is the path of a resource pack zip. The

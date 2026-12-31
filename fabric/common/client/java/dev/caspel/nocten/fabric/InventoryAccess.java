@@ -22,6 +22,19 @@ public final class InventoryAccess {
 		Set<?> nocten$quickCraftSlots();
 	}
 
+	/** AbstractContainerScreen's image rectangle and label anchors (the container skins draw around vanilla's layout). */
+	public interface Frame {
+		int nocten$left();
+		int nocten$top();
+		int nocten$imageWidth();
+		int nocten$imageHeight();
+		int nocten$titleX();
+		int nocten$titleY();
+		int nocten$inventoryLabelX();
+		int nocten$inventoryLabelY();
+		net.minecraft.network.chat.Component nocten$inventoryTitle();
+	}
+
 	/** AbstractRecipeBookScreen's native recipe book. */
 	public interface Book {
 		RecipeBookComponent<?> nocten$recipeBook();

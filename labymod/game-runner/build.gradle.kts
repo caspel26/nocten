@@ -7,6 +7,7 @@
 //   FabricLoader                               -> LabyLoader
 //   NoctenScreen (26.3 shim)                   -> synced as NoctenScreenBase, extended by NoctenScreen
 //   NoctenInventoryScreen / NoctenCreativeScreen (26.3 shims) -> synced as they are (plain Minecraft)
+//   Container skins' 26.3 mixins (mixin/Container*Mixin, RecipeBookTintMixin) -> synced as they are (v26_3 mixin/*.java)
 // The files are copied into build/ at build time and never forked into src/.
 val noctenPackage = "dev.caspel.nocten.labymod.v26_3.client"
 val mixinPackage = "dev.caspel.nocten.labymod.v26_3.mixins"

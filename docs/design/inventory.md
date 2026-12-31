@@ -82,6 +82,36 @@ Reuse the shell and arc. Title left middle (214,52) at 11. Search field (344,44,
 
 Catalogue centres are (224 + 24c,115 + 24r), nine across and five down. Scroll track (433,105,1,116), 6-gu diamond thumb, 10-gu hit width. Wheel and thumb use the native row offset. Tab page controls at (220,244) and (264,244), page count between them. Hide pagination for one page. Enumerate actual tabs, including saved hotbars, operator and mod tabs. Inventory at (372,233,54,22) opens the creative player tab. Reuse player positions there, replace the crafting region with the native destroy slot at (416,120) and a Back to blocks action in the Recipes position. Keep clone, delete, shift-delete, creative drag, middle click and saved-toolbar shortcuts native.
 
+## Containers
+
+The common vanilla container screens wear the same glass, wells, type, hover language and tooltip as the inventory. They are skinned **in place** (`ContainerSkin`, core `ContainerLayout`): the vanilla screen stays open with its own image rectangle, slot positions, recipe-book shift, widgets, menu and click handling. Nothing is remapped, so shift-click, drag-split, double-click gather, number keys, offhand swap, drop, quick craft, the recipe book and ghost recipes, and every mod or server menu that relies on slot coordinates behave exactly as in vanilla. Same switch as the inventory (Settings › HUD › Nocten inventory); off gives the vanilla screens.
+
+| Screen (exact vanilla class) | Chrome around vanilla's slots |
+| --- | --- |
+| Crafting table (`CraftingScreen`) | 3 × 3 wells, a thread arrow (x 89…113, y 43) with a chevron that lights when there is a result, a 24-unit output well. Native recipe book, tinted to the card |
+| Chest, barrel, ender chest, double chest, every 9 × N menu (`ContainerScreen`) | Wells only. Vanilla's geometry already fits 1…6 rows on every GUI scale, so no scrolling is needed |
+| Shulker box (`ShulkerBoxScreen`) | Wells only |
+| Furnace, blast furnace, smoker (`FurnaceScreen`, `BlastFurnaceScreen`, `SmokerScreen`) | The flame as a vertical thread gauge (x 63, y 50 → 36, link fill, glowing diamond head while lit), the cook progress as a horizontal gauge (x 80 → 108, y 43) ending in a chevron, a 24-unit output well. Native recipe book, tinted |
+| Dispenser, dropper (`DispenserScreen`), hopper (`HopperScreen`) | Wells only, centred title as vanilla |
+| Grindstone (`GrindstoneScreen`) | The two inputs join in one thread to the output; vanilla's error (input but no output) turns it danger red with the slash |
+| Brewing stand (`BrewingStandScreen`) | Fuel as a horizontal gauge fed from the blaze powder, the ingredient's thread to the bottles, brewing progress as a downward gauge, the rising bubbles as an upward one (static while brewing with Reduced motion) |
+
+Values are vanilla GUI units relative to the image, like vanilla's textures; the skin draws in gu (360 per window height) so radii, hairlines and type match the inventory. Wells are 17 units in vanilla's 18-unit pitch (the 16-unit item fits), outputs 24. The title uses Ui.TITLE at vanilla's anchor (centred where vanilla centres it, clipped to the image); the player inventory label becomes a section label with a hairline and diamond. The hover wash, halo, selection ring, lower diamond, keyboard focus inset (26.4 focuses slot widgets), drag-visited inset and invalid slash follow the inventory table above. The item tooltip is the inventory's restyled one (`SkinTooltip`, shared), placed as vanilla places it (12 right and up of the pointer, flipped at the window edge); bundle and mod tooltip images, and the recipe book's ghost tooltip on empty slots, stay native. The world blurs once under the crisp HUD (the inventory's backdrop) with the same veil. Open fades the glass in over 150 ms (none with Reduced motion or High contrast); close is immediate because vanilla closes containers itself.
+
+**What stays vanilla's own drawing:** items, stack counts and durability bars (other mods hook them), ghost recipes, the carried stack, the recipe-book toggle button and any widget another mod adds. Only exact vanilla classes are skinned; a modded subclass keeps its own background.
+
+**Implementation.** Version mixins only swap paint: `ContainerBackgroundMixin` cancels the subclass's background-texture pass and calls `ContainerSkin.background` (then vanilla's deferred subtitles), `ContainerChromeMixin` hides vanilla's labels and adds the tooltip pass, `ContainerSlotMixin` hides the slot highlight (and on 26.4 the slot widget's item tooltip), `RecipeBookTintMixin` brackets the native book with `NoctenTint`. The image rectangle and label anchors are read through `InventoryAccess.Frame` (shadowed fields, no accessor interfaces), so the shared code compiles unchanged for Fabric 26.4.1, Fabric 26.3 and LabyMod 26.3. No per-frame allocations: titles, tooltip lines and the palette are rebuilt only when their inputs change.
+
+### Still vanilla
+
+These screens keep vanilla's look for now. Each draws interactive parts (text fields, scrolling recipe lists, buttons, previews) inside its background pass or as bespoke widgets, so restyling them safely means redrawing those parts too:
+
+- Anvil (rename field, cost line), smithing table (cycling template hints, armour-stand preview, error arrow)
+- Enchanting table (book model, three option buttons with glyphs and costs), beacon (power and confirm buttons)
+- Stonecutter, loom, cartography table (scrollable recipe or pattern lists and map previews drawn in the background)
+- Villager and wandering trader trades (trade list buttons, scroll bar, level bar), crafter (slot toggles drawn per slot)
+- Horse, camel, llama and other mount inventories, lectern, book screens
+
 ## Motion and access
 
 | Change | Timing |

@@ -1538,6 +1538,187 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.runOnClient(c -> c.gui.hud.getChat().clearMessages(false));
 	}
 
+	// ---- containers (ContainerSkin): vanilla screens skinned in place ----
+	private static net.minecraft.core.BlockPos feet(ClientGameTestContext context) {
+		return context.computeOnClient(c -> c.player.blockPosition());
+	}
+
+	/** Opens the block at {@code pos} as a player's right click would (the server opens the menu). */
+	private static void use(ClientGameTestContext context, net.minecraft.core.BlockPos pos) {
+		context.setScreen(() -> null);
+		context.waitTicks(2);
+		context.runOnClient(c -> c.gameMode.useItemOn(c.player, net.minecraft.world.InteractionHand.MAIN_HAND,
+			new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false)));
+		context.waitTicks(8);
+		context.runOnClient(c -> c.gui.toastManager().clear());
+	}
+
+	private static String at(net.minecraft.core.BlockPos p) { return p.getX() + " " + p.getY() + " " + p.getZ(); }
+
+	private static void slotClick(ClientGameTestContext context, int menuIndex, int button) {
+		guiPoint(context, context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.slotPoint(menuIndex)));
+		context.getInput().pressMouse(button);
+		context.waitTicks(3);
+	}
+
+	private static String menuItem(ClientGameTestContext context, int menuIndex) {
+		return context.computeOnClient(c -> {
+			var st = c.player.containerMenu.getSlot(menuIndex).getItem();
+			return st.isEmpty() ? "empty" : st.getCount() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+		});
+	}
+
+	private static void hoverSlot(ClientGameTestContext context, int menuIndex) {
+		guiPoint(context, context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.slotPoint(menuIndex)));
+		context.waitTicks(4);
+	}
+
+	/**
+	 * The container skins: crafting table, single and double chest, furnace (lit, mid-smelt), dispenser, hopper, shulker
+	 * box, grindstone and brewing stand at 1920x1080, Paper and High contrast on the crafting table, and 854x480. The
+	 * input runs through vanilla's own handlers (nothing is remapped): a recipe is laid by real clicks, a stack is
+	 * shift-clicked into the chest.
+	 */
+	private static void containers(ClientGameTestContext context, TestSingleplayerContext sp) {
+		cmd(sp, "gamemode survival @p");
+		cmd(sp, "clear @p");
+		cmd(sp, "effect clear @p");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
+		give(sp, 0, "minecraft:iron_axe");
+		give(sp, 4, "minecraft:diamond_sword[enchantments={\"minecraft:sharpness\":5,\"minecraft:unbreaking\":3,\"minecraft:mending\":1}]");
+		give(sp, 6, "minecraft:bread 24");
+		give(sp, 8, "minecraft:torch 48");
+		String[] storage = {"oak_planks 32", "oak_log 12", "coal 20", "raw_iron 16", "cobblestone 64", null, null, null, null,
+			"iron_ingot 18", null, "diamond 3", null, "apple 7", null, null, null, null, null, null, null, null, null, null, null, null, "stone 64"};
+		for (int i = 0; i < storage.length; i++) if (storage[i] != null) cmd(sp, "item replace entity @p inventory." + i + " with minecraft:" + storage[i]);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		net.minecraft.core.BlockPos f = feet(context);
+		var table = f.offset(2, 0, 0);
+		var chest = f.offset(-2, 0, 0);
+		var left = f.offset(0, 0, 2);
+		var right = f.offset(1, 0, 2);
+		var furnace = f.offset(0, 0, -2);
+		var dispenser = f.offset(2, 0, 2);
+		var hopper = f.offset(-2, 0, 2);
+		var shulker = f.offset(2, 0, -2);
+		var grind = f.offset(-2, 0, -2);
+		var brew = f.offset(-1, 0, -2);
+		cmd(sp, "fill " + at(f.offset(-3, 0, -3)) + " " + at(f.offset(3, 2, 3)) + " minecraft:air"); // room to open chests (nothing solid above them)
+		cmd(sp, "fill " + at(f.offset(-3, -1, -3)) + " " + at(f.offset(3, -1, 3)) + " minecraft:stone");
+		cmd(sp, "setblock " + at(table) + " minecraft:crafting_table");
+		cmd(sp, "setblock " + at(chest) + " minecraft:chest[facing=north]");
+		cmd(sp, "setblock " + at(left) + " minecraft:chest[facing=north,type=left]");
+		cmd(sp, "setblock " + at(right) + " minecraft:chest[facing=north,type=right]");
+		cmd(sp, "setblock " + at(furnace) + " minecraft:furnace[facing=south]");
+		cmd(sp, "setblock " + at(dispenser) + " minecraft:dispenser[facing=up]");
+		cmd(sp, "setblock " + at(hopper) + " minecraft:hopper");
+		cmd(sp, "setblock " + at(shulker) + " minecraft:purple_shulker_box");
+		cmd(sp, "setblock " + at(grind) + " minecraft:grindstone[face=floor]");
+		cmd(sp, "setblock " + at(brew) + " minecraft:brewing_stand");
+		String[] loot = {"gold_ingot 9", "redstone 33", "lapis_lazuli 12", "bone 6", "string 4", "rotten_flesh 17", "gunpowder 5", "name_tag 1", "saddle 1"};
+		for (int i = 0; i < loot.length; i++) cmd(sp, "item replace block " + at(chest) + " container." + (i * 3 % 27) + " with minecraft:" + loot[i]);
+		for (int i = 0; i < 54; i += 5) cmd(sp, "item replace block " + at(i < 27 ? left : right) + " container." + (i % 27) + " with minecraft:" + loot[i % loot.length]);
+		cmd(sp, "item replace block " + at(furnace) + " container.0 with minecraft:raw_gold 8");
+		cmd(sp, "item replace block " + at(furnace) + " container.1 with minecraft:coal 4");
+		cmd(sp, "item replace block " + at(dispenser) + " container.4 with minecraft:arrow 16");
+		cmd(sp, "item replace block " + at(hopper) + " container.2 with minecraft:wheat 10");
+		cmd(sp, "item replace block " + at(shulker) + " container.10 with minecraft:ender_pearl 16");
+		cmd(sp, "item replace block " + at(brew) + " container.4 with minecraft:blaze_powder 3");
+		cmd(sp, "item replace block " + at(brew) + " container.0 with minecraft:potion[potion_contents={potion:\"minecraft:water\"}]");
+		cmd(sp, "item replace block " + at(brew) + " container.2 with minecraft:potion[potion_contents={potion:\"minecraft:water\"}]");
+		cmd(sp, "item replace block " + at(brew) + " container.3 with minecraft:nether_wart 2");
+		context.waitTicks(10);
+
+		// ---- the crafting table: a recipe laid by real clicks (vanilla handles them), the tooltip on the sword ----
+		use(context, table);
+		check(context.computeOnClient(c -> c.gui.screen() != null && c.gui.screen().getClass() == net.minecraft.client.gui.screens.inventory.CraftingScreen.class),
+			"using the table opens vanilla's CraftingScreen, got " + screenName(context));
+		check("CRAFTING".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the crafting table is skinned");
+		slotClick(context, 10, InputConstants.MOUSE_BUTTON_LEFT); // pick up the 32 planks (inventory.0 is menu slot 10)
+		check("32 oak_planks".equals(carried(context)), "left click picks up the planks, carried " + carried(context));
+		for (int g : new int[] {1, 2, 4, 5}) slotClick(context, g, InputConstants.MOUSE_BUTTON_RIGHT);
+		slotClick(context, 10, InputConstants.MOUSE_BUTTON_LEFT);
+		check("1 crafting_table".equals(menuItem(context, 0)), "four planks in the grid make a crafting table: " + menuItem(context, 0));
+		hoverSlot(context, 37 + 4);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.hoveredIndex()) == 41, "hovering the sword's well");
+		context.takeScreenshot("container-crafting");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.waitTicks(3);
+		context.takeScreenshot("container-crafting-paper");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.waitTicks(3);
+		context.takeScreenshot("container-crafting-paper-high-contrast");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		context.waitTicks(3);
+		context.takeScreenshot("container-crafting-high-contrast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		// the recipe book, native, tinted to the card
+		context.runOnClient(c -> {
+			for (var w : c.gui.screen().children()) if (w instanceof net.minecraft.client.gui.components.ImageButton b) { b.onPress(keyEvent(InputConstants.KEY_RETURN, 0)); break; }
+		});
+		context.waitTicks(4);
+		hoverSlot(context, 37 + 4);
+		context.takeScreenshot("container-crafting-book");
+		context.runOnClient(c -> {
+			for (var w : c.gui.screen().children()) if (w instanceof net.minecraft.client.gui.components.ImageButton b) { b.onPress(keyEvent(InputConstants.KEY_RETURN, 0)); break; }
+		});
+		context.waitTicks(2);
+		context.setScreen(() -> null); // the grid's items go back to the player, as in vanilla
+		context.waitTicks(4);
+
+		// ---- chests ----
+		use(context, chest);
+		check("CHEST".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the chest is skinned, got " + screenName(context));
+		hoverSlot(context, 27 + 27 + 4); // the sword in the hotbar row
+		context.takeScreenshot("container-chest");
+		// shift-click the cobblestone (inventory.4 = menu 27 + 4) into the chest: vanilla's quick move
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		slotClick(context, 27 + 4, InputConstants.MOUSE_BUTTON_LEFT);
+		context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		context.waitTicks(3);
+		check("empty".equals(menuItem(context, 27 + 4)), "shift-click moves the cobblestone into the chest: " + menuItem(context, 27 + 4));
+		use(context, left);
+		check(context.computeOnClient(c -> c.player.containerMenu.slots.size()) == 54 + 36, "the double chest has 54 slots");
+		hoverSlot(context, 0);
+		context.takeScreenshot("container-chest-double");
+
+		// ---- furnace: lit and part-way through ----
+		use(context, furnace);
+		check("FURNACE".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the furnace is skinned, got " + screenName(context));
+		context.waitTicks(70);
+		guiPoint(context, new float[] {2, 2});
+		context.takeScreenshot("container-furnace");
+
+		// ---- the others ----
+		Object[][] rest = {{dispenser, "DISPENSER", "container-dispenser"}, {hopper, "HOPPER", "container-hopper"}, {shulker, "SHULKER", "container-shulker"},
+			{grind, "GRINDSTONE", "container-grindstone"}, {brew, "BREWING", "container-brewing"}};
+		for (Object[] r : rest) {
+			use(context, (net.minecraft.core.BlockPos) r[0]);
+			check(r[1].equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), r[1] + " is skinned, got " + screenName(context));
+			guiPoint(context, new float[] {2, 2});
+			context.takeScreenshot((String) r[2]);
+		}
+
+		// ---- the small window ----
+		size(context, 854, 480, 2);
+		use(context, table);
+		hoverSlot(context, 37 + 4);
+		context.takeScreenshot("container-crafting-854x480");
+		use(context, left);
+		context.takeScreenshot("container-chest-double-854x480");
+		use(context, furnace);
+		context.takeScreenshot("container-furnace-854x480");
+		size(context, 1920, 1080, 3);
+
+		// ---- the setting off: vanilla's own screens ----
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(false));
+		use(context, chest);
+		check("none".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "with the setting off the chest is vanilla");
+		context.takeScreenshot("container-chest-vanilla");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
+		context.setScreen(() -> null);
+	}
+
 	private static void inventory(ClientGameTestContext context, TestSingleplayerContext sp) {
 		cmd(sp, "gamemode survival @p");
 		cmd(sp, "clear @p");
@@ -2422,6 +2603,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				minimap(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-containers-only"))) { // quick iteration on the container skins
+				containers(context, sp);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-inventory-only"))) { // quick iteration on the inventory
 				inventory(context, sp);
 				inventoryInput(context, sp);
@@ -2611,6 +2796,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			minimap(context, sp);
 			inventory(context, sp);
 			inventoryInput(context, sp);
+			containers(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

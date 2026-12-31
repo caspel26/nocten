@@ -1,7 +1,6 @@
 package dev.caspel.nocten.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.caspel.nocten.core.Contrast;
 import dev.caspel.nocten.core.Ease;
 import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.InventoryLayout;
@@ -28,15 +27,12 @@ import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffectUtil;
@@ -48,7 +44,6 @@ import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.ItemLore;
 
 /**
  * The Nocten skin of the vanilla inventory and creative inventory (docs/design/inventory.md). The native screens,
@@ -964,7 +959,7 @@ final class InventorySkin {
 	}
 
 	/** The glass card: radius 9 and a 0.5-gu inner edge (sharp corners when the theme's Shape asks for them). */
-	private static void card(GuiGraphicsExtractor g, float x, float y, float w, float h, int fill, int ring) {
+	static void card(GuiGraphicsExtractor g, float x, float y, float w, float h, int fill, int ring) {
 		if (Ui.sharp()) { Ui.glassShape(g, x, y, w, h, fill, ring); return; }
 		Ui.spriteN(g, "inventory_card", x, y, w, h, fill);
 		Ui.spriteN(g, "inventory_card_ring", x, y, w, h, ring);
@@ -1558,14 +1553,8 @@ final class InventorySkin {
 		Ui.text(g, effTime.get(i), x + 8, y + 14.2f, k2, Ui.solid(pal.ink2()), Ui.STRONG);
 	}
 
-	// ---- the tooltip ----
-	private ItemStack tipStack = ItemStack.EMPTY;
-	private int tipHash;
-	private final List<FormattedCharSequence> tipLines = new ArrayList<>();
-	private final List<Float> tipGaps = new ArrayList<>();
-	private FormattedCharSequence tipName;
-	private float tipW;
-	private static final float NAME_K = 10.5f / 9f, LINE_K = 0.86f, LEAD = 10;
+	// ---- the tooltip (the shared Nocten restyle, SkinTooltip) ----
+	private final SkinTooltip tip = new SkinTooltip();
 
 	private void tooltip(GuiGraphicsExtractor g, int i, boolean effectsRight, boolean bookLeft, int mouseX, int mouseY) {
 		Slot sl = host.screen().getMenu().slots.get(i);
@@ -1579,12 +1568,8 @@ final class InventorySkin {
 			g.pose().popMatrix();
 			return;
 		}
-		int hash = System.identityHashCode(st) * 31 + st.getCount() + (mc.options.advancedItemTooltips ? 7 : 0) + (pal.light() ? 13 : 0) + (Ui.highContrast() ? 17 : 0);
-		if (st != tipStack || hash != tipHash || tipName == null) buildTooltip(sl, st, hash);
-		float h = 14 + 8 + 2;
-		for (int j = 0; j < tipLines.size(); j++) h += LEAD + tipGaps.get(j);
-		if (tipLines.isEmpty()) h = 26;
-		float w = tipW;
+		if (tip.stale(st, pal)) tip.build(st, host.tooltip(sl, st), pal);
+		float w = tip.width(), h = tip.height();
 		float x = (float) lay.tooltipX(w, effectsRight, bookLeft), y = (float) InventoryLayout.tooltipY(sy[i], h);
 		if (kind[i] == K_HOTBAR) y = Math.min(y, sy[i] - 24 - h);
 		boolean beside = x >= lay.card().right() + 6 || x + w <= lay.card().x() - 6;
@@ -1594,90 +1579,7 @@ final class InventorySkin {
 			y = (float) p[1];
 		}
 		y = Math.max(6, y);
-		Ui.spriteN(g, "soft", x - 10, y - 6, w + 20, h + 20, Ui.alpha(Math.round(pal.shadowA() * 0.8f), pal.shadow()));
-		card(g, x, y, w, h, Ui.alpha(Math.max(pal.cardA(), 0xF0), pal.card()), Ui.alpha(Ui.highContrast() ? 0xFF : 0xC8, pal.edge()));
-		Ui.diamond(g, x + 12, y + 15, 5, Ui.solid(pal.light() ? Ui.colors().secondary() : Ui.link()));
-		drawSeq(g, tipName, x + 19, y + 14 - 4.9f * NAME_K, NAME_K);
-		float ty = y + 28;
-		for (int j = 0; j < tipLines.size(); j++) {
-			ty += tipGaps.get(j);
-			drawSeq(g, tipLines.get(j), x + 10, ty - 4.6f * LINE_K, LINE_K);
-			ty += LEAD;
-		}
-	}
-
-	private void drawSeq(GuiGraphicsExtractor g, FormattedCharSequence seq, float x, float y, float k) {
-		g.pose().pushMatrix();
-		g.pose().translate(x, y);
-		g.pose().scale(k, k);
-		g.text(Ui.f(), seq, 0, 0, Fx.apply(Ui.solid(pal.ink())), false);
-		g.pose().popMatrix();
-	}
-
-	/** Rebuilds the tooltip lines in Nocten's faces, keeping every line's colours, order and formatting. */
-	private void buildTooltip(Slot sl, ItemStack st, int hash) {
-		tipStack = st;
-		tipHash = hash;
-		tipLines.clear();
-		tipGaps.clear();
-		List<Component> lines = host.tooltip(sl, st);
-		if (lines.isEmpty()) lines = List.of(st.getHoverName());
-		int card = pal.cardOver(pal.veil());
-		// the name: Grenze Bold (or the theme's name face), rarity colour kept, plain white names in the link tone
-		MutableComponent name = restyle(lines.get(0), Ui.NAMES, card, true, false);
-		tipName = name.getVisualOrderText();
-		float nameW = Ui.f().width(name) * NAME_K + 19 + 12;
-		ItemLore lore = st.get(DataComponents.LORE);
-		String firstLore = lore == null || lore.lines().isEmpty() ? null : lore.lines().get(0).getString();
-		boolean inLore = false, gapDone = false;
-		float maxW = 220;
-		float widest = 0;
-		for (int j = 1; j < lines.size(); j++) {
-			Component line = lines.get(j);
-			String text = line.getString();
-			if (!inLore && firstLore != null && text.equals(firstLore)) inLore = true;
-			MutableComponent styled = restyle(line, Ui.STRONG, card, false, inLore);
-			List<FormattedCharSequence> wrapped = Ui.f().split(styled, Math.round((maxW - 20) / LINE_K));
-			if (wrapped.isEmpty()) wrapped = List.of(FormattedCharSequence.EMPTY);
-			for (int w = 0; w < wrapped.size(); w++) {
-				float gap = 0;
-				if (inLore && !gapDone && w == 0) { gap = 4; gapDone = true; }
-				tipLines.add(wrapped.get(w));
-				tipGaps.add(gap);
-				widest = Math.max(widest, Ui.f().width(wrapped.get(w)) * LINE_K);
-			}
-		}
-		tipW = Math.max(110, Math.min(maxW, Math.max(nameW, widest + 22)));
-	}
-
-	/** One line in a Nocten face: each styled run keeps its colour and formatting; colours are kept readable on the card. */
-	private MutableComponent restyle(Component line, Style face, int card, boolean name, boolean lore) {
-		MutableComponent out = Component.empty();
-		boolean[] lead = {true}; // vanilla indents attribute lines with a space: every line starts on the same edge here
-		HudBridge.visitStyled(line, (style, raw) -> {
-			String text = raw;
-			if (lead[0]) {
-				text = text.stripLeading();
-				if (text.isEmpty()) return java.util.Optional.empty();
-				lead[0] = false;
-			}
-			TextColor tc = style.getColor();
-			int rgb;
-			if (tc == null || tc.getValue() == 0xFFFFFF) rgb = name ? (pal.light() ? pal.ink() : Ui.mix(Ui.colors().structure(), 0xFFFFFF, 0.25f)) : pal.ink();
-			else if (tc.getValue() == 0xAAAAAA) rgb = lore ? pal.ink2() : pal.ink();
-			else if (tc.getValue() == 0x555555) rgb = pal.ink2();
-			else rgb = readable(tc.getValue(), card);
-			out.append(Component.literal(text).withStyle(style.withColor(TextColor.fromRgb(rgb)).withFont(face.getFont())));
-			return java.util.Optional.empty();
-		});
-		return out;
-	}
-
-	/** Moves a colour toward the ink until it reads at 4.5:1 on the card. */
-	private int readable(int rgb, int card) {
-		int c = rgb;
-		for (int k = 0; k < 10 && Contrast.ratio(c, card) < 4.5; k++) c = Ui.mix(c, pal.ink(), 0.2f);
-		return c;
+		tip.draw(g, x, y);
 	}
 
 	// ---- keyboard focus nodes, rebuilt every frame (fixed arrays) ----
@@ -1789,5 +1691,5 @@ final class InventorySkin {
 	boolean keyboardMode() { return keyboard; }
 	List<CreativeModeTab> pageTabs() { return tabs; }
 	int page() { return page; }
-	float tooltipWidth() { return tipW; }
+	float tooltipWidth() { return tip.width(); }
 }
