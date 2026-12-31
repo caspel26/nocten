@@ -109,6 +109,10 @@ Real in-game captures from a [Fabric 26.4.1 test world](docs/screenshots.md) wit
     <td width="50%"><a href="docs/assets/ingame/world/crafting.jpg"><img src="docs/assets/ingame/world/crafting.jpg" alt="Crafting table" width="100%"></a><br><strong>Containers</strong> · Crafting table, furnaces, shulkers, dispensers, hoppers, grindstone and brewing stand match the inventory (slots and clicks stay vanilla)</td>
     <td width="50%"><a href="docs/assets/ingame/world/chest.jpg"><img src="docs/assets/ingame/world/chest.jpg" alt="Large chest" width="100%"></a><br><strong>Chests</strong> · Single and double chests, barrels and ender chests in the same glass</td>
   </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/ingame/world/anvil.jpg"><img src="docs/assets/ingame/world/anvil.jpg" alt="Anvil" width="100%"></a><br><strong>Work stations</strong> · Anvil, enchanting, smithing, stonecutter, loom, cartography, beacon and crafter; the interactive parts keep vanilla's logic</td>
+    <td width="50%"><a href="docs/assets/ingame/world/merchant.jpg"><img src="docs/assets/ingame/world/merchant.jpg" alt="Villager trades" width="100%"></a><br><strong>Trades</strong> · Villager and wandering-trader offers in the same glass. Also new: held-item durability, readable effect timers, an optional clock, a death screen and a chat style (each can be switched off)</td>
+  </tr>
 </table>
 
 <details>

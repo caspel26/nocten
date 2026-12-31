@@ -563,3 +563,8 @@ found by search (death, respawn, hardcore, chat, command, suggestions...).
 - **Limits**: desaturation is approximated (no colour shader); the quit question's buttons and font are vanilla's;
   26.4's draft-report tooltip is not shown (its icon is); in LabyMod the message strips are LabyMod's own. The full
   game-test suite was not run in this pass (only the `screens` scenario, which the full suite now also runs at its end).
+
+### Final state after the missing-features pass (2026-12-31)
+- Added: held-item durability tag, effect timers in one stack, optional clock, skins for anvil, enchanting, smithing, villager/wandering trader, stonecutter, loom, cartography, beacon and crafter, a Nocten death screen and a chat style (Settings > HUD toggles).
+- Verified on the final commit: core tests, both Fabric builds, LabyMod build, full game tests on 26.4.1 and 26.3. In the LabyMod 26.3 dev client: crafting table, chest, furnace, anvil, enchanting table, villager trades, death screen and chat were opened with no Nocten mixin errors in the log.
+- Known limits: in LabyMod the chat message strips stay LabyMod's own and the trade buttons keep LabyMod's theme; mount inventories, lectern, books and signs are still vanilla; frame rate, animations and sounds were never judged live.
