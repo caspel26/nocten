@@ -83,8 +83,8 @@ a Settings toggle and the Theme Tint slider, and that Esc reverts the Theme draf
 Every root capture that the test still takes was re-captured on 26.4.1 and stored as JPEG (quality 90); the files that
 were PNG before are now `.jpg` with the same name (references below updated). Everything now shows the default
 Comfortable spacing. `settings-map.jpg` is new (Settings > Map). Kept as they were: `font-before-1080p.png`,
-`font-after-1080p.png` (historical crops) and the `hero-*.png` README candidates (still Compact spacing; not
-re-cropped).
+`font-after-1080p.png` (historical crops). The old `hero-*.png` README candidates were removed: they predated the
+switch to vanilla sample items and showed a custom-named item.
 
 ## `docs/assets/ingame/spacing/` (hotbar spacing, JPEG)
 
@@ -123,8 +123,7 @@ crops and tiles them.
 | `intro.jpg`, `intro-out.jpg` | The introduction's opening: mark, thread sweep, name and tagline, then the card |
 | `slot-1280x720.jpg`, `slot-3440x1440.jpg`, `rail-in-1280x720.jpg`, `rail-in-3440x1440.jpg` | Key frames at other window sizes: nothing clips mid-animation |
 
-Hero candidates for the README (single frames): `docs/assets/ingame/hero-hud.png` (knot, lore, light on the thread),
-`docs/assets/ingame/hero-rail.png` (the pause rail settled), `docs/assets/ingame/hero-intro.png` (the opening).
+The README hero and reel are rebuilt from a current run with `tools/readme_reel.sh`; they are not stored as single-frame candidates any more.
 
 ## `docs/assets/ingame/signals/` (quality-of-life signals, JPEG)
 
