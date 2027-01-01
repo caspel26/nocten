@@ -630,3 +630,10 @@ key mappings (Cycle Spectator on N, Dump Version Info on V, Show Hitboxes on B);
 conflicts, the check waits for the first resource load (its toast named `key.nocten.settings`), and Settings > Keys no
 longer reports them as conflicts. Core: `CombatWindow.hold` (Return delay), unit-tested.
 
+### Menu redesign and release-candidate state (2027-01-01)
+- **Menus** rebuilt in three phases (notes and deviations in `docs/design/menus.md`): menu size follows GUI scale with a Menu size setting (Small/Medium/Large); one selection language (thread bar for selected, faint fill on hover, ring for keyboard focus; no glow); motion tokens (entrances settle within 260 ms, 120 ms fade with Reduced motion); scroll areas with wheel support everywhere; opaque popovers and modals; Settings as a registry with eight categories, search, per-row reset and Undo; pause rail and hub list the same modules; Theme, Prism, HUD Studio, Nexus, Pulse, Echo, Waypoints and onboarding share one sheet.
+- **Robustness**: crash guard around every drawing entry point, hidden-tooltip crash fixed, account-wide accessibility preferences, data-safety backups, key-clash handling.
+- **Verified on the final commit**: core tests, both Fabric builds, LabyMod build, full game tests on 26.4.1 and 26.3 (710 captures on 26.4.1).
+- **Not verified**: frame rate in a real game, live animation feel, sounds by ear, the redesigned menus inside LabyMod, other mods installed together. The Phase C scenario `nocten-phasec-only` is not part of the full run.
+- **Judgement call to review**: at 1080p with GUI scale 3 and Medium, menu text is small (about 13 px body); Settings > Accessibility > Menu size Large makes it about 25% bigger. Adjust the default in `MenuMetrics` if it feels too small.
+
