@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Pulse: what changed in Nocten, from the changelog bundled in the mod jar (assets/nocten/pulse/changelog.txt).
  * Local only: nothing is fetched or sent. The first time a new version runs the pause rail says "What's new";
- * after Pulse has been opened once it says "Nothing new". A fresh install starts at "Nothing new".
+ * after Pulse has been opened once it says "Up to date". A fresh install starts at "Up to date".
  */
 final class Pulse {
 	private static Map<String, List<String>> log;
@@ -51,5 +51,5 @@ final class Pulse {
 
 	static void markSeen() { if (!release().equals(ClientPrefs.pulseSeen())) ClientPrefs.pulseSeen(release()); }
 
-	static String hint() { return hasNew() ? "What's new" : "Nothing new"; }
+	static String hint() { return hasNew() ? "What's new" : "Up to date"; }
 }

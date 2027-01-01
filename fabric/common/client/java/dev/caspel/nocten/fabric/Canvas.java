@@ -371,6 +371,11 @@ abstract class Canvas extends NoctenScreen {
 
 	private Ui.Rect lastToastBox;
 
+	/** Test hooks: the toast on screen (null when none), whether it offers Undo, and the centre of its Undo. */
+	public String toastText() { return visibleToast() ? toastText : null; }
+	public boolean toastHasUndo() { return visibleToast() && toastUndo != null; }
+	public float[] toastUndoPoint() { return toastUndoBox == null ? null : new float[] {toastUndoBox.x() + toastUndoBox.w() / 2, toastUndoBox.y() + toastUndoBox.h() / 2}; }
+
 	/** Runs the toast's Undo (Ctrl+Z or a click). Returns false when there is nothing to undo. */
 	protected boolean undoToast() {
 		if (toastUndo == null || toastText == null) return false;

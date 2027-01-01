@@ -145,37 +145,41 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.getInput().setCursorPos(lowRow[0] * k(context) - 3, lowRow[1] * k(context));
 		context.waitTicks(4);
 		check(context.computeOnClient(c -> ss.selectedRow() < ss.rowCount()), "search keeps the focus inside the results");
-		// HUD > Size is a choice: clicking the option already chosen keeps it.
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		// Hotbar > HUD size is a choice: clicking the option already chosen keeps it.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Hotbar"));
 		context.waitTicks(4);
 		var hud = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		int sizeRow = context.computeOnClient(c -> hud.row("HUD size"));
 		check(hudSize(context) == 0, "Size starts on Auto");
-		click(context, context.computeOnClient(c -> hud.choicePoint(4, 0)));
+		click(context, context.computeOnClient(c -> hud.choicePoint(sizeRow, 0)));
 		check(hudSize(context) == 0, "clicking Auto again keeps Auto, got " + hudSize(context));
-		click(context, context.computeOnClient(c -> hud.choicePoint(4, 2)));
+		click(context, context.computeOnClient(c -> hud.choicePoint(sizeRow, 2)));
 		check(hudSize(context) == 3, "clicking 3× picks 3×");
-		click(context, context.computeOnClient(c -> hud.choicePoint(4, 2)));
+		click(context, context.computeOnClient(c -> hud.choicePoint(sizeRow, 2)));
 		check(hudSize(context) == 3, "and clicking it again keeps it, got " + hudSize(context));
-		click(context, context.computeOnClient(c -> hud.choicePoint(4, 0)));
+		click(context, context.computeOnClient(c -> hud.choicePoint(sizeRow, 0)));
 		check(hudSize(context) == 0, "back to Auto");
-		// Accessibility > Theme: Enter steps to the next theme; the Theme editor link ignores Left and Right.
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(4).focus(2));
+		// Map > Map shape: Enter steps to the next option, Left steps back; the Manage waypoints link ignores Left and Right.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Map").focus("Map shape"));
 		context.waitTicks(4);
-		var theme = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
+		boolean square = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().map().square());
 		context.getInput().pressKey(InputConstants.KEY_RETURN);
 		context.waitTicks(2);
-		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme()) != theme, "Enter on Theme picks the next theme");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().map().square()) != square, "Enter on Map shape picks the next shape");
 		context.getInput().pressKey(InputConstants.KEY_LEFT);
 		context.waitTicks(2);
-		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme()) == theme, "Left steps back");
-		context.getInput().pressKey(InputConstants.KEY_DOWN); // Theme editor
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().map().square()) == square, "Left steps back");
+		context.runOnClient(c -> ((dev.caspel.nocten.fabric.SettingsScreen) c.gui.screen()).focus("Manage waypoints"));
 		context.getInput().pressKey(InputConstants.KEY_RIGHT);
 		context.getInput().pressKey(InputConstants.KEY_LEFT);
 		context.waitTicks(3);
-		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) != null, "Left/Right on the Theme editor link do not open it, got " + screenName(context));
+		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) != null, "Left/Right on the Manage waypoints link do not open it, got " + screenName(context));
 		context.getInput().pressKey(InputConstants.KEY_RETURN);
 		context.waitTicks(3);
-		check(screen(context, dev.caspel.nocten.fabric.ThemeScreen.class) != null, "Enter opens it");
+		check(screen(context, dev.caspel.nocten.fabric.WaypointsScreen.class) != null, "Enter opens it, got " + screenName(context));
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) != null, "Esc in Waypoints returns to Settings, got " + screenName(context));
 		context.setScreen(() -> null);
 		// Theme: hover a row of a longer tab, then Tab to Motion (two rows): the stale row must not take the focus.
 		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen().tab(2));
@@ -272,11 +276,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(6);
 		click(context, context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.HubScreen h ? h.point("Settings") : null));
 		check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.SettingsScreen), "a left click on the rail opens Settings");
+		var fromRail = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		click(context, context.computeOnClient(c -> fromRail.categoryPoint(1))); // Widgets, by a real click
+		check("Widgets".equals(context.computeOnClient(c -> fromRail.pageName())), "a click on Widgets shows Widgets, got " + context.computeOnClient(c -> fromRail.pageName()));
+		int compassRow = context.computeOnClient(c -> fromRail.row("Compass"));
 		boolean compass = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().compass());
-		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.SettingsScreen) c.gui.screen()).controlPoint(0)));
+		click(context, context.computeOnClient(c -> fromRail.controlPoint(compassRow)));
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().compass()) != compass, "a left click flips the Compass toggle");
 		context.takeScreenshot("mouse-settings-toggle");
-		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.SettingsScreen) c.gui.screen()).controlPoint(0)));
+		click(context, context.computeOnClient(c -> fromRail.controlPoint(compassRow)));
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().compass()) == compass, "and back");
 		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
 		context.waitTicks(4);
@@ -419,7 +427,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("settings-search-focused");
 		context.getInput().typeChars("hp");
 		context.waitTicks(3);
-		check("Red edges at low health".equals(context.computeOnClient(c -> ss.rowLabel(0))), "the alias hp finds the low-health setting, got " + context.computeOnClient(c -> ss.rowLabel(0)));
+		check("Low-health border".equals(context.computeOnClient(c -> ss.rowLabel(0))), "the alias hp finds the low-health setting, got " + context.computeOnClient(c -> ss.rowLabel(0)));
 		context.takeScreenshot("settings-search-alias");
 		context.getInput().pressKey(InputConstants.KEY_HOME);
 		context.getInput().typeChars("x");
@@ -434,7 +442,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> ss.query()).isEmpty(), "Ctrl+A and Backspace empty the field");
 		context.runOnClient(c -> c.keyboardHandler.setClipboard("fps"));
 		ctrl(context, InputConstants.KEY_V);
-		check("Performance".equals(context.computeOnClient(c -> ss.rowLabel(0))), "pasted fps finds Performance, got " + context.computeOnClient(c -> ss.rowLabel(0)));
+		check("FPS and ping".equals(context.computeOnClient(c -> ss.rowLabel(0))), "pasted fps finds FPS and ping, got " + context.computeOnClient(c -> ss.rowLabel(0)));
 		click(context, context.computeOnClient(c -> ss.clearPoint()));
 		check(context.computeOnClient(c -> ss.query()).isEmpty(), "the clear button empties the search");
 		context.getInput().typeChars("zzqx");
@@ -468,15 +476,21 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> sk.zone()) == 3, "and two more reach the rows");
 		context.takeScreenshot("settings-keyboard-focus");
 		// A toggle applies at once with an Undo toast; Ctrl+Z takes it back.
+		context.runOnClient(c -> sk.category("Widgets"));
+		context.waitTicks(3);
+		int cRow = context.computeOnClient(c -> sk.row("Compass"));
 		boolean was = compassOn(context);
-		click(context, context.computeOnClient(c -> sk.controlPoint(0)));
+		click(context, context.computeOnClient(c -> sk.controlPoint(cRow)));
 		check(compassOn(context) != was, "the switch flips Compass");
 		context.takeScreenshot("settings-undo-toast");
 		ctrl(context, InputConstants.KEY_Z);
 		check(compassOn(context) == was, "Ctrl+Z undoes it");
 		// A slider drag changes the HUD live and is written once, on release (audit #24).
+		context.runOnClient(c -> sk.category("Hotbar"));
+		context.waitTicks(3);
+		int curveRow = context.computeOnClient(c -> sk.row("Hotbar curve"));
 		double curve = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().curvature());
-		float[] sp = context.computeOnClient(c -> sk.controlPoint(5));
+		float[] sp = context.computeOnClient(c -> sk.controlPoint(curveRow));
 		double kk = k(context);
 		context.getInput().setCursorPos(sp[0] * kk, sp[1] * kk);
 		context.waitTicks(2);
@@ -491,10 +505,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) < curve, "the saved value is the dragged one");
 		ctrl(context, InputConstants.KEY_Z);
 		check(Math.abs(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) - curve) < 1e-9, "one Ctrl+Z undoes the whole drag");
-		dblClick(context, context.computeOnClient(c -> sk.controlPoint(5)));
+		dblClick(context, context.computeOnClient(c -> sk.controlPoint(curveRow)));
 		check(Math.abs(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) - 1.0) < 1e-9, "a double click restores the default curve");
 		// High contrast (Settings > Accessibility).
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(4).focus(4));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Accessibility").focus("High contrast"));
 		context.waitTicks(4);
 		context.getInput().pressKey(InputConstants.KEY_RETURN);
 		context.waitTicks(4);
@@ -892,10 +906,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		frames(context, "rail-out", 0, 30, 60, 90, 120, 160);
 		check(context.computeOnClient(c -> c.gui.screen() == null), "Esc closes the rail at once (the exit plays on the HUD)");
 		// 4. Settings: header, categories and rows stagger in; a switch snaps with a small overshoot.
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Widgets"));
 		frames(context, "settings-in", 0, 40, 80, 120, 160, 220, 300, 420);
 		var ss = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
-		float[] tog = context.computeOnClient(c -> ss.controlPoint(0));
+		float[] tog = context.computeOnClient(c -> ss.controlPoint(ss.row("Compass")));
 		click(context, tog);
 		frames(context, "toggle", 0, 30, 60, 90, 120, 170, 240);
 		click(context, tog);
@@ -934,6 +948,236 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		release(context);
 		context.setScreen(() -> null);
 		context.waitTicks(20);
+	}
+
+	// ---- Phase B of the menu redesign (docs/design/menus.md): Settings' registry and pages, search, reset and undo, the rail ----
+	private static dev.caspel.nocten.fabric.SettingsScreen settingsOn(ClientGameTestContext context, String page) {
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen(new dev.caspel.nocten.fabric.HubScreen(null)).category(page));
+		context.waitTicks(8);
+		return screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+	}
+
+	/** A saved server, so Settings > Profiles > Server profiles has something to fix a profile for. */
+	private static void savedServer(ClientGameTestContext context) {
+		context.runOnClient(c -> {
+			var list = new net.minecraft.client.multiplayer.ServerList(c);
+			list.load();
+			if (list.get("play.example.net") == null) {
+				list.add(new net.minecraft.client.multiplayer.ServerData("Example SMP", "play.example.net",
+					net.minecraft.client.multiplayer.ServerData.Type.OTHER), false);
+				list.save();
+			}
+		});
+	}
+
+	private static String slug(String s) { return s.toLowerCase(java.util.Locale.ROOT).replace(' ', '-'); }
+
+	private static void settingsPages(ClientGameTestContext context) {
+		// 1. The registry: every label unique and found first by its own name; every category holds 4 to 9 rows.
+		var ss = settingsOn(context, "Hotbar");
+		java.util.List<String> labels = context.computeOnClient(c -> ss.allLabels());
+		check(new java.util.HashSet<>(labels).size() == labels.size(), "every Settings label is unique: " + labels);
+		for (String l : labels) {
+			String first = context.computeOnClient(c -> { ss.search(l); return ss.rowLabel(0); });
+			check(l.equals(first), "searching '" + l + "' finds it first, got " + first);
+		}
+		context.runOnClient(c -> ss.search(""));
+		int[] sizes = context.computeOnClient(c -> ss.categorySizes());
+		for (int i = 0; i < sizes.length; i++) {
+			int n = sizes[i], at = i;
+			check(n >= 4 && n <= 9, context.computeOnClient(c -> dev.caspel.nocten.fabric.SettingsScreen.categoryName(at)) + " holds " + n + " rows (4 to 9)");
+		}
+		// 2. Every category and both subviews: 1920 x 1080 Medium, then 854 x 480, Paper and High contrast for two.
+		String[] pages = new String[10];
+		for (int i = 0; i < 8; i++) { int at = i; pages[i] = context.computeOnClient(c -> dev.caspel.nocten.fabric.SettingsScreen.categoryName(at)); }
+		pages[8] = "Server profiles";
+		pages[9] = "Nexus commands";
+		for (int[] r : new int[][] {{1920, 1080, 3}, {854, 480, 2}}) {
+			size(context, r[0], r[1], r[2]);
+			for (String pg : pages) {
+				settingsOn(context, pg);
+				context.takeScreenshot("b-settings-" + r[0] + "-" + slug(pg));
+			}
+		}
+		size(context, 1920, 1080, 3);
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		for (String pg : new String[] {"Hotbar", "Keys"}) { settingsOn(context, pg); context.takeScreenshot("b-settings-paper-" + slug(pg)); }
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		for (String pg : new String[] {"Widgets", "Accessibility"}) { settingsOn(context, pg); context.takeScreenshot("b-settings-hc-" + slug(pg)); }
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		// 3. Search: results with their category, the matches marked; an empty search and its suggestions.
+		var sr = settingsOn(context, "Hotbar");
+		context.getInput().typeChars("armour");
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> sr.rowCount()) >= 2, "'armour' finds the armour rows");
+		context.takeScreenshot("b-settings-search");
+		ctrl(context, InputConstants.KEY_A);
+		context.getInput().typeChars("zzqx");
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> sr.rowCount()) == 0, "'zzqx' finds nothing");
+		context.takeScreenshot("b-settings-search-empty");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check(context.computeOnClient(c -> sr.query()).isEmpty() && "Hotbar".equals(context.computeOnClient(c -> sr.pageName())), "Esc clears the search and shows the page again");
+		// 4. A change: the Undo toast, the changed marker, Delete resets, Ctrl+Z brings the change back.
+		var sw = settingsOn(context, "Widgets");
+		int compass = context.computeOnClient(c -> sw.row("Compass"));
+		boolean was = compassOn(context);
+		click(context, context.computeOnClient(c -> sw.controlPoint(compass)));
+		check(compassOn(context) != was, "the switch flips Compass");
+		check(context.computeOnClient(c -> sw.toastHasUndo()), "a change shows a toast with Undo, got " + context.computeOnClient(c -> sw.toastText()));
+		check(context.computeOnClient(c -> sw.rowChanged(compass)) == was, "Compass off its default shows the changed marker");
+		context.takeScreenshot("b-settings-undo-toast");
+		click(context, context.computeOnClient(c -> sw.toastUndoPoint()));
+		check(compassOn(context) == was, "the toast's Undo takes the change back");
+		click(context, context.computeOnClient(c -> sw.controlPoint(compass)));
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.getInput().pressKey(InputConstants.KEY_UP);
+		context.waitTicks(2);
+		context.runOnClient(c -> sw.focus("Compass"));
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(2);
+		check(compassOn(context), "Delete resets Compass to its default (on)");
+		ctrl(context, InputConstants.KEY_Z);
+		check(!compassOn(context), "Ctrl+Z brings the change back");
+		context.takeScreenshot("b-settings-reset");
+		click(context, context.computeOnClient(c -> sw.resetPoint())); // Reset to default, in the help column
+		check(compassOn(context), "Reset to default in the help column resets it");
+		// the page's reset: two changes, one step, one Undo
+		int fps = context.computeOnClient(c -> sw.row("FPS and ping"));
+		click(context, context.computeOnClient(c -> sw.controlPoint(compass)));
+		click(context, context.computeOnClient(c -> sw.controlPoint(fps)));
+		context.waitTicks(2);
+		context.takeScreenshot("b-settings-page-reset");
+		click(context, context.computeOnClient(c -> sw.pageResetPoint()));
+		check(compassOn(context) && !context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().performance()), "Reset 2 changes resets both");
+		ctrl(context, InputConstants.KEY_Z);
+		check(!compassOn(context) && context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().performance()), "one Ctrl+Z brings both back");
+		click(context, context.computeOnClient(c -> sw.pageResetPoint()));
+		check(compassOn(context), "and the page is back to its defaults");
+		// inline help on a medium window: the open row unfolds its help with Reset
+		size(context, 1280, 720, 3);
+		var sm = settingsOn(context, "Hotbar");
+		context.runOnClient(c -> sm.focus("Hotbar curve"));
+		context.getInput().pressKey(InputConstants.KEY_LEFT);
+		context.waitTicks(8);
+		context.takeScreenshot("b-settings-inline-help");
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(2);
+		check(Math.abs(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().curvature()) - 1.0) < 1e-9, "Delete resets the curve");
+		size(context, 1920, 1080, 3);
+		// Editing one profile: a strip says so, shared rows say "All profiles"; back on All profiles the value reads Mixed.
+		var se = settingsOn(context, "Screens");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.SettingsScreen.target("combat"));
+		context.waitTicks(3);
+		int biome = context.computeOnClient(c -> se.row("Biome title style"));
+		click(context, context.computeOnClient(c -> se.choicePoint(biome, 1))); // Simple, in Combat only
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().profiles().get("combat").features().worldEntry()) == dev.caspel.nocten.core.Settings.WorldEntry.SIMPLE
+			&& context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().profiles().get("exploration").features().worldEntry()) == dev.caspel.nocten.core.Settings.WorldEntry.FULL,
+			"a change while editing Combat reaches Combat only");
+		context.takeScreenshot("b-settings-combat-only");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.SettingsScreen.target(null));
+		context.waitTicks(3);
+		check("Mixed".equals(context.computeOnClient(c -> se.rowValue(biome))), "the profiles differ: the row reads Mixed, got " + context.computeOnClient(c -> se.rowValue(biome)));
+		context.runOnClient(c -> se.focus("Biome title style"));
+		context.waitTicks(3);
+		context.takeScreenshot("b-settings-mixed");
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(2);
+		check("Full".equals(context.computeOnClient(c -> se.rowValue(biome))), "Delete puts every profile back to Full");
+		// a narrow window (Large menus at 854 x 480): the categories become a dropdown
+		size(context, 854, 480, 2);
+		menuSize(context, 2);
+		var sq = settingsOn(context, "Widgets");
+		context.takeScreenshot("b-settings-narrow");
+		click(context, context.computeOnClient(c -> sq.categoryDropPoint()));
+		check(context.computeOnClient(c -> sq.popupShown()), "the category dropdown opens");
+		context.takeScreenshot("b-settings-narrow-categories");
+		click(context, context.computeOnClient(c -> sq.scopePoint(3))); // Map
+		check("Map".equals(context.computeOnClient(c -> sq.pageName())), "picking Map shows Map, got " + context.computeOnClient(c -> sq.pageName()));
+		menuSize(context, 1);
+		size(context, 1920, 1080, 3);
+		// 5. Destructive actions undo: Restore default order (Nexus commands).
+		var sn = settingsOn(context, "Nexus commands");
+		click(context, context.computeOnClient(c -> sn.controlPoint(0)));
+		check(context.computeOnClient(c -> sn.popupShown()), "a slot's dropdown opens");
+		context.takeScreenshot("b-settings-nexus-dropdown");
+		click(context, context.computeOnClient(c -> sn.scopePoint(2))); // the third command
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCommand(0)) == 2, "slot 1 takes the third command");
+		click(context, context.computeOnClient(c -> sn.pageResetPoint()));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCommand(0)) == 0, "Restore default order");
+		check(context.computeOnClient(c -> sn.toastHasUndo()), "with Undo");
+		ctrl(context, InputConstants.KEY_Z);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCommand(0)) == 2, "Ctrl+Z puts the custom order back");
+		click(context, context.computeOnClient(c -> sn.pageResetPoint()));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCommand(8)) == 8
+			&& "Waypoints".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCommandName(8))), "slot 9 is Waypoints by default");
+		// 6. Esc and Back: a subview goes up to its category, the search clears first, then Settings leaves.
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check("Keys".equals(context.computeOnClient(c -> sn.pageName())) && "Arrange Nexus commands".equals(context.computeOnClient(c -> sn.rowLabel(sn.selectedRow()))),
+			"Esc in Nexus commands goes up to Keys, on the row that opened it");
+		context.runOnClient(c -> sn.activateForTest("Arrange Nexus commands"));
+		context.waitTicks(2);
+		click(context, context.computeOnClient(c -> sn.backPoint()));
+		check("Keys".equals(context.computeOnClient(c -> sn.pageName())), "Back in a subview goes up too");
+		context.getInput().typeChars("map");
+		context.waitTicks(2);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) == sn && context.computeOnClient(c -> sn.query()).isEmpty(), "the first Esc clears the search");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(screen(context, dev.caspel.nocten.fabric.HubScreen.class) != null, "the next Esc leaves to the hub, got " + screenName(context));
+		// 7. The rail: the same modules in the same order in the pause rail and the hub; the keyboard walks them; Shift is a state.
+		java.util.List<String> modules = java.util.List.of("Nexus", "Waypoints", "Theme", "HUD Studio", "Prism", "Settings", "Shift", "Pulse", "Echo");
+		var hub = screen(context, dev.caspel.nocten.fabric.HubScreen.class);
+		check(context.computeOnClient(c -> hub.labels()).subList(1, 10).equals(modules), "the hub's modules: " + context.computeOnClient(c -> hub.labels()));
+		context.takeScreenshot("b-hub");
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(8);
+		var rail = screen(context, dev.caspel.nocten.fabric.HubScreen.class);
+		check(context.computeOnClient(c -> rail.labels()).subList(1, 10).equals(modules), "the pause rail's modules: " + context.computeOnClient(c -> rail.labels()));
+		check("Back to game".equals(context.computeOnClient(c -> rail.selectedLabel())), "the rail opens on Back to game");
+		for (String m : modules) {
+			context.getInput().pressKey(InputConstants.KEY_DOWN);
+			context.waitTicks(1);
+			check(m.equals(context.computeOnClient(c -> rail.selectedLabel())), "Down walks the modules in order: expected " + m + ", got " + context.computeOnClient(c -> rail.selectedLabel()));
+			if (m.equals("Shift")) {
+				context.getInput().pressKey(InputConstants.KEY_RIGHT);
+				context.waitTicks(12);
+				check("exploration".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.shiftOverride())), "Right on Shift keeps Exploration");
+				context.takeScreenshot("b-rail-shift");
+				context.getInput().pressKey(InputConstants.KEY_LEFT);
+				context.waitTicks(2);
+				check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.shiftOverride()) == null, "Left goes back to Automatic");
+				check(screen(context, dev.caspel.nocten.fabric.HubScreen.class) == rail, "Shift never leaves the rail");
+			}
+		}
+		context.runOnClient(c -> rail.select("Theme"));
+		context.waitTicks(12);
+		context.takeScreenshot("b-rail");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> c.gui.screen() == null), "Esc on the rail goes back to the game, got " + screenName(context));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(8);
+		context.takeScreenshot("b-rail-paper");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(8);
+		context.takeScreenshot("b-rail-hc");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		size(context, 854, 480, 2);
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(8);
+		context.takeScreenshot("b-rail-854");
+		size(context, 1920, 1080, 3);
+		context.setScreen(() -> null);
+		context.waitTicks(3);
 	}
 
 	// ---- The menu kit (docs/design/menus.md, phase A): menu units, the selection language, motion tokens, scrolling ----
@@ -1011,8 +1255,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		menuSize(context, 2);
 		kitScreens(context, "large-854x480-s2", true);
 		menuSize(context, 1);
-		// 4. Scrolling: the wheel, a page, Home, End; the thumb and the counts (Settings > HUD at 854 x 480 scrolls).
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		// 4. Scrolling: the wheel, a page, Home, End; the thumb and the counts (Settings > Widgets at 854 x 480 scrolls).
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Widgets"));
 		context.waitTicks(8);
 		var ss = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
 		float[] r0 = context.computeOnClient(c -> ss.rowPoint(0));
@@ -1043,7 +1287,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("kit-scroll-waypoints");
 		size(context, 1920, 1080, 3);
 		// 5. The selection language: hover, keyboard focus, pressed, a dropdown over the list, a toast, a modal.
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Widgets"));
 		context.waitTicks(8);
 		var st = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
 		point(context, context.computeOnClient(c -> st.rowPoint(2)));
@@ -1054,7 +1298,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(InputConstants.KEY_TAB);
 		context.waitTicks(3);
 		context.takeScreenshot("kit-state-focus-back");
-		float[] link = context.computeOnClient(c -> st.rowPoint(1));
+		float[] link = context.computeOnClient(c -> st.rowPoint(st.row("Compass")));
 		context.getInput().setCursorPos(link[0] * k(context), link[1] * k(context));
 		context.waitTicks(2);
 		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
@@ -1116,12 +1360,13 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		frames(context, "kit-theme-in", 0, 60, 120, 200, 260);
 		context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
 		frames(context, "kit-pulse-in", 0, 60, 120, 200, 260);
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Widgets"));
 		frames(context, "kit-settle", 0, 300);
 		var sf = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
-		click(context, context.computeOnClient(c -> sf.controlPoint(0)));
+		int kitCompass = context.computeOnClient(c -> sf.row("Compass"));
+		click(context, context.computeOnClient(c -> sf.controlPoint(kitCompass)));
 		frames(context, "kit-toggle", 0, 60, 120);
-		click(context, context.computeOnClient(c -> sf.controlPoint(0)));
+		click(context, context.computeOnClient(c -> sf.controlPoint(kitCompass)));
 		frames(context, "kit-toggle-back", 0, 120);
 		point(context, context.computeOnClient(c -> sf.rowPoint(3)));
 		context.getInput().scroll(-2);
@@ -1170,18 +1415,19 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	 */
 	private static void spacing(ClientGameTestContext context, TestSingleplayerContext sp) {
 		size(context, 1920, 1080, 3);
-		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Hotbar"));
 		context.waitTicks(4);
 		var hud = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
-		check("Hotbar spacing".equals(context.computeOnClient(c -> hud.rowLabel(6))), "HUD row 7 is Hotbar spacing");
+		int spacingRow = context.computeOnClient(c -> hud.row("Slot spacing"));
+		check(spacingRow >= 0, "Hotbar holds Slot spacing");
 		check(spacingNow(context) == dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE, "Comfortable is the default spacing");
-		click(context, context.computeOnClient(c -> hud.choicePoint(6, 2)));
+		click(context, context.computeOnClient(c -> hud.choicePoint(spacingRow, 2)));
 		check(spacingNow(context) == dev.caspel.nocten.core.HotbarLayout.Spacing.AIRY, "clicking Airy picks Airy, got " + spacingNow(context));
-		click(context, context.computeOnClient(c -> hud.choicePoint(6, 0)));
+		click(context, context.computeOnClient(c -> hud.choicePoint(spacingRow, 0)));
 		check(spacingNow(context) == dev.caspel.nocten.core.HotbarLayout.Spacing.COMPACT, "clicking Compact picks Compact");
 		context.getInput().typeChars("gap");
 		context.waitTicks(3);
-		check("Hotbar spacing".equals(context.computeOnClient(c -> hud.rowLabel(0))), "search 'gap' finds Hotbar spacing, got " + context.computeOnClient(c -> hud.rowLabel(0)));
+		check("Slot spacing".equals(context.computeOnClient(c -> hud.rowLabel(0))), "search 'gap' finds Slot spacing, got " + context.computeOnClient(c -> hud.rowLabel(0)));
 		context.setScreen(() -> null);
 		cmd(sp, "effect give @p minecraft:absorption 60 1 true");
 		int[][] res = {{1280, 720, 2}, {1920, 1080, 3}, {2560, 1440, 4}, {3440, 1440, 3}, {854, 480, 2}, {1024, 768, 2}};
@@ -3347,7 +3593,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("robust-combat-kept-navigation"); // no fight: the compass and minimap stay
 		// ---- 4. Reduced motion is the player's: set in Combat, still on in Exploration ----
 		boolean wasReduced = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().reducedMotion());
-		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(8)); // Nexus Motion, in Combat
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.update(dev.caspel.nocten.fabric.NoctenState.saved().active().withReducedMotion(!wasReduced))); // in Combat only
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(5)); // back to Automatic: Exploration
 		context.waitTicks(10);
 		check("exploration".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().activeProfile())), "Automatic again, in Exploration");
@@ -3355,7 +3601,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			"Reduced motion set in Combat holds in Exploration");
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().profiles().values().stream()
 			.allMatch(pr -> pr.reducedMotion() != wasReduced)), "every profile has it");
-		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(8)); // put it back
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.update(null, pr -> pr.withReducedMotion(wasReduced))); // put it back
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.shiftOverride()) == null, "Shift is Automatic again");
 		// ---- 5. spectator: no Nocten thread under the game's spectator menu, no Nexus ----
 		cmd(sp, "gamemode spectator @p");
@@ -3682,6 +3928,15 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				spacing(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-settings-only"))) { // phase B: Settings and the rail (docs/design/menus.md)
+				savedServer(context);
+				mouse(context);
+				settingsInput(context);
+				railVanilla(context);
+				settingsMore(context);
+				settingsPages(context);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-menukit-only"))) { // the menu kit (docs/design/menus.md)
 				menuKit(context);
 				return;
@@ -3743,27 +3998,18 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
 			context.waitTicks(40); // the thread draws itself and the lines arrive one by one
 			context.takeScreenshot("pulse");
-			// A saved server, so Settings > Server has something to fix a profile for.
-			context.runOnClient(c -> {
-				var list = new net.minecraft.client.multiplayer.ServerList(c);
-				list.load();
-				if (list.get("play.example.net") == null) {
-					list.add(new net.minecraft.client.multiplayer.ServerData("Example SMP", "play.example.net",
-						net.minecraft.client.multiplayer.ServerData.Type.OTHER), false);
-					list.save();
-				}
-			});
-			// Settings, every category of ui/08.
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().focus(5));
+			savedServer(context);
+			// Settings: the names of earlier captures kept (Hotbar, Map, Item lore, Keys, Accessibility, Server profiles).
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().focus(1));
 			context.waitTicks(16);
 			context.takeScreenshot("settings");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(1));
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Map"));
 			context.waitTicks(14);
 			context.takeScreenshot("settings-map");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(2));
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Item lore"));
 			context.waitTicks(14);
 			context.takeScreenshot("settings-lore");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(3));
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Keys"));
 			context.waitTicks(14);
 			context.getInput().pressKey(InputConstants.KEY_RETURN);
 			context.waitTicks(3);
@@ -3771,10 +4017,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			context.waitTicks(3);
 			context.takeScreenshot("settings-keys");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(4));
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Accessibility"));
 			context.waitTicks(14);
 			context.takeScreenshot("settings-accessibility");
-			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(5));
+			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Server profiles"));
 			context.waitTicks(14);
 			context.takeScreenshot("settings-server");
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen());
@@ -3790,6 +4036,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			studioUndo(context);
 			railVanilla(context);
 			settingsMore(context);
+			settingsPages(context);
 			theme(context);
 			themeMore(context);
 			prism(context);

@@ -10,13 +10,13 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Shift (ui/05): picks the HUD profile from what is happening. "Fighting" (taking or dealing damage, or a hostile mob
- * within 6 blocks) selects Combat and stays 8 s after the last sign of a fight; otherwise Exploration.
+ * within 6 blocks) selects Combat and stays 8 s (Settings > Profiles > Return delay) after the last sign of a fight; otherwise Exploration.
  *
  * <p>Precedence, the most recent explicit choice first:
  * <ol>
  *   <li>a profile kept by hand (the pause rail's Shift entry, the Switch profile key or the Nexus Shift command), kept
  *       across worlds and restarts until changed back to Automatic;</li>
- *   <li>the profile fixed for this server in Settings > Server: joining that server applies it and clears a profile
+ *   <li>the profile fixed for this server in Settings > Profiles > Server profiles: joining that server applies it and clears a profile
  *       kept by hand, so the server's choice is never silently ignored;</li>
  *   <li>otherwise the rules above (Automatic).</li>
  * </ol>
@@ -36,7 +36,7 @@ final class ShiftController {
 	static void joined(String address) {
 		server = address;
 		FIGHT.reset();
-		// the server's own profile (Settings > Server) wins over a profile kept by hand elsewhere
+		// the server's own profile (Settings > Profiles > Server profiles) wins over a profile kept by hand elsewhere
 		if (ClientPrefs.serverProfile(address) != null && ClientPrefs.shiftOverride() != null) ClientPrefs.shiftOverride(null);
 	}
 	static void left() { server = null; FIGHT.reset(); }
@@ -61,6 +61,8 @@ final class ShiftController {
 		Player p = mc.player;
 		if (p == null) return;
 		long now = System.currentTimeMillis();
+		long hold = ClientPrefs.returnDelay() * 1000L; // Settings > Profiles > Return delay
+		if (FIGHT.holdMs() != hold) FIGHT.hold(hold);
 		boolean signal = p.hurtTime > 0
 			|| p.getLastHurtMob() != null && p.tickCount - p.getLastHurtMobTimestamp() < 3
 			|| !mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, p.getBoundingBox().inflate(6),
@@ -71,16 +73,43 @@ final class ShiftController {
 		if (!want.equals(NoctenState.settings().activeProfile())) NoctenState.activate(want);
 	}
 
-	/** Pause rail: Automatic, then each profile fixed, then Automatic again. */
-	static void cycle() {
-		var ids = NoctenState.settings().profiles().keySet().stream().sorted(
+	/** The profiles in Shift's order: Exploration first, then the others by id. */
+	static List<String> profiles() {
+		return NoctenState.settings().profiles().keySet().stream().sorted(
 			java.util.Comparator.comparing((String id) -> !Settings.EXPLORATION.equals(id)).thenComparing(id -> id)).toList();
+	}
+
+	/** Pause rail: Automatic, then each profile fixed, then Automatic again. */
+	static void cycle() { step(1); }
+
+	/** Steps the mode by {@code d} through Automatic and each profile kept (the rail's Shift control, Left / Right). */
+	static void step(int d) {
+		var ids = profiles();
 		String cur = ClientPrefs.shiftOverride();
-		int i = cur == null ? -1 : ids.indexOf(cur);
-		ClientPrefs.shiftOverride(i + 1 >= ids.size() ? null : ids.get(i + 1));
+		int i = cur == null ? 0 : ids.indexOf(cur) + 1;
+		int to = Math.floorMod(i + d, ids.size() + 1);
+		keep(to == 0 ? null : ids.get(to - 1));
+	}
+
+	/** The mode as an index: 0 Automatic, then 1 + the index of the profile kept in {@link #profiles()}. */
+	static int mode() {
+		String cur = ClientPrefs.shiftOverride();
+		return cur == null ? 0 : Math.max(0, profiles().indexOf(cur) + 1);
+	}
+
+	/** Keeps {@code profile} by hand (null: Automatic) and applies it now, as the Shift mode row and the rail do. */
+	static void keep(String profile) {
+		ClientPrefs.shiftOverride(profile);
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player != null) tick(mc);
-		else if (ClientPrefs.shiftOverride() != null) NoctenState.activate(ClientPrefs.shiftOverride());
+		else if (profile != null) NoctenState.activate(profile);
+	}
+
+	/** Why the active profile is the active one: kept by hand, fixed for this server, or chosen by Shift. */
+	static String source() {
+		if (manual()) return "Kept by hand";
+		if (ClientPrefs.serverProfile(server) != null) return "Set for this server";
+		return fighting() ? "Chosen by Shift: fighting" : "Chosen by Shift";
 	}
 
 	static String hint() {

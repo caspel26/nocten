@@ -41,5 +41,13 @@ class SeenStoreTest {
 		w.signal(1000);
 		assertTrue(w.active(8999));
 		assertFalse(w.active(9000));
+		w.hold(0); // Return delay 0: Combat ends with the fight
+		w.signal(20000);
+		assertFalse(w.active(20000));
+		w.hold(30000);
+		w.signal(20000);
+		assertTrue(w.active(49999));
+		assertFalse(w.active(50000));
+		assertThrows(IllegalArgumentException.class, () -> w.hold(-1));
 	}
 }

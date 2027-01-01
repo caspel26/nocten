@@ -34,7 +34,8 @@ final class KeyDefaults {
 
 	/** Called from the client tick until it ran once (the options and every mod's key mappings exist by then). */
 	static void check(Minecraft mc) {
-		if (done || mc.options == null) return;
+		// wait for the first resource load: before it the key names are not translated yet (the toast named "key.nocten.settings")
+		if (done || mc.options == null || mc.gui == null || mc.gui.overlay() != null) return;
 		done = true;
 		List<String> moved = new ArrayList<>();
 		for (KeyMapping k : ours()) {
@@ -54,10 +55,16 @@ final class KeyDefaults {
 		NoctenState.keysMoved(String.join("; ", moved));
 	}
 
+	/**
+	 * The game's debug keys (26.4: F3 + B, F3 + N, F3 + V...) are key mappings too, but they act only while F3 is held:
+	 * sharing their letter is no conflict (Nocten's N, V and B were moved for them).
+	 */
+	private static boolean debug(KeyMapping k) { return k.getName().startsWith("key.debug."); }
+
 	/** The name of another action on the same key, or null. */
 	private static String clash(Minecraft mc, KeyMapping k) {
 		for (KeyMapping o : mc.options.keyMappings)
-			if (o != k && !isOurs(o) && !o.isUnbound() && o.same(k))
+			if (o != k && !isOurs(o) && !debug(o) && !o.isUnbound() && o.same(k))
 				return net.minecraft.network.chat.Component.translatable(o.getName()).getString();
 		return null;
 	}
@@ -66,7 +73,7 @@ final class KeyDefaults {
 		outer:
 		for (int code : FREE) {
 			InputConstants.Key key = InputConstants.Type.KEYBOARD.getOrCreate(code);
-			for (KeyMapping o : mc.options.keyMappings) if (!o.isUnbound() && o.matches(key)) continue outer;
+			for (KeyMapping o : mc.options.keyMappings) if (!o.isUnbound() && !debug(o) && o.matches(key)) continue outer;
 			return code;
 		}
 		return -1;

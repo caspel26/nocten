@@ -147,3 +147,126 @@ Pulse entrances, the rail exit, the toggle, a wheel scroll and a Reduced-motion 
 - `popoverOpen()` must return true while a dropdown or drawer is up, so the wheel does not reach the list beneath.
 - Test hooks: `MenuSpace.windowPerUnit(screen)` converts units to window pixels (the test's `k()`), `MenuSpace.menuSize`,
   `SettingsScreen.listTarget/listOffset`, `Canvas.modalButtons()`.
+
+## Phase B: Settings, the rail and the hub
+
+Phase B recomposes Settings (spec 5, 6.2), the pause rail and the hub (spec 6.1) on the phase A kit.
+
+### 1. Settings: registry and pages (spec 5)
+
+- **One registry.** `SettingsScreen.register()` declares every row once: a stable id (`widgets.compass`,
+  `keys.arrange`...), its page, label, one-sentence help, search words, kind (switch, slider, choice, dropdown, link,
+  action, key, fact) and scope. Values are whole numbers (a switch 0 / 1, a choice its index, a slider its step), so
+  one path applies, compares with the default, resets, undoes and narrates every row. Label, help and search words
+  live nowhere else.
+- **Eight categories, four to nine rows each**: Hotbar 5, Widgets 9, Screens 4, Map 8, Item lore 4, Profiles 4, Keys 9,
+  Accessibility 5 (the game test asserts 4 to 9). Two subviews open from a link row and show their path
+  (`Profiles › Server profiles`, `Keys › Nexus commands`); Esc, Back and the path go up one level, to the row that
+  opened them.
+- **Moved**: Theme and the Theme editor leave Settings (the hub and the rail open Theme; search still finds it);
+  Replay introduction and What's new are footer links; Nexus slots become the Nexus commands subview; the Server page
+  is Profiles › Server profiles. Reduced motion appears once (Accessibility).
+- **New rows**: Active profile (a fact, with why: kept by hand, set for this server, chosen by Shift), Shift mode
+  (Automatic / Exploration / Combat, the same preference as the rail), Return delay (0 to 30 s, default 8, a global
+  preference in `ClientPrefs`, read by `ShiftController` every tick through `CombatWindow.hold`).
+- **Copy** (spec 7): every label in sentence case and every help one sentence under 95 characters, with no marketing
+  words; the replacements of spec 7 (Highlight selected slot, Match world colours, FPS and ping, Inventory and
+  containers, Biome title style, Display time, Show full lore once, Low-health border, Restore default order).
+- **Scope**: profile rows follow `Editing [All profiles ▾]` (shown only when the page has a profile row; its menu
+  explains each choice). Editing one profile shows a strip `Editing Combat only · Edit all profiles` and captions the
+  rows that still reach every profile (player rows, core `Settings.GLOBAL`, and this computer's preferences) with
+  `All profiles`. With All profiles, a value the profiles disagree on reads **Mixed** (no underline, an indeterminate
+  switch, `Mixed` on sliders and dropdowns) and the help lists each profile's value; choosing a value writes it to
+  every profile. The help column's `Applies to` says where a change lands.
+- **Defaults and reset**: a changed row carries a 3.4-u thread diamond in the gutter every row reserves; the category
+  in the nav carries one too. The help shows `Default` and, only when changed, `Reset to default` (inline: `Reset`).
+  Delete on a row resets it; a double click on a slider too. The list heading offers `Reset n changes` for the page
+  (one undo step), and the Nexus commands subview `Restore default order`. Every reset, Forget seen items
+  (`NoctenState.seenSnapshot/seenRestore`) and Restore default order (`ClientPrefs.nexusOrder`) gives a 6-s Undo toast.
+- **Search**: typing anywhere or Ctrl+F; every word must match the label, search words, category or help; results rank
+  exact label, label or label-word prefix, search word, then the rest, in registry order within a rank. Results are
+  two-line rows with their path above the label, the match underlined in the label, hit counts in the nav, and the
+  pages' subview rows and other screens (Theme, Prism, HUD Studio switches, Replay introduction, What's new, Restore
+  default Nexus order) as jump rows. No result: `Nothing matches “query”`, three close labels (edit distance on label and
+  search words) as links, and Clear search. Esc clears the search first.
+- **Help**: on wide windows (W ≥ 660 u) a column beside the list, plain text on the panel (never a card): the label,
+  the help sentence, key conflicts, and a small fact table (Profiles, Default, Applies to) with Reset. On medium and
+  narrow windows the help unfolds under the row the keyboard focused or the player clicked (120 ms outCubic, at once
+  with Reduced motion); hover never unfolds it, so nothing reflows under the pointer.
+- **Layout**: one content-sized surface, 620 u at most (nav 100, list 300, help 166); 438 u on medium windows;
+  below 480 u the nav becomes a category dropdown. The surface keeps the height of the tallest category, so moving
+  between categories never resizes it, and ends above the HUD band (the hotbar stays in view) unless the window is too
+  short. The frame thread runs from the title's node to the footer; the current category's bar sits on it. Footer:
+  `← Back [Esc]` left, `Replay introduction`, `What's new` and the version right, the keys hint between them only after
+  keyboard use.
+- **Keys page**: the keycap is the control (click or Enter listens; Esc cancels, Backspace unbinds, Delete restores the
+  default, said in the help); a conflict is a danger caption under the label. The game's F3 debug keys (26.4 made them
+  key mappings) are not conflicts.
+- **Performance**: changed and mixed marks are worked out in one pass when the settings, the scope or an undo step
+  change (at most every 500 ms otherwise), not per row per frame; labels, counts and the strip are cached.
+
+### 2. The rail and the hub (spec 6.1)
+
+- Both list the same nine modules in the same order, in four groups 6 u apart: Nexus (↗: it leaves the menu),
+  Waypoints; Theme, HUD Studio, Prism; Settings, Shift; Pulse, Echo. Waypoints and Echo are on the pause rail now.
+  Outside a world, Nexus, Waypoints and HUD Studio stay in place, unavailable, with `In a world` and a reason in their
+  description; Enter on them does nothing.
+- **Shift is a state**, not a row that navigates: its modes (`Auto · Explore · Combat`) sit at the end of its row, the
+  mode underlined and the profile in use in ink; Enter steps, Left / Right step back and forth, a click picks a mode,
+  and the description says what Shift is doing (`Automatic follows the fight. Now: Exploration.`).
+- Rows 13 u, labels at the body size (8 u), values in the caption size in a right-aligned column at the end of a
+  172-u band; Back to game with its Esc keycap and hairline; Pulse reads `Up to date` instead of `Nothing new`.
+- Vanilla actions are unchanged and pressed on our behalf (Options, Advancements, Statistics, World options, Social and
+  Other mods sub-rails with Open to LAN, Friends, reporting, server links and other mods' buttons, Save and quit or
+  Disconnect), so singleplayer pause and vanilla confirmations behave as in the game. Entrance and exit are phase A's
+  (two groups, 120-ms exit).
+- **Nexus slot 9** is Waypoints (was a Reduced-motion switch). The order file keeps command numbers, so a player who had
+  moved Motion finds Waypoints in its place; every other slot is unchanged.
+
+### 3. Evidence
+
+`nocten-settings-only` (also in the full run) runs `mouse`, `settingsInput`, `railVanilla`, `settingsMore` and the new
+`settingsPages`, which captures `b-settings-*`: every category and both subviews at 1920 x 1080 (Medium) and 854 x 480,
+Paper (Hotbar, Keys), High contrast (Widgets, Accessibility), search results and the empty state, the Undo toast, the
+reset states (row, help column, page), inline help at 1280 x 720, Combat only and Mixed, the narrow layout and its
+category dropdown, a Nexus slot's dropdown; and `b-rail*` / `b-hub` (dark, Paper, High contrast, 854 x 480, Shift
+stepped). It asserts: every label unique and found first by its own name, 4 to 9 rows per category, a change shows an
+Undo toast and the changed marker, the toast's Undo, Delete and `Reset to default` reset, `Reset n changes` resets two
+rows in one step and one Ctrl+Z brings both back, a Combat-only change reaches Combat only and reads Mixed under All
+profiles, Restore default order with Undo, slot 9 is Waypoints, Esc and Back leave a subview for its row, Esc clears the
+search then leaves, the rail and the hub list the same modules, Down walks them in order, Left / Right on Shift change
+the mode without leaving the rail, and Esc on the rail returns to the game.
+
+## Deviations from the spec (phase B)
+
+- **No row counts in the nav.** The spec's sketch shows `Hotbar 5`; a count of rows tells the player nothing. The nav
+  shows a changed diamond instead, and hit counts while searching.
+- **A list heading.** Each page has a heading (the page, the path into a subview, or the result count) that carries the
+  page reset and the Editing strip; the spec puts page actions in the footer, which already holds Back and the links.
+- **Stable surface height.** The surface is as tall as the tallest category rather than each page; short pages leave
+  room below their rows instead of resizing the panel on every category change.
+- **Labels in Space Grotesk** (spec 2.2), not Plex as the audit suggested; values, captions and help stay in Plex.
+- **Waypoint markers** instead of the spec's `World markers` (the markers are of waypoints); **Cave view** stays on the
+  Map page (8 rows), it was added after the spec.
+- **Server profiles rows** are the saved servers with a segmented profile choice (3 options); there is no search inside
+  the subview (it is short), the Settings search finds servers by name and address.
+- **Keys: no Swap.** A conflict is shown and explained; rebinding resolves it.
+- **Social and Other mods** still open their sub-rail instead of expanding inline (spec 6.1); their behaviour is the
+  vanilla one either way.
+- **Shift on the rail** is a state control (the brief for this phase), not a link to Settings › Profiles as spec 6.1
+  says; Settings › Profiles holds the same mode plus Return delay and Server profiles.
+- **Reset theme and clear history**: Theme resets inside its draft (Discard brings the saved theme back, phase C);
+  Echo's Clear already had a 6-s Undo toast.
+
+## What phase C must know
+
+- Theme's Motion tab still has its own "Reduced" switch: remove it (Reduced motion lives in Accessibility) and link
+  there when it is on (audit #4, #13). Onboarding step 4 also offers motion.
+- Settings test hooks: `category(String)`, `focus(String)`, `row(label)`, `rowValue(i)`, `rowChanged(i)`,
+  `search(q)`, `allLabels()`, `categorySizes()`, `resetPoint()`, `pageResetPoint()`, `categoryPoint(i)`,
+  `categoryDropPoint()`, `backPoint()`, `activateForTest(label)`; Canvas: `toastText()`, `toastHasUndo()`,
+  `toastUndoPoint()`. Rows are found by label, never by index.
+- The popover list (`SettingsScreen.popover`) with icons and second-line notes is the pattern for Theme's presets and
+  scope and for Prism's presets; the fact table (`fact`) and inline help are reusable for Theme's inspector.
+- The Paper rail thread is still faint over bright worlds (audit #38); Theme's and Studio's footers should use the same
+  `← Back [Esc]` left and primary right as Settings.

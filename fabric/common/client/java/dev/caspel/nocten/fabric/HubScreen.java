@@ -12,15 +12,18 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
 /**
- * The Nocten menu as a left rail (ui/02-pause.png): a vertical thread at x = 23 gu that bends into the hotbar
- * thread, entries in Space Grotesk, and a diamond that slides along the thread to the focused entry. The blur covers
- * only the rail side; the world turns sharp again towards the right (SharpWorld).
- * In game it replaces the vanilla pause menu with exactly the entries of ui/02: Back to game, Nexus, HUD Studio,
- * Theme, Settings, Shift, Pulse, Prism, then Options / Advancements / Statistics / Social / Other mods, then Disconnect.
- * Every other vanilla button (Other players, Friends, Give Feedback, Report Bugs, server links, custom
- * server dialogs, buttons added by other mods) stays reachable inside Social or Other mods, which open the same rail
- * with those buttons; they are pressed on our behalf, so vanilla behaviour is unchanged.
- * Opened with N or from the title screen it is the Hub: the Nocten modules, Echo included.
+ * The Nocten menu as a left rail (spec 6.1): a vertical thread at x = 23 u that bends into the hotbar thread, a quiet
+ * status line, Back to game, then the nine modules in four groups (Nexus and Waypoints; Theme, HUD Studio and Prism;
+ * Settings and Shift; Pulse and Echo), each with its live value in a right-aligned column. The blur covers only the rail
+ * side; the world turns sharp again towards the right (SharpWorld).
+ *
+ * <p>The pause rail (Esc in game) and the hub (the Nocten key, the title screen) list the same modules in the same order;
+ * outside a world the world's modules stay in place, unavailable, and say why. Nexus leaves the menu (the small arrow);
+ * Shift is a state, not a place: its modes sit on its row, Enter and Left / Right step them and a click picks one.
+ * In game the rail keeps every vanilla pause action: Options, Advancements, Statistics and World options in a small
+ * grid, Social and Other mods (which open the same rail with the remaining vanilla and modded buttons, Open to LAN,
+ * Friends, reporting, server links, custom server dialogs, Mod Menu's list), then Save and quit or Disconnect. They are
+ * pressed on our behalf, so vanilla behaviour (pausing, confirmations) is unchanged.
  */
 public final class HubScreen extends Canvas {
 	/** The rail leaves the right of the screen to the world: the HUD's top widgets stay. */
@@ -28,24 +31,22 @@ public final class HubScreen extends Canvas {
 	boolean hudChrome() { return true; }
 
 	private enum Kind { MAIN, SMALL, END }
-	private record Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled, boolean breakBefore) {
-		Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled) { this(label, hint, kind, run, enabled, false); }
+	/** {@code group}: the first entry of a group (6 u above it). {@code why}: what a disabled entry needs. */
+	private record Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled, boolean group, String why) {
+		Item(String label, Supplier<String> hint, Kind kind, Runnable run, boolean enabled) { this(label, hint, kind, run, enabled, false, null); }
 	}
 
 	/**
-	 * The compact rail (owner feedback: the first rail was a big list filling more than half the window). The thread at
-	 * x = 23, the icon column centred at {@link #ICON_X}, the entries' text at {@link #TEXT_X} and their values
-	 * right-aligned, small and dim, at the end of a {@link #BAND_W}-gu band: a launcher's side panel, not a list. Sizes
-	 * are in gu, and a Nocten screen is always 360 gu tall (Canvas), so the rail follows the window's height and never the
-	 * GUI scale: GUI scale 4 at 1080p draws it exactly as GUI scale 2 does. From the first row to Save and quit it takes
-	 * about 44% of the window's height. Main labels are 0.82 (61% of the first rail's 1.34), rows {@link #ROW} gu apart
-	 * (1.5 x their text height).
+	 * The compact rail, in menu units (MenuSpace): the thread at x = 23, the icon column centred at {@link #ICON_X}, the
+	 * entries' text at {@link #TEXT_X} and their values right-aligned in the caption size at the end of a
+	 * {@link #BAND_W}-u band. Labels are the body size (8 u), rows {@link #ROW} u apart with a {@link #GROUP}-u gap
+	 * between module groups.
 	 */
-	private static final float RAIL_X = 23, ICON_X = 33, TEXT_X = 42, BAND_W = 138, ICON = 9, SMALL_ICON = 8, SMALL_TEXT = 12;
-	/** Type: Back to game, the main entries, their values, the small links. */
-	private static final float BACK_K = 0.88f, MAIN_K = 0.82f, HINT_K = 0.7f, SMALL_K = 0.74f;
-	/** Row pitch of the main entries and of the link grid, and the gaps between the groups. */
-	private static final float ROW = 9.4f, SMALL_ROW = 9f, FIRST_Y = 33, AFTER_BACK = 15, BEFORE_GRID = 13, BEFORE_END = 14;
+	private static final float RAIL_X = 23, ICON_X = 33, TEXT_X = 42, BAND_W = 172, ICON = 9, SMALL_ICON = 8, SMALL_TEXT = 12;
+	/** Type (spec 2.2): Back to game, the main entries, their values, the small links. */
+	private static final float BACK_K = 0.88f, MAIN_K = Ui.TEXT_BODY, HINT_K = Ui.CAPTION, SMALL_K = 0.76f;
+	/** Row pitch of the main entries and of the link grid, the 6-u gap between module groups, and the gaps around them. */
+	private static final float ROW = 13, SMALL_ROW = 11.5f, GROUP = 6, FIRST_Y = 33, AFTER_BACK = 17, BEFORE_GRID = 15, BEFORE_END = 16;
 	/** Animation keys per row, made once (a key built per row per frame was garbage for nothing). */
 	private static final String[] LIT = new String[64], SMALL_LIT = new String[64];
 	static { for (int i = 0; i < LIT.length; i++) { LIT[i] = "lit" + i; SMALL_LIT[i] = "small" + i; } }
@@ -70,17 +71,16 @@ public final class HubScreen extends Canvas {
 	private int focusSeen = -1;
 	/** What an unfamiliar entry does, shown under the rail after a short hover or focus. */
 	private static final java.util.Map<String, String> ABOUT = java.util.Map.ofEntries(
-		java.util.Map.entry("Nexus", "Nine commands on your hotbar, one key away."),
-		java.util.Map.entry("HUD Studio", "Move and hide HUD pieces, right on the live world."),
-		java.util.Map.entry("Theme", "Colours, material, shape and motion, live on your HUD."),
-		java.util.Map.entry("Settings", "HUD, lore, keys, accessibility and servers."),
-		java.util.Map.entry("Shift", "Exploration or Combat. Automatic follows the fight; press to step through."),
-		java.util.Map.entry("Pulse", "What is new in this version. Read from the mod, never online."),
-		java.util.Map.entry("Prism", "Pick which pack supplies blocks, items and sounds, without touching your pack list."),
-		java.util.Map.entry("Echo", "Your recent sessions, kept on this computer."),
+		java.util.Map.entry("Nexus", "Nine commands on your hotbar. Opens over the game."),
+		java.util.Map.entry("HUD Studio", "Move and hide HUD widgets on the live world."),
+		java.util.Map.entry("Theme", "Colours, material, shape and type, live on your HUD."),
+		java.util.Map.entry("Settings", "Hotbar, widgets, map, lore, profiles, keys and accessibility."),
+		java.util.Map.entry("Pulse", "What changed in this version."),
+		java.util.Map.entry("Prism", "Choose which pack supplies blocks, items and sounds."),
+		java.util.Map.entry("Echo", "Your recent sessions on this computer."),
 		java.util.Map.entry("Waypoints", "Places you marked in this world, and your last death."),
 		java.util.Map.entry("Social", "Friends, other players, LAN and reporting."),
-		java.util.Map.entry("Other mods", "Feedback and buttons from other mods."));
+		java.util.Map.entry("Other mods", "The mod list and buttons other mods add."));
 	private double lastMx = -1, lastMy = -1;
 
 	/** The line icon of an entry, by label (vanilla and modded buttons in Social / Other mods fall back to a diamond). */
@@ -128,7 +128,7 @@ public final class HubScreen extends Canvas {
 	private static boolean inWorld() { return Minecraft.getInstance().player != null; }
 
 	@Override
-	float[] sharpWorld() { return inWorld() ? new float[] {150 * k(), 236 * k()} : null; }
+	float[] sharpWorld() { return inWorld() ? new float[] {186 * k(), 272 * k()} : null; }
 
 	@Override
 	protected void init() {
@@ -144,18 +144,20 @@ public final class HubScreen extends Canvas {
 		AbstractButton back = find(vb, "menu.returnToGame");
 		items.add(new Item(inWorld() ? "Back to game" : "Back", () -> "Esc", Kind.MAIN,
 			() -> { if (back != null) HudBridge.press(back); else onClose(); }, true));
-		if (inWorld()) {
-			items.add(new Item("Nexus", () -> null, Kind.MAIN, () -> { HudBridge.show(mc, null); NexusController.toggle(mc); }, true));
-			items.add(new Item("HUD Studio", () -> null, Kind.MAIN, () -> open(new StudioScreen(this)), true));
-		}
-		items.add(new Item("Theme", () -> NoctenState.themeName(), Kind.MAIN, () -> open(new ThemeScreen(this)), true));
-		items.add(new Item("Settings", () -> null, Kind.MAIN, () -> open(new SettingsScreen(this)), true));
-		items.add(new Item("Shift", ShiftController::hint, Kind.MAIN, ShiftController::cycle, true));
-		items.add(new Item("Pulse", Pulse::hint, Kind.MAIN, () -> open(new PulseScreen(this)), true));
+		// The nine modules, the same in the pause rail and the hub (spec 6.1), in four groups: play, look, set up, read.
+		// Outside a world the world's modules stay in their place, unavailable, and say why.
+		boolean world = inWorld();
+		String needsWorld = "Open a world to use this.";
+		items.add(new Item("Nexus", () -> world ? null : "In a world", Kind.MAIN, () -> { HudBridge.show(mc, null); NexusController.toggle(mc); }, world, true, world ? null : needsWorld));
+		items.add(new Item("Waypoints", () -> world ? waypointHint() : "In a world", Kind.MAIN, () -> open(new WaypointsScreen(this)), world, false, world ? null : needsWorld));
+		items.add(new Item("Theme", () -> NoctenState.themeName(), Kind.MAIN, () -> open(new ThemeScreen(this)), true, true, null));
+		items.add(new Item("HUD Studio", () -> world ? null : "In a world", Kind.MAIN, () -> open(new StudioScreen(this)), world, false, world ? null : needsWorld));
 		items.add(new Item("Prism", HubScreen::prismHint, Kind.MAIN, () -> open(new PrismScreen(this)), true));
-		if (vanilla == null && inWorld()) items.add(new Item("Waypoints", HubScreen::waypointHint, Kind.MAIN, () -> open(new WaypointsScreen(this)), true));
-		if (vanilla == null) items.add(new Item("Echo", HubScreen::echoHint, Kind.MAIN, () -> open(new EchoScreen(this)), true));
-		if (vanilla == null) return;
+		items.add(new Item("Settings", () -> null, Kind.MAIN, () -> open(new SettingsScreen(this)), true, true, null));
+		items.add(new Item("Shift", () -> null, Kind.MAIN, () -> ShiftController.step(1), true));
+		items.add(new Item("Pulse", Pulse::hint, Kind.MAIN, () -> open(new PulseScreen(this)), true, true, null));
+		items.add(new Item("Echo", HubScreen::echoHint, Kind.MAIN, () -> open(new EchoScreen(this)), true));
+		if (vanilla == null) { selected = Math.min(selected, items.size() - 1); return; }
 		// ui/02's small row, then the two groups that hold every other vanilla (and modded) pause button.
 		AbstractButton end = null;
 		List<AbstractButton> social = new ArrayList<>(), other = new ArrayList<>();
@@ -170,7 +172,8 @@ public final class HubScreen extends Canvas {
 			if (label(b).isEmpty() && !(b instanceof net.minecraft.client.gui.components.FriendsButton)) continue;
 			if (SOCIAL.contains(key) || b instanceof net.minecraft.client.gui.components.FriendsButton) social.add(b); else other.add(b);
 		}
-		items.add(new Item("Social", () -> null, Kind.SMALL, () -> open(new HubScreen(this, "Social", social)), !social.isEmpty(), true));
+		items.add(new Item("Social", () -> null, Kind.SMALL, () -> open(new HubScreen(this, "Social", social)), !social.isEmpty(), false,
+			social.isEmpty() ? "Nothing to show here in this world." : null));
 		items.add(new Item("Other mods", () -> null, Kind.SMALL, () -> open(new HubScreen(this, "Other mods", other)), true));
 		if (end != null) {
 			AbstractButton e = end;
@@ -261,13 +264,13 @@ public final class HubScreen extends Canvas {
 		try {
 			if (Ui.light()) { // Paper: a pale sheet under the rail, solid as far as the entries' hints reach, so the ink reads
 				int a = Ui.highContrast() ? 0xFF : Ui.lightPalette().screenVeilA();
-				Ui.rect(g, 0, 0, 168, H, Ui.alpha(a, Ui.veilColor()));
-				Ui.fadeRight(g, 168, 0, 110, H, Ui.alpha(a, Ui.veilColor()));
+				Ui.rect(g, 0, 0, 204, H, Ui.alpha(a, Ui.veilColor()));
+				Ui.fadeRight(g, 204, 0, 110, H, Ui.alpha(a, Ui.veilColor()));
 			} else {
 				int veil = Ui.mix(c.background(), c.deep(), 0.35f), a = Ui.veilAlpha();
-				Ui.rect(g, 0, 0, 120, H, Ui.alpha(a, veil));
-				Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
-				Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
+				Ui.rect(g, 0, 0, 156, H, Ui.alpha(a, veil));
+				Ui.fadeRight(g, 156, 0, 130, H, Ui.alpha(a, veil));
+				Ui.fadeRight(g, 0, 0, 146, H, Ui.alpha(0x40, c.background()));
 			}
 		} finally { Fx.restore(prev); }
 	}
@@ -368,6 +371,8 @@ public final class HubScreen extends Canvas {
 				// the cap line sits so the caps are centred on the row (cap height 0.7 em of the 9.5-unit face)
 				Ui.text(g, it.label(), x, capTop(cy, k), k, col, Ui.TITLE);
 				if ("Esc".equals(hint)) smallKey(g, valueRight + dx, cy, hint);
+				else if ("Shift".equals(it.label()) && group == null) shiftControl(g, valueRight + dx, cy, lit);
+				else if ("Nexus".equals(it.label()) && it.enabled()) leaves(g, valueRight + dx, cy, lit);
 				else if (hint != null) {
 					// the value: small and dim at the end of the band, a little brighter on the focused row; never over the label
 					float room = valueRight - (x + Ui.width(it.label(), Ui.TITLE, k) + 8);
@@ -388,7 +393,8 @@ public final class HubScreen extends Canvas {
 			Fx.restore(prev);
 		}
 		// The focused entry, explained after 350 ms (audit #36), beside its row.
-		String about = ABOUT.get(items.get(selected).label());
+		Item focused = items.get(selected);
+		String about = focused.why() != null ? focused.why() : "Shift".equals(focused.label()) ? shiftAbout() : ABOUT.get(focused.label());
 		long held = Fx.millis() - focusSince;
 		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty() && !exiting) {
 			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / (float) dev.caspel.nocten.core.MenuMotion.TOOLTIP_FADE);
@@ -424,6 +430,56 @@ public final class HubScreen extends Canvas {
 	/** A small key cap, right-aligned at {@code right} and centred on the row: "Esc" on Back to game. */
 	private static void smallKey(GuiGraphicsExtractor g, float right, float cy, String key) {
 		Ui.keycap(g, right - Ui.keycapWidth(key), capTop(cy, Ui.SMALL), key, null);
+	}
+
+	/** Hit boxes of the Shift modes this frame (Automatic, then each profile). */
+	private final Ui.Rect[] shiftBoxes = new Ui.Rect[4];
+	private String[] shiftNames = new String[0];
+	private int shiftNamesFor = -1;
+
+	/**
+	 * Shift as the state it is (spec 6.1, audit #09): the modes as a small segmented choice at the end of the row, the
+	 * mode underlined and the profile in use in ink (with Automatic, it is the one Shift chose). Enter steps, Left / Right
+	 * step back and forth, a click picks a mode. It never leaves the rail.
+	 */
+	private void shiftControl(GuiGraphicsExtractor g, float right, float cy, float lit) {
+		List<String> ids = ShiftController.profiles();
+		if (shiftNamesFor != ids.size()) {
+			shiftNamesFor = ids.size();
+			shiftNames = new String[Math.min(4, ids.size() + 1)];
+			shiftNames[0] = "Auto";
+			for (int i = 1; i < shiftNames.length; i++) { String n = SettingsScreen.cap(ids.get(i - 1)); shiftNames[i] = "Exploration".equals(n) ? "Explore" : n; }
+		}
+		int mode = ShiftController.mode(), active = 1 + ids.indexOf(NoctenState.settings().activeProfile());
+		float k = HINT_K, gap = 7, w = -gap;
+		for (String n : shiftNames) w += Ui.width(n, Ui.STRONG, k) + gap;
+		float x = right - w, ty = capTop(cy, k), base = cy + 4.2f;
+		for (int i = 0; i < shiftNames.length; i++) {
+			float tw = Ui.width(shiftNames[i], Ui.STRONG, k);
+			boolean on = i == mode || i == active;
+			Ui.Rect b = new Ui.Rect(x - 3, cy - 6, tw + 6, 12);
+			shiftBoxes[i] = exiting ? null : b;
+			if (!exiting && b.hit(mx, my)) Ui.hoverFill(g, b.x(), b.y(), b.w(), b.h(), 1);
+			Ui.text(g, shiftNames[i], x, ty, k, on ? Ui.alpha(0.86f + 0.14f * lit, Ui.ink()) : Ui.dim(), Ui.STRONG);
+			if (i == mode) Ui.underline(g, x, base, tw, 1);
+			x += tw + gap;
+		}
+		for (int i = shiftNames.length; i < shiftBoxes.length; i++) shiftBoxes[i] = null;
+	}
+
+	/** What Shift is doing, for its description. */
+	private static String shiftAbout() {
+		String now = SettingsScreen.cap(NoctenState.settings().activeProfile());
+		return ShiftController.manual() ? now + " is kept until you change it." : "Automatic follows the fight. Now: " + now + ".";
+	}
+
+	/** The mark of an entry that leaves the menu (Nexus opens over the game): a small arrow out to the upper right. */
+	private static void leaves(GuiGraphicsExtractor g, float right, float cy, float lit) {
+		int col = Ui.alpha(0.7f + 0.3f * lit, Ui.dim());
+		float s = 4.2f, x0 = right - s - 1, y0 = cy + s / 2, x1 = right - 1, y1 = cy - s / 2;
+		Ui.line(g, x0, y0, x1, y1, 0.9f, col);
+		Ui.line(g, x1 - 2.6f, y1, x1, y1, 0.9f, col);
+		Ui.line(g, x1, y1, x1, y1 + 2.6f, 0.9f, col);
 	}
 
 	/** Social / Other mods: the group's name on the thread, small, with a hairline under it. */
@@ -485,7 +541,7 @@ public final class HubScreen extends Canvas {
 				boxes.add(new Ui.Rect(x - 2, y - SMALL_ROW / 2, w, SMALL_ROW));
 				k++;
 			} else {
-				if (i > 0) y += prev == Kind.SMALL ? BEFORE_END : i == 1 && group == null ? AFTER_BACK : it.kind() == Kind.END ? BEFORE_END : ROW;
+				if (i > 0) y += prev == Kind.SMALL ? BEFORE_END : i == 1 && group == null ? AFTER_BACK : it.kind() == Kind.END ? BEFORE_END : ROW + (it.group() ? GROUP : 0);
 				boxes.add(new Ui.Rect(RAIL_X, y - ROW / 2, BAND_W, ROW));
 			}
 			rows.add(y);
@@ -554,7 +610,7 @@ public final class HubScreen extends Canvas {
 		lastMx = mx; lastMy = my;
 		if (first) return; // a pointer resting where the screen opens must not steal the keyboard focus
 		lastMx = mx; lastMy = my;
-		for (int i = 0; i < boxes.size(); i++) if (items.get(i).enabled() && boxes.get(i).hit(mx, my)) { selected = i; return; }
+		for (int i = 0; i < boxes.size(); i++) if ((items.get(i).enabled() || items.get(i).why() != null) && boxes.get(i).hit(mx, my)) { selected = i; return; }
 	}
 
 	/**
@@ -609,10 +665,14 @@ public final class HubScreen extends Canvas {
 			case 265 -> vertical(-1);
 			case 264 -> vertical(1);
 			case 258 -> move(shift(mods) ? -1 : 1);
-			case 263 -> { if (items.get(selected).kind() == Kind.SMALL) move(-1); }
-			case 262 -> { if (items.get(selected).kind() == Kind.SMALL) move(1); }
+			case 263, 262 -> {
+				Item it = items.get(selected);
+				if (it.kind() == Kind.SMALL) move(key == 262 ? 1 : -1);
+				else if ("Shift".equals(it.label()) && group == null) { ShiftController.step(key == 262 ? 1 : -1); Fx.sound(Fx.Sound.CLICK); }
+			}
 			default -> {
 				if (!activate(key)) return false;
+				if (!items.get(selected).enabled()) { Fx.sound(Fx.Sound.OFF); return true; }
 				Fx.sound(Fx.Sound.CLICK);
 				items.get(selected).run().run();
 			}
@@ -623,6 +683,12 @@ public final class HubScreen extends Canvas {
 	@Override
 	protected boolean click(double x, double y, int button) {
 		if (button != LEFT) return false;
+		for (int i = 0; i < shiftBoxes.length; i++) if (shiftBoxes[i] != null && shiftBoxes[i].hit(x, y)) { // a Shift mode, picked directly
+			List<String> ids = ShiftController.profiles();
+			ShiftController.keep(i == 0 ? null : ids.get(Math.min(i, ids.size()) - 1));
+			Fx.sound(Fx.Sound.CLICK);
+			return true;
+		}
 		for (int i = 0; i < boxes.size(); i++) {
 			if (items.get(i).enabled() && boxes.get(i).hit(x, y)) {
 				selected = i;

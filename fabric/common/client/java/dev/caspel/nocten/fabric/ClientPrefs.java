@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * Small client-only preferences that are not part of a HUD profile: the Shift override, the per-server profile
- * overrides (Settings > Server), and the last version Pulse showed. Stored in config/nocten-client.properties,
+ * Small client-only preferences that are not part of a HUD profile: the Shift override and return delay, the
+ * per-server profile overrides (Settings > Profiles > Server profiles), and the last version Pulse showed. Stored in config/nocten-client.properties,
  * written atomically, never sent anywhere.
  */
 final class ClientPrefs {
@@ -20,10 +20,13 @@ final class ClientPrefs {
 	private static boolean highContrast;
 	/** Settings > Accessibility > Interface sounds: quiet clicks, ticks and chimes in Nocten menus. On by default. */
 	private static boolean interfaceSounds = true;
-	/** Settings > HUD > Nocten inventory: the Nocten skin of the inventory and creative screens. On by default. */
+	/** Settings > Screens > Inventory and containers: the Nocten skin of the inventory and creative screens. On by default. */
 	private static boolean inventory = true;
 	/** Settings > Accessibility > Menu size: 0 Small, 1 Medium (default), 2 Large (core MenuMetrics.Size). This computer, every profile. */
 	private static int menuSize = 1;
+	/** Settings > Profiles > Return delay: seconds Combat stays after the last sign of a fight (0..30, default 8). */
+	static final int DEFAULT_RETURN_DELAY = 8;
+	private static int returnDelay = DEFAULT_RETURN_DELAY;
 	/** Nexus command names above the slots: 0 the first few times, 1 always, 2 never. */
 	private static int nexusLabels, nexusUses;
 	/** Which command each Nexus slot runs (a permutation of 0..8). */
@@ -63,6 +66,7 @@ final class ClientPrefs {
 		interfaceSounds = !"false".equals(p.getProperty("a11y.interfaceSounds"));
 		inventory = !"false".equals(p.getProperty("inventory.nocten"));
 		menuSize = Math.clamp(parse(p.getProperty("menu.size"), 1), 0, 2);
+		returnDelay = Math.clamp(parse(p.getProperty("shift.returnDelay"), DEFAULT_RETURN_DELAY), 0, 30);
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
 		order(p.getProperty("nexus.order"));
@@ -113,6 +117,7 @@ final class ClientPrefs {
 		if (!interfaceSounds) p.setProperty("a11y.interfaceSounds", "false");
 		if (!inventory) p.setProperty("inventory.nocten", "false");
 		if (menuSize != 1) p.setProperty("menu.size", Integer.toString(menuSize));
+		if (returnDelay != DEFAULT_RETURN_DELAY) p.setProperty("shift.returnDelay", Integer.toString(returnDelay));
 		if (nexusLabels != 0) p.setProperty("nexus.labels", Integer.toString(nexusLabels));
 		if (nexusUses != 0) p.setProperty("nexus.uses", Integer.toString(nexusUses));
 		StringBuilder o = new StringBuilder();
@@ -167,6 +172,9 @@ final class ClientPrefs {
 	static int menuSize() { return menuSize; }
 	static void menuSize(int v) { menuSize = Math.clamp(v, 0, 2); save(); }
 
+	static int returnDelay() { return returnDelay; }
+	static void returnDelay(int seconds) { returnDelay = Math.clamp(seconds, 0, 30); save(); }
+
 	static int nexusLabels() { return nexusLabels; }
 	static void nexusLabels(int v) { nexusLabels = Math.clamp(v, 0, 2); save(); }
 	static int nexusUses() { return nexusUses; }
@@ -184,6 +192,20 @@ final class ClientPrefs {
 	}
 
 	static void nexusResetOrder() { for (int i = 0; i < 9; i++) nexusOrder[i] = i; save(); }
+
+	/** A copy of the Nexus order (Undo of Restore default order). */
+	static int[] nexusOrder() { return nexusOrder.clone(); }
+
+	/** Puts back an order from {@link #nexusOrder()}; anything that is not a permutation of 0..8 is ignored. */
+	static void nexusOrder(int[] order) {
+		if (order == null || order.length != 9) return;
+		boolean[] seen = new boolean[9];
+		for (int v : order) { if (v < 0 || v > 8 || seen[v]) return; seen[v] = true; }
+		System.arraycopy(order, 0, nexusOrder, 0, 9);
+		save();
+	}
+
+	static boolean nexusDefaultOrder() { for (int i = 0; i < 9; i++) if (nexusOrder[i] != i) return false; return true; }
 
 	static boolean keyMoved(String id) { return keysMoved.contains(id); }
 	static void keyMoved(String id, boolean v) { if (v ? keysMoved.add(id) : keysMoved.remove(id)) save(); }

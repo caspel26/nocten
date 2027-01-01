@@ -92,6 +92,19 @@ public final class NoctenState {
 
 	public static int seenCount() { return seen == null ? 0 : seen.size(); }
 
+	/** The seen items, newest first, for an Undo of {@link #clearSeen()}. */
+	static long[] seenSnapshot() { return seen().snapshot(); }
+
+	/** Puts back a list from {@link #seenSnapshot()} and writes it (Undo of Forget seen items). */
+	static void seenRestore(long[] recentFirst) {
+		seen().clear();
+		seen().restore(recentFirst);
+		controller = null;
+		if (seenReadOnly) return;
+		try { dev.caspel.nocten.core.SeenStore.save(SEEN(), seen.snapshot(), seen.capacity()); seenError = null; }
+		catch (IOException e) { seenError = "Could not save seen items: " + e.getMessage(); }
+	}
+
 	public static WidgetOffsets offsets() { return offsets; }
 
 	public static void saveOffsets() {
@@ -406,6 +419,9 @@ public final class NoctenState {
 	public static void nexusLabels(int mode) { ClientPrefs.nexusLabels(mode); }
 	public static boolean nexusLabelsShown() { return NexusController.labelsShown(); }
 	public static int nexusCursor() { return NexusController.cursor(); }
+	/** Test hooks: the command on a Nexus slot (0..8) and its name. */
+	public static int nexusCommand(int slot) { return ClientPrefs.nexusCommand(slot); }
+	public static String nexusCommandName(int command) { return NexusController.commandName(command); }
 	public static void highContrast(boolean on) { ClientPrefs.highContrast(on); }
 	public static boolean highContrast() { return ClientPrefs.highContrast(); }
 	public static String previewingProfile() { return previewProfile; }
@@ -446,6 +462,20 @@ public final class NoctenState {
 		Settings before = settings;
 		var profiles = new java.util.HashMap<>(settings.profiles());
 		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
+		settings = Settings.shareGlobals(before, new Settings(settings.activeProfile(), profiles));
+		invalidate(before, settings);
+		dirty = false;
+		saveSettings();
+	}
+
+	/**
+	 * Applies a change that depends on the profile (reset to each profile's own default), to every profile, and saves:
+	 * one write for the whole change.
+	 */
+	static void updateEach(java.util.function.BiFunction<String, Settings.Profile, Settings.Profile> change) {
+		Settings before = settings;
+		var profiles = new java.util.HashMap<>(settings.profiles());
+		profiles.replaceAll(change);
 		settings = Settings.shareGlobals(before, new Settings(settings.activeProfile(), profiles));
 		invalidate(before, settings);
 		dirty = false;

@@ -16,19 +16,23 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  * selected slot is restored while Nexus is open.
  *
  * <p>Learnability (audit #32): every icon has its slot number under it; the first five times Nexus opens (or always,
- * Settings > Nexus) each command's name sits above its icon; the hints name the player's real key bindings; which
- * command sits on which slot is chosen in Settings > Nexus.
+ * Settings > Keys > Nexus command names) each command's name sits above its icon; the hints name the player's real key bindings; which
+ * command sits on which slot is chosen in Settings > Keys > Arrange Nexus commands.
  */
 final class NexusController {
 	private static final Nexus NEXUS = new Nexus();
 	private static final Runnable[] ACTIONS = new Runnable[9];
 	/** The same icon and name as the entry in the Nocten menu wherever there is one (Settings is the gear, Shift is Shift). */
-	private static final String[] ICONS = {"settings", "item_lore", "studio", "theme", "menu", "shift", "prism", "echo", "motion"};
-	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Shift", "Prism", "Echo", "Motion"};
+	/**
+	 * Command 8 was "Motion" (a Reduced motion switch on the hotbar) until 0.1.0; it is Waypoints now (spec 6.9: Reduced
+	 * motion stays a setting). The order file keeps command numbers, so a player who moved Motion finds Waypoints there.
+	 */
+	private static final String[] ICONS = {"settings", "item_lore", "studio", "theme", "menu", "shift", "prism", "echo", "waypoints"};
+	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Shift", "Prism", "Echo", "Waypoints"};
 	private static final String[] HELP = {
-		"HUD, item lore and accessibility", "Cycles Compact, Expanded, Original, Structured, Off", "Move HUD widgets on the world",
-		"Five themes, previewed on your HUD", "The Nocten menu", "Automatic, then Exploration or Combat kept", "Which pack wins for blocks, items, sounds",
-		"Your recent sessions, kept on this computer", "Full motion or reduced motion"};
+		"Every Nocten setting", "Cycles Compact, Expanded, Original, Structured, Off", "Move HUD widgets on the world",
+		"Colours and material, previewed on your HUD", "The Nocten menu", "Automatic, then Exploration or Combat kept", "Which pack wins for blocks, items, sounds",
+		"Your recent sessions, kept on this computer", "Places you marked in this world"};
 	@SuppressWarnings("unchecked")
 	private static final Supplier<String>[] VALUES = new Supplier[9];
 	private static int restore = -1, cursor = 4;
@@ -50,7 +54,7 @@ final class NexusController {
 		ACTIONS[5] = ShiftController::cycle; // Automatic, Exploration kept, Combat kept, as the pause rail's Shift entry
 		ACTIONS[6] = () -> HudBridge.show(mc, new PrismScreen(null));
 		ACTIONS[7] = () -> HudBridge.show(mc, new EchoScreen(null));
-		ACTIONS[8] = () -> { boolean next = !NoctenState.settings().active().reducedMotion(); NoctenState.update(null, p -> p.withReducedMotion(next)); };
+		ACTIONS[8] = () -> HudBridge.show(mc, new WaypointsScreen(null));
 		VALUES[0] = () -> null;
 		VALUES[1] = () -> SettingsScreen.cap(NoctenState.settings().active().loreMode() == LoreModel.Mode.DISABLED ? "off" : NoctenState.settings().active().loreMode().name());
 		VALUES[2] = () -> null;
@@ -59,7 +63,7 @@ final class NexusController {
 		VALUES[5] = () -> ShiftController.manual() ? ShiftController.hint() : "Automatic · " + SettingsScreen.cap(NoctenState.settings().activeProfile());
 		VALUES[6] = () -> null;
 		VALUES[7] = () -> null;
-		VALUES[8] = () -> NoctenState.settings().active().reducedMotion() ? "Reduced" : "Full";
+		VALUES[8] = () -> { int n = Waypoints.count(); return n == 0 ? "None yet" : n == 1 ? "1 here" : n + " here"; };
 	}
 
 	private NexusController() {}
@@ -69,7 +73,7 @@ final class NexusController {
 	static String commandIcon(int cmd) { return ICONS[Math.clamp(cmd, 0, 8)]; }
 	static String commandHelp(int cmd) { return HELP[Math.clamp(cmd, 0, 8)]; }
 
-	/** The command on a slot (0..8), as arranged in Settings > Nexus. */
+	/** The command on a slot (0..8), as arranged in Settings > Keys > Arrange Nexus commands. */
 	private static int cmd(int slot) { return ClientPrefs.nexusCommand(slot); }
 
 	static boolean open() { return NEXUS.isOpen(); }
@@ -182,7 +186,7 @@ final class NexusController {
 		float extra = (help.size() - 1 + (stack ? 1 : 0)) * Ui.GUTTER;
 		float h = (labels ? 56 : 38) + extra, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
 		Ui.panel(g, x, y, w, h);
-		if (labels) { // every command's name, over its own slot (first uses, or always: Settings > Nexus)
+		if (labels) { // every command's name, over its own slot (first uses, or always: Settings > Keys)
 			float cxg = (float) (cx / u);
 			Ui.hairline(g, x + Ui.PAD, y + extra + 35, inner);
 			for (int s = 1; s <= 9; s++) {
