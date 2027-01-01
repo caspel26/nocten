@@ -279,20 +279,25 @@ public final class StudioScreen extends Canvas {
 		List<Integer> owners = new ArrayList<>();
 		for (int i = 0; i < IDS.size(); i++)
 			for (int[] b : placed(IDS.get(i), w, h)) { boxes.add(new float[] {b[0] - PADDING, b[1] - PADDING, b[2] + 2 * PADDING, b[3] + 2 * PADDING}); owners.add(i); }
-		// the inspector keeps clear of the widget being edited: top left, else the left or the right middle
-		ims = menuScale();
-		float pw = INSPECTOR_W * ims;
-		iph = inspectorHeight() * ims;
-		float[][] spots = {{m + 8, m + 8}, {m + 8, m + 36}, {m + 8, (h - iph) / 2}, {w - m - 8 - pw, (h - iph) / 2}, {w - m - 8 - pw, m + 60}};
-		ipx = spots[0][0];
-		ipy = spots[0][1];
-		// first a spot that covers no widget (their names stay readable), else one that keeps the edited widget clear
+		// The inspector keeps clear of the widgets: first a spot that covers none (their names stay readable), else one
+		// that keeps the edited widget clear. On small windows with a large menu size it may draw a little smaller (down
+		// to 80%, never below 1.5 physical pixels per menu unit) rather than cover a widget.
+		float full = menuScale();
+		float floor = Math.max(0.8f, (float) Math.min(1, 1.5 / Math.max(0.1, MenuSpace.ppu())));
+		float[] fits = floor < 1 ? new float[] {1, 0.9f, floor} : new float[] {1};
 		boolean found = false;
-		for (int pass = 0; pass < 2 && !found; pass++) for (float[] s : spots) {
-			boolean clash = false;
-			for (int n = 0; n < boxes.size(); n++) if (pass == 1 ? owners.get(n) == selected : true) clash |= overlaps(s[0], s[1] - 14, pw, iph + 14, boxes.get(n));
-			if (!clash) { ipx = s[0]; ipy = s[1]; found = true; break; }
+		for (int pass = 0; pass < 2 && !found; pass++) for (int f = 0; f < fits.length && !found; f++) {
+			float s0 = full * Math.max(fits[f], floor);
+			float pw = INSPECTOR_W * s0, ph = inspectorHeight() * s0;
+			float[][] spots = {{m + 8, m + 8}, {m + 8, m + 36}, {m + 8, (h - ph) / 2}, {w - m - 8 - pw, (h - ph) / 2}, {w - m - 8 - pw, m + 60}};
+			if (pass == 0 && f == 0) { ims = s0; iph = ph; ipx = spots[0][0]; ipy = spots[0][1]; }
+			for (float[] s : spots) {
+				boolean clash = false;
+				for (int n = 0; n < boxes.size(); n++) if (pass == 1 ? owners.get(n) == selected : true) clash |= overlaps(s[0], s[1] - 14, pw, ph + 14, boxes.get(n));
+				if (!clash) { ims = s0; iph = ph; ipx = s[0]; ipy = s[1]; found = true; break; }
+			}
 		}
+		float pw = INSPECTOR_W * ims;
 		List<float[]> taken = new ArrayList<>();
 		taken.add(new float[] {ipx - 2, ipy - 2, pw + 4, iph + 4});
 		float bp = Fx.fade(group(GROUP_CONTENT));
@@ -329,8 +334,10 @@ public final class StudioScreen extends Canvas {
 	private void tag(GuiGraphicsExtractor g, Themes.Colors c, String name, float[] b, int n, List<Integer> owners, List<float[]> boxes,
 			List<float[]> taken, boolean on, boolean shown, int w, int h) {
 		if (name == null) return;
-		float k = Ui.CAPTION * Math.max(1, ims);
-		float lw = Ui.width(name, Ui.STRONG, k) + 8, th = 10 * Ui.legible(k) + 2;
+		// the menus' caption at menu size (the inspector's scale), raised by Ui.legible like every caption
+		float k = Ui.CAPTION * ims;
+		float pad = 4 * ims;
+		float lw = Ui.width(name, Ui.STRONG, k) + 2 * pad, th = 10 * Ui.legible(k) + 2 * ims;
 		float[][] spots = shown
 			? new float[][] {{b[0], b[1] - th}, {b[0] + b[2] - lw, b[1] - th}, {b[0], b[1] + b[3]}, {b[0] + b[2] - lw, b[1] + b[3]}, {b[0] + 2, b[1] + 2}}
 			: new float[][] {{b[0] + 3, b[1] + 3}, {b[0], b[1] - th}, {b[0], b[1] + b[3]}};
@@ -347,8 +354,8 @@ public final class StudioScreen extends Canvas {
 		}
 		taken.add(new float[] {tx, ty, lw, th});
 		int fill = on ? Ui.solid(c.selection()) : Ui.alpha(Ui.highContrast() ? 255 : 0xE8, Ui.surface());
-		Ui.round(g, tx, ty, lw, th, Ui.R_SMALL, fill, on ? 0 : Ui.panelEdge());
-		Ui.text(g, name, tx + 4, Ui.capTop(ty + th / 2, k), k, on ? Ui.solid(c.background()) : shown ? Ui.ink() : Ui.dim(), Ui.STRONG);
+		Ui.round(g, tx, ty, lw, th, Ui.R_SMALL * ims, fill, on ? 0 : Ui.panelEdge());
+		Ui.text(g, name, tx + pad, Ui.capTop(ty + th / 2, k), k, on ? Ui.solid(c.background()) : shown ? Ui.ink() : Ui.dim(), Ui.STRONG);
 	}
 
 	private boolean equipment() { return IDS.get(selected).equals("equipment"); }
@@ -399,6 +406,20 @@ public final class StudioScreen extends Canvas {
 		backBox = sheet.back(g, mx, my);
 		doneBox = sheet.button(g, "Done", r, true, false, mx, my, doneBox != null && pressed(doneBox));
 		dropdown(g);
+	}
+
+	/**
+	 * Reset (the inspector's Reset or R): the selected widget back in its place, with a 6-s Undo toast like every reset
+	 * in Settings. Undo puts the widget where it was; Ctrl+Z does the same while the toast is up.
+	 */
+	private void resetWidget() {
+		endNudges();
+		String id = IDS.get(selected);
+		var before = NoctenState.offsets().get(id);
+		if (!NoctenState.offsets().reset(id)) return;
+		Fx.sound(Fx.Sound.CLICK);
+		String name = NAMES[selected];
+		toast(name + " back in its place", () -> NoctenState.offsets().set(id, before.dx(), before.dy(), 0));
 	}
 
 	private static String signed(long v) { return v > 0 ? "+" + v : v < 0 ? "\u2212" + (-v) : "0"; }
@@ -470,7 +491,7 @@ public final class StudioScreen extends Canvas {
 		String id = IDS.get(selected);
 		if (widgetBox != null && widgetBox.hit(px, py)) { drop = 1; return true; }
 		if (shownBox != null && shownBox.hit(px, py)) { toggleVisible(id); return true; }
-		if (resetBox != null && resetBox.hit(px, py)) { NoctenState.offsets().reset(id); return true; }
+		if (resetBox != null && resetBox.hit(px, py)) { resetWidget(); return true; }
 		if (layoutBox != null && layoutBox.hit(px, py)) { drop = 2; return true; }
 		if (fullBox != null && fullBox.hit(px, py)) { NoctenState.update(null, p -> p.withFeatures(p.features().withFullEquipmentSet(!p.features().fullEquipmentSet()))); return true; }
 		if (backBox != null && backBox.hit(px, py)) { leave(); return true; }
@@ -537,9 +558,9 @@ public final class StudioScreen extends Canvas {
 			case 262 -> nudge(step, 0);
 			case 265 -> nudge(0, -step);
 			case 264 -> nudge(0, step);
-			case 90 -> { if (ctrl) NoctenState.offsets().undo(); else return false; }
+			case 90 -> { if (ctrl) { if (!undoToast()) NoctenState.offsets().undo(); } else return false; }
 			case 89 -> { if (ctrl) NoctenState.offsets().redo(); else return false; }
-			case 82 -> NoctenState.offsets().reset(IDS.get(selected));
+			case 82 -> resetWidget();
 			case 72 -> toggleVisible(IDS.get(selected));
 			case 76 -> { if (equipment()) NoctenState.update(null, p -> p.withFeatures(p.features().withEquipmentLayout(p.features().equipmentLayout().next()))); }
 			case 70 -> { if (equipment()) NoctenState.update(null, p -> p.withFeatures(p.features().withFullEquipmentSet(!p.features().fullEquipmentSet()))); }

@@ -334,3 +334,25 @@ Shape & motion; the stale-hover check moved to Shape & motion's fifth row; onboa
 - **Prism's "Server / None" placeholder column** is gone: the right column is "In view"; a real server pack is a
   column with its favicon.
 - **Echo's Rejoin** shows only outside a world (it would otherwise need a disconnect first).
+
+## Polish pass (after phase C)
+
+Known defects and an anti-slop review of the `c-*`, `b-*` and `kit-*` captures. The rule was to remove rather than add.
+
+- **Studio inspector placement**: spots are tried at 100%, 90% and 80% of the menu scale (floor: 1.5 physical px per
+  menu unit) before any spot that covers a widget; only then one that keeps the edited widget clear. Tabs draw at
+  `CAPTION × menu scale`, so they match the inspector's captions instead of the HUD's larger unit.
+- **Studio Reset** goes through the shared toast: `<Widget> back in its place` with Undo (6 s; Ctrl+Z while it is up).
+- **Nexus names**: one row when every pair of neighbours fits with 6 gu between them and the outer names fit over their
+  slots; else two staggered lines (odd slots on the lower line); else the focused name alone. Panel type: heading, body
+  and caption tokens.
+- **Prism title row**: on short windows the toolbar joins the title row; the hold key now measures the toolbar's end
+  and shortens to `World` or steps aside. Scrolled-out columns are not hoverable or clickable.
+- **`Ui.legible`**: the body floor starts at `TEXT_BODY` (8 u), so every menu body line keeps 8 physical pixels.
+- **Copy and decoration removed**: onboarding's corner emblem and the repeated Nexus key (Try it now says it once, in
+  its check); the rail's icons on Options / Advancements / Statistics / World options / Social / Other mods (the module
+  icons stay: they are the Nexus icons); Echo's kind column and the unfolded line's repeats (it now adds the address,
+  profile, end time and exact length only); Waypoints' dimension on rows in your dimension; Pulse's footer note.
+- **Kept on purpose**: Settings' list heading (it carries the page reset and subview path), the version in Settings'
+  footer (support), Nexus's `↗` on the rail (it leaves the menu), the Theme scenes column heading without a node (it is
+  a column of the editor, not a screen).

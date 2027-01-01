@@ -39,8 +39,8 @@ public final class OnboardingScreen extends Canvas {
 	private static final String[] TITLES = {"Choose a theme", "Choose a layout", "Motion and contrast", "Try it"};
 	private static final HotbarLayout.Spacing[] SPACINGS = HotbarLayout.Spacing.values();
 	private static final String[] LAYOUTS = {"Minimal", "Balanced", "Detailed"};
-	private static final String[] LAYOUT_HELP = {"Hotbar, vitals and item info. No compass or map.", "Adds the compass and the minimap. The default.",
-		"Adds FPS and ping, full item details and a highlighted slot."};
+	private static final String[] LAYOUT_HELP = {"Hotbar, vitals and item details. No compass or map.", "Adds the compass and minimap. The default.",
+		"Adds FPS, ping, full item details and a highlighted slot."};
 	private static final String[] SIZES = {"Auto", "2×", "3×", "4×"};
 
 	private final Settings orig;
@@ -310,7 +310,7 @@ public final class OnboardingScreen extends Canvas {
 		// for the Balanced and Detailed previews)
 		float cw = 300, cx = W / 2, x = cx - cw / 2, y = 42;
 		float p0 = 14;
-		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.BODY, cw - 2 * p0);
+		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.TEXT_BODY, cw - 2 * p0);
 		float bodyH = lines.size() * 10.5f; // at most two lines
 		float h = p0 + 29 + bodyH + new float[] {84, 96, 62, 98}[step] + 8 + 1 + 8 + 15 + 12;
 		// a step change (spec 3): 220 ms outCubic, 10 u horizontal; a 120 ms crossfade with Reduced motion
@@ -322,14 +322,10 @@ public final class OnboardingScreen extends Canvas {
 		g.pose().pushMatrix();
 		g.pose().translate(dx, 0);
 		float p = 14, ty = y + slide + p;
-		Ui.text(g, step == 0 ? "Welcome to Nocten" : "Step " + (step + 1) + " of " + STEPS, x + p, ty, Ui.SMALL, Ui.link(), Ui.STRONG);
-		float mx = x + cw - p - 12, my = ty - 2; // the emblem in the theme's own colours
-		Ui.spriteF(g, "mark_arcs", mx, my, 12, 12, Ui.solid(Ui.light() ? c.secondary() : c.structure()));
-		Ui.spriteF(g, "mark_base", mx, my, 12, 12, Ui.solid(Ui.light() ? Ui.fg() : c.selection()));
-		Ui.spriteF(g, "mark_core", mx, my, 12, 12, Ui.solid(Ui.light() ? Ui.fg() : c.selection()));
-		Ui.text(g, TITLES[step], x + p, ty + 10, 1.36f, Ui.ink(), Ui.TITLE);
+		Ui.text(g, step == 0 ? "Welcome to Nocten" : "Step " + (step + 1) + " of " + STEPS, x + p, ty, Ui.CAPTION, Ui.link(), Ui.STRONG);
+		Ui.text(g, TITLES[step], x + p, ty + 10, Ui.TITLE_K, Ui.ink(), Ui.TITLE);
 		float by = ty + 29;
-		for (String l : lines) { Ui.text(g, l, x + p, by, Ui.BODY, Ui.dim(), Ui.STRONG); by += 10.5f; }
+		for (String l : lines) { Ui.text(g, l, x + p, by, Ui.TEXT_BODY, Ui.dim(), Ui.STRONG); by += 10.5f; }
 		by += 4;
 		switch (step) {
 			case 0 -> themeStep(g, c, x + p, by, cw - 2 * p);
@@ -346,12 +342,11 @@ public final class OnboardingScreen extends Canvas {
 
 	/** The step's explanation, with the player's real key names. */
 	private String body() {
-		String key = NexusController.keyName(NoctenClient.openNexus);
 		return switch (step) {
-			case 0 -> "The HUD behind shows the theme you pick. Theme, in the Nocten menu, edits it later.";
+			case 0 -> "The HUD behind shows the theme you pick; you can edit it later in Theme.";
 			case 1 -> "Choose how much the HUD shows and how close the slots sit.";
 			case 2 -> "Both apply to the HUD and to every Nocten menu.";
-			default -> "Switch slots with " + NexusController.slotKeys() + " or the wheel; " + key + " opens Nexus. This is a preview: nothing runs.";
+			default -> "The keys work here as in the game. Nexus is only previewed: no command runs.";
 		};
 	}
 
@@ -383,13 +378,14 @@ public final class OnboardingScreen extends Canvas {
 			Ui.diamond(g, mid, ly - 3.5f, 11, Ui.solid(Ui.mix(tc.structure(), 0xFFFFFF, 0.4f)));
 			Ui.diamond(g, mid, ly - 3.5f, 5.5f, Ui.solid(tc.background()));
 			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 47, 3.6f, Ui.solid(tc.danger()));
-			float nk = Math.min(Ui.SMALL, Ui.SMALL * (cwid - 10) / Ui.width(all[i].displayName(), Ui.TITLE, Ui.SMALL));
-			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(paper ? PAPER_INK : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
+			// the name at the caption size; a name wider than the card is shortened, never drawn smaller
+			String name = Ui.fitLabel(all[i].displayName(), Ui.TITLE, Ui.CAPTION, cwid - 10);
+			Ui.text(g, name, bx + 5, Ui.capTop(by + chei - 8, Ui.CAPTION), Ui.CAPTION, Ui.solid(paper ? PAPER_INK : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
 			if (on) ring(g, "theme", r, focusRow == 0);
 			Fx.restore(pf);
 			themeBoxes[i] = r;
 		}
-		Ui.text(g, "Your settings stay on this computer; nothing is sent.", x, y + chei + 10, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		Ui.text(g, "Your settings stay on this computer; nothing is sent.", x, y + chei + 10, Ui.CAPTION, Ui.faint(), Ui.STRONG);
 	}
 
 	private void layoutStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
@@ -404,11 +400,9 @@ public final class OnboardingScreen extends Canvas {
 			if (!on && r.hit(mx, my)) Ui.hoverFill(g, r.x(), r.y(), r.w(), r.h(), 1);
 			if (lit > 0.01f) Ui.litFace(g, r.x(), r.y(), r.w(), r.h(), lit);
 			if (lit < 0.99f) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha((1 - lit) * (Ui.light() ? 0.6f : 0x22 / 255f), Ui.light() ? Ui.glassFill() : 0xFFFFFF), Ui.alpha((1 - lit) * (Ui.highContrast() ? 0.56f : 0.25f), Ui.fg()));
-			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, on ? Ui.ink() : Ui.alpha(0.88f, Ui.fg()), Ui.TITLE);
-			// the help always ends inside the card (it spilled past the border on narrow windows): smaller type if needed
-			float hk = Ui.SMALL;
-			while (hk > 0.66f && 19 + Ui.wrap(LAYOUT_HELP[i], Ui.STRONG, hk, cardW - 10).size() * 8.6f * hk / Ui.SMALL > 48) hk -= 0.04f;
-			Ui.paragraph(g, LAYOUT_HELP[i], bx + 6, cy + 19, hk, cardW - 10, 8.6f * hk / Ui.SMALL, Ui.dim(), Ui.STRONG);
+			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.TEXT_BODY, on ? Ui.ink() : Ui.alpha(0.88f, Ui.fg()), Ui.TITLE);
+			// the help at the caption size; three short lines fit the card at every size (the copy is kept short for it)
+			Ui.paragraph(g, LAYOUT_HELP[i], bx + 6, cy + 19, Ui.CAPTION, cardW - 10, 8.4f, Ui.dim(), Ui.STRONG);
 			layoutBoxes[i] = r;
 		}
 		float ry = cy + 62;
@@ -419,7 +413,7 @@ public final class OnboardingScreen extends Canvas {
 			Ui.focusRing(g, x - 4, ry + 4 + (k - 1) * 20 - 8.5f, w + 8, 17, 1);
 		}
 		// the same names as in Settings > HUD and Accessibility
-		float col = Math.max(52, Ui.width("Slot spacing", Ui.STRONG, Ui.BODY) + 10);
+		float col = Math.max(52, Ui.width("Slot spacing", Ui.STRONG, Ui.TEXT_BODY) + 10);
 		label(g, "Slot spacing", x, ry, focusRow == 1);
 		segmented(g, c, x + col, ry, sp, spacing, spacingBoxes);
 		ry += 20;
@@ -436,12 +430,12 @@ public final class OnboardingScreen extends Canvas {
 			Ui.Rect row = new Ui.Rect(x - 4, cy - 8, w + 8, 16);
 			if (focusRow == i && keyboard || row.hit(mx, my)) Ui.hoverFill(g, row.x(), row.y(), row.w(), row.h(), 1);
 			if (focusRow == i && keyboard) Ui.focusRing(g, row);
-			Ui.text(g, labels[i], x, Ui.capTop(cy, Ui.BODY), Ui.BODY, focusRow == i ? Ui.ink() : Ui.dim(), Ui.STRONG);
+			Ui.text(g, labels[i], x, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, focusRow == i ? Ui.ink() : Ui.dim(), Ui.STRONG);
 			Ui.toggle(g, x + w, cy, anim("comfort" + i, on[i] ? 1 : 0, Ui.TOGGLE_MS, false), on[i]);
 			comfortBoxes[i] = row;
 		}
 		String s = "Menu size, the low-health border and sounds are in Settings › Accessibility.";
-		Ui.text(g, Ui.fitLabel(s, Ui.STRONG, Ui.SMALL, w), x, y + 46, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		Ui.text(g, Ui.fitLabel(s, Ui.STRONG, Ui.CAPTION, w), x, y + 46, Ui.CAPTION, Ui.faint(), Ui.STRONG);
 	}
 
 	private void toggleComfort(int i) {
@@ -453,7 +447,7 @@ public final class OnboardingScreen extends Canvas {
 	private void tryStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
 		String slots = NexusController.slotKeys(), alt = NexusController.keyName(expand());
 
-		check(g, c, x, y + 2, "Switch slots", switches >= 2, Math.min(2, switches) + " of 2");
+		check(g, c, x, y + 2, "Switch slots with " + slots + " or the wheel", switches >= 2, Math.min(2, switches) + " of 2");
 		check(g, c, x, y + 16, "Hold " + alt + " to read the full lore", readLore, null);
 		check(g, c, x, y + 30, "Open Nexus (" + NexusController.keyName(NoctenClient.openNexus) + ") and pick a command", nexusPicked, null);
 	}
@@ -465,12 +459,11 @@ public final class OnboardingScreen extends Canvas {
 			Ui.diamond(g, x + 5, y + 4, 9, Ui.alpha(a, Ui.accent()));
 			Ui.icon2(g, "check", x + 1.5f, y + 0.5f, 7, Ui.alpha(a, Ui.light() ? Ui.lightPalette().card() : c.background()));
 		}
-		float tw = Ui.text(g, label, x + 14, y, Ui.BODY, done ? Ui.ink() : Ui.dim(), Ui.STRONG);
-		if (note != null && !done) Ui.text(g, note, x + 14 + tw + 6, y + 0.8f, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		float tw = Ui.text(g, label, x + 14, Ui.capTop(y + 4, Ui.TEXT_BODY), Ui.TEXT_BODY, done ? Ui.ink() : Ui.dim(), Ui.STRONG);
+		if (note != null && !done) Ui.text(g, note, x + 14 + tw + 6, Ui.capTop(y + 4, Ui.CAPTION), Ui.CAPTION, Ui.faint(), Ui.STRONG);
 	}
 
 	private void nexusStep(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, float w) {
-		String key = NexusController.keyName(NoctenClient.openNexus);
 
 		float iy = y + 2, pitch = w / 9;
 		nexusBox = new Ui.Rect(x, iy - 4, w, 26);
@@ -485,20 +478,20 @@ public final class OnboardingScreen extends Canvas {
 			if (open > 0.01f) Ui.icon(g, NexusController.commandIcon(ClientPrefs.nexusCommand(i)), ix - 6, iy + 1, 12,
 				Ui.alpha(open, on ? Ui.lightTone() : Ui.light() ? Ui.fg() : Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
 			else Ui.icon(g, NexusController.commandIcon(ClientPrefs.nexusCommand(i)), ix - 6, iy + 1, 12, Ui.alpha(0.35f, Ui.fg())); // the real commands, dimmed until Nexus opens
-			Ui.textCenter(g, NexusController.keyName(Minecraft.getInstance().options.keyHotbarSlots[i]), ix, iy + 18.5f, 0.62f, Ui.faint(), Ui.STRONG);
+			Ui.textCenter(g, NexusController.keyName(Minecraft.getInstance().options.keyHotbarSlots[i]), ix, iy + 18.5f, Ui.CAPTION, Ui.faint(), Ui.STRONG);
 		}
 		String line = nexusResult != null ? nexusResult : nexusOpen ? NexusController.commandName(ClientPrefs.nexusCommand(nexusCursor)) + ": "
-			+ NexusController.commandHelp(ClientPrefs.nexusCommand(nexusCursor)) : "Press " + key + " to open it.";
-		Ui.text(g, line, x, iy + 31, Ui.SMALL, nexusResult != null ? Ui.link() : Ui.ink(), Ui.STRONG);
+			+ NexusController.commandHelp(ClientPrefs.nexusCommand(nexusCursor)) : null; // the check above already names the key
+		if (line != null) Ui.text(g, Ui.fitLabel(line, Ui.STRONG, Ui.TEXT_BODY, w), x, iy + 31, Ui.TEXT_BODY, nexusResult != null ? Ui.link() : Ui.ink(), Ui.STRONG);
 	}
 
 	private static void label(GuiGraphicsExtractor g, String s, float x, float y, boolean focus) {
-		Ui.text(g, s, x, y, Ui.BODY, focus ? Ui.ink() : Ui.dim(), Ui.STRONG);
+		Ui.text(g, s, x, y, Ui.TEXT_BODY, focus ? Ui.ink() : Ui.dim(), Ui.STRONG);
 	}
 
 	/** The Settings segmented choice: text on one shared baseline, the chosen option lit by its underline. */
 	private void segmented(GuiGraphicsExtractor g, Themes.Colors c, float x, float y, String[] opts, int chosen, Ui.Rect[] boxes) {
-		Ui.Rect[] r = Ui.segments(g, x + 4, y, opts, chosen, Ui.BODY, mx, my);
+		Ui.Rect[] r = Ui.segments(g, x + 4, y, opts, chosen, Ui.TEXT_BODY, mx, my);
 		System.arraycopy(r, 0, boxes, 0, Math.min(r.length, boxes.length));
 	}
 

@@ -186,7 +186,7 @@ final class NexusController {
 		Ui.icon(g, ICONS[command], x - s / 2, y - s / 2, s, on ? Ui.solid(c.selection()) : Ui.solid(Ui.mix(0xFFFFFF, c.structure(), 0.35f)));
 		String num = keyName(Minecraft.getInstance().options.keyHotbarSlots[slot - 1]);
 		if (num.length() > 3) num = Integer.toString(slot);
-		Ui.textCenter(g, num, x, y + 7.4f, 0.62f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG); // a caption: opaque (Ui's minimum-size rule)
+		Ui.textCenter(g, num, x, y + 7.4f, Ui.CAPTION, on ? Ui.WHITE : Ui.dim(), Ui.STRONG); // a caption: opaque (Ui's minimum-size rule)
 		g.pose().popMatrix();
 	}
 
@@ -213,6 +213,12 @@ final class NexusController {
 		return ShiftController.mode();
 	}
 
+	/** Whether the short names of slots {@code a} and {@code b} (1..9) fit side by side at size {@code k}. */
+	private static boolean fits(HotbarLayout lay, int a, int b, float k) {
+		float room = (float) (lay.slotX(b) - lay.slotX(a));
+		return (Ui.width(SHORT[cmd(a - 1)], Ui.STRONG, k) + Ui.width(SHORT[cmd(b - 1)], Ui.STRONG, k)) / 2 <= room - 6;
+	}
+
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, HotbarLayout lay, Themes.Colors c, int cx, double u) {
 		if (!NEXUS.isOpen()) return;
 		int command = cmd(cursor);
@@ -221,39 +227,45 @@ final class NexusController {
 		float w = 231 + 2 * (float) lay.spread(), inner = w - 2 * Ui.PAD;
 		float k = Ui.CAPTION;
 		String[] steps = steps(command);
-		// the names: one aligned row of short names over the slots, or the focused name alone when they do not fit
-		boolean row = labels;
-		if (row) for (int s = 1; s < 9 && row; s++) {
-			float pitch = (float) (lay.slotX(s + 1) - lay.slotX(s));
-			if (Ui.width(SHORT[cmd(s - 1)], Ui.STRONG, k) > pitch - 3 || Ui.width(SHORT[cmd(s)], Ui.STRONG, k) > pitch - 3) row = false;
+		// The names over the slots: one aligned row of short names when they fit the pitch; otherwise two staggered
+		// lines (odd slots below, even slots above), so each name has two pitches of room and every name stays readable.
+		// Only when even that does not fit (a very narrow hotbar) the focused name stands alone.
+		int rows = 0;
+		if (labels) {
+			rows = 1;
+			for (int s = 1; s < 9 && rows == 1; s++) if (!fits(lay, s, s + 1, k)) rows = 2;
+			// one row also needs the outer names centred over their slots inside the panel (pushed in, they would crowd)
+			for (int s : new int[] {1, 9}) if (rows == 1 && Math.abs(lay.slotX(s)) + Ui.width(SHORT[cmd(s - 1)], Ui.STRONG, k) / 2 > w / 2 - Ui.PAD) rows = 2;
+			for (int s = 1; s < 8 && rows == 2; s++) if (!fits(lay, s, s + 2, k)) rows = 0;
 		}
-		float names = labels ? 14 : 0, hintH = hint ? 11 : 0, stepH = steps != null ? 12 : 0;
+		boolean row = rows > 0;
+		float names = labels ? (rows == 2 ? 23 : 14) : 0, hintH = hint ? 11 : 0, stepH = steps != null ? 12 : 0;
 		float h = 34 + stepH + hintH + names, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
 		Ui.panel(g, x, y, w, h);
 		String label = NAMES[command], value = VALUES[command].get();
 		Ui.diamond(g, x + 12, y + 11.5f, 8, Ui.solid(c.structure()));
 		Ui.diamond(g, x + 12, y + 11.5f, 5.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
 		Ui.diamond(g, x + 12, y + 11.5f, 2.6f, Ui.solid(c.structure()));
-		float tw = Ui.section(g, label, x + 22, y + 5.8f);
-		if (value != null && steps == null) Ui.text(g, value, x + 22 + tw + 6, y + 7.2f, Ui.BODY, Ui.link(), Ui.STRONG);
+		float tw = Ui.text(g, label, x + 22, Ui.capTop(y + 11.5f, Ui.HEADING), Ui.HEADING, Ui.ink(), Ui.TITLE);
+		if (value != null && steps == null) Ui.text(g, value, x + 22 + tw + 6, Ui.capTop(y + 11.5f, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.link(), Ui.STRONG);
 		float kw = Ui.keycapsWidth("Enter", stepsInPlace(command) ? "step" : "open");
 		Ui.keycap(g, x + w - 8 - kw, y + 7.2f, "Enter", stepsInPlace(command) ? "step" : "open");
-		Ui.text(g, Ui.fitLabel(HELP[command], Ui.STRONG, Ui.BODY, inner), x + Ui.PAD, y + 21, Ui.BODY, Ui.dim(), Ui.STRONG);
+		Ui.text(g, Ui.fitLabel(HELP[command], Ui.STRONG, Ui.TEXT_BODY, inner), x + Ui.PAD, Ui.capTop(y + 25, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.dim(), Ui.STRONG);
 		float ly = y + 34;
 		if (steps != null) { // the value in place: every step, the current one underlined
 			float sx = x + Ui.PAD;
 			int cur = stepIndex(command);
 			for (int i = 0; i < steps.length; i++) {
-				float sw = Ui.width(steps[i], Ui.STRONG, Ui.SMALL);
-				Ui.text(g, steps[i], sx, ly, Ui.SMALL, i == cur ? Ui.ink() : Ui.dim(), Ui.STRONG);
-				if (i == cur) Ui.underline(g, sx, ly + 9, sw, 1);
+				float sw = Ui.width(steps[i], Ui.STRONG, Ui.CAPTION);
+				Ui.text(g, steps[i], sx, ly, Ui.CAPTION, i == cur ? Ui.ink() : Ui.dim(), Ui.STRONG);
+				if (i == cur) Ui.underline(g, sx, ly + 8, sw, 1);
 				sx += sw + 9;
 			}
 			ly += stepH;
 		}
 		if (hint) { // the keys, for the first five opens: the player's own bindings
 			String keys = slotKeys() + " run · ← → move · " + keyName(NoctenClient.openNexus) + " close · Tab arrange";
-			Ui.text(g, Ui.fitLabel(keys, Ui.STRONG, Ui.SMALL, inner), x + Ui.PAD, ly, Ui.SMALL, Ui.dim(), Ui.STRONG);
+			Ui.text(g, Ui.fitLabel(keys, Ui.STRONG, Ui.CAPTION, inner), x + Ui.PAD, ly, Ui.CAPTION, Ui.dim(), Ui.STRONG);
 			ly += hintH;
 		}
 		if (labels) {
@@ -263,7 +275,10 @@ final class NexusController {
 				boolean on = s - 1 == cursor;
 				if (!row && !on) continue;
 				String n = row ? SHORT[cmd(s - 1)] : NAMES[cmd(s - 1)];
-				Ui.textCenter(g, n, cxg + (float) lay.slotX(s), ny, k, on ? Ui.ink() : Ui.dim(), Ui.STRONG);
+				float lineY = rows == 2 && s % 2 == 0 ? ny : rows == 2 ? ny + 9 : ny;
+				// kept inside the panel: the outer names are centred over their slots unless that would cross its edge
+				float half = Ui.width(n, Ui.STRONG, k) / 2, nx = Math.clamp(cxg + (float) lay.slotX(s), x + Ui.PAD + half, x + w - Ui.PAD - half);
+				Ui.textCenter(g, n, nx, lineY, k, on ? Ui.ink() : Ui.dim(), Ui.STRONG);
 			}
 		}
 		// the stem points at the command under the cursor, like the pennant's stem over its slot

@@ -278,7 +278,7 @@ final class Ui {
 
 	// ---- minimum text size (one rule for every Nocten text) ----
 	/**
-	 * Text is never drawn smaller than it can be read: body text (requested at {@link #BODY} or larger) keeps a cap
+	 * Text is never drawn smaller than it can be read: body text (requested at {@link #TEXT_BODY} or larger) keeps a cap
 	 * height of at least {@value #MIN_BODY_PX} physical pixels, anything smaller (captions, counts, key labels) at least
 	 * {@value #MIN_CAPTION_PX}. Measured in physical pixels, so it holds at every GUI scale; at 854x480 (GUI scale 2,
 	 * 1.33 px per gu) {@link #BODY} and {@link #SMALL} sit right on the two floors and only the 0.6 to 0.78 captions grow.
@@ -298,7 +298,7 @@ final class Ui {
 	/** {@code k}, raised to the legible minimum for the current pixel density. */
 	static float legible(float k) {
 		if (k <= 0) return k;
-		float min = (k >= BODY - 1e-3f ? MIN_BODY_PX : MIN_CAPTION_PX) / (CAP_GU * ppu);
+		float min = (k >= TEXT_BODY - 1e-3f ? MIN_BODY_PX : MIN_CAPTION_PX) / (CAP_GU * ppu); // the menus' body (8 u) is body text too
 		return k >= min ? k : Math.min(min, k * 1.34f);
 	}
 

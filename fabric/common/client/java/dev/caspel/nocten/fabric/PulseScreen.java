@@ -120,7 +120,6 @@ public final class PulseScreen extends Canvas {
 		sc.end(g, Ui.surface());
 		sheet.footerRule(g);
 		backBox = sheet.back(g, mx, my);
-		sheet.footerNote(g, "Included with Nocten", right);
 		leave(g, cp);
 	}
 

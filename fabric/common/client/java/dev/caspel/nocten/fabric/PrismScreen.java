@@ -534,19 +534,24 @@ public final class PrismScreen extends Canvas {
 
 	/** The title row's right end (the hold key) and the toolbar: the preset, Save as new, where the mix applies. */
 	private void header(GuiGraphicsExtractor g, float left, float right) {
-		String holdLabel = W < 520 ? "See the world" : "Hold to see the world";
-		float hw = Ui.keycapsWidth("H", holdLabel);
-		holdBox = null;
-		if (toolbarH > 0 || PrismRuntime.server() == null) { // on a short window with a server, the scope takes this place (H still works)
-			Ui.keycap(g, right - hw, Ui.capTop(sheet.titleCy, Ui.CAPTION), "H", holdLabel);
-			holdBox = new Ui.Rect(right - hw - 3, sheet.titleCy - 7, hw + 6, 14);
-		}
-		ring(g, "hold", holdBox, zone == HEADER && item == 3);
 		float cy = sheet.bodyTop + 7;
 		float px0 = left;
 		if (toolbarH == 0) { cy = sheet.titleCy; px0 = sheet.rail + 10 + Ui.width("Prism", Ui.TITLE, Ui.TITLE_K) + 12; } // short window: the toolbar joins the title row
 		String preset = Ui.fitLabel(draft.name(), Ui.STRONG, Ui.TEXT_BODY, 120);
 		float pw = Math.max(80, Ui.dropdownWidth(preset, Ui.TEXT_BODY));
+		// The hold key at the title row's end. When the toolbar shares that row (short windows) it must never sit on the
+		// preset, Save as new or their focus rings: the label shortens, and with no room at all only the key itself stays
+		// out (H still works; on a server the scope takes this place).
+		float toolbarEnd = toolbarH == 0 ? px0 + pw + 12 + Ui.width("Save as new", Ui.STRONG, Ui.TEXT_BODY) + 14 : -1;
+		String holdLabel = W < 520 ? "See the world" : "Hold to see the world";
+		float hw = Ui.keycapsWidth("H", holdLabel);
+		if (right - hw - 3 < toolbarEnd) { holdLabel = "World"; hw = Ui.keycapsWidth("H", holdLabel); }
+		holdBox = null;
+		if ((toolbarH > 0 || PrismRuntime.server() == null) && right - hw - 3 >= toolbarEnd) {
+			Ui.keycap(g, right - hw, Ui.capTop(sheet.titleCy, Ui.CAPTION), "H", holdLabel);
+			holdBox = new Ui.Rect(right - hw - 3, sheet.titleCy - 7, hw + 6, 14);
+		}
+		ring(g, "hold", holdBox, zone == HEADER && item == 3);
 		presetBox = Ui.dropdown(g, px0, cy - 7.5f, pw, preset, Ui.TEXT_BODY, presetsOpen);
 		ring(g, "preset", presetBox, zone == HEADER && item == 0);
 		float x = px0 + pw + 12;
@@ -590,7 +595,7 @@ public final class PrismScreen extends Canvas {
 			boolean on = i == column;
 			Ui.Rect head = new Ui.Rect(x - headW / 2 - 2, y0, headW + 4, 26);
 			colBoxes.add(head);
-			boolean ptr = head.hit(mx, my) && !popoverOpen() && gridBox.hit(mx, my);
+			boolean ptr = inView(i) && head.hit(mx, my) && !popoverOpen() && gridBox.hit(mx, my);
 			if (!on && ptr) Ui.hoverFill(g, head.x(), head.y(), head.w(), head.h(), 1);
 			if (on) ring(g, "head", head, zone != GRID);
 			float tx = x;
@@ -838,9 +843,15 @@ public final class PrismScreen extends Canvas {
 	private long headSince;
 	private int headHover = -1;
 
+	/** A column scrolled (partly) out of the matrix is counted in `‹ n more` / `n more ›`: no hover, tooltip or click on its head. */
+	private boolean inView(int i) {
+		float x = colX(i);
+		return x >= col0 - 30 + 4 && x <= trackEnd - 4 - 4;
+	}
+
 	private void headTooltip(GuiGraphicsExtractor g) {
 		int h = -1;
-		for (int i = 0; i < colBoxes.size(); i++) if (colBoxes.get(i).hit(mx, my) && gridBox != null && gridBox.hit(mx, my)) h = i;
+		for (int i = 0; i < colBoxes.size(); i++) if (inView(i) && colBoxes.get(i).hit(mx, my) && gridBox != null && gridBox.hit(mx, my)) h = i;
 		if (h != headHover) { headHover = h; headSince = Fx.millis(); }
 		if (h < 0 || Fx.millis() - headSince < dev.caspel.nocten.core.MenuMotion.TOOLTIP_DELAY) return;
 		Col col = cols.get(h);
@@ -1261,7 +1272,7 @@ public final class PrismScreen extends Canvas {
 		if (moreLeftBox != null && moreLeftBox.hit(x, y)) { scrollX = Math.max(0, scrollX - Math.max(pitch, trackEnd - col0 - 60)); return true; }
 		if (moreRightBox != null && moreRightBox.hit(x, y)) { scrollX = Math.min(maxScroll, scrollX + Math.max(pitch, trackEnd - col0 - 60)); return true; }
 		if (tryRow >= 0) { row = tryRow; column = tryCol; choose(tryRow, tryCol); return true; }
-		for (int i = 0; i < colBoxes.size(); i++) if (colBoxes.get(i).hit(x, y) && gridBox != null && gridBox.hit(x, y)) { column = i; return true; }
+		for (int i = 0; i < colBoxes.size(); i++) if (inView(i) && colBoxes.get(i).hit(x, y) && gridBox != null && gridBox.hit(x, y)) { column = i; return true; }
 		return false;
 	}
 

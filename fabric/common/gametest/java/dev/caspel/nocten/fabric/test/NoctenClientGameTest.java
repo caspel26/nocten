@@ -1517,6 +1517,13 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		waitReload(context);
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.reloadError()) == null, "Restore previous clears the failure");
 		cVariants(context, "prism", () -> new dev.caspel.nocten.fabric.PrismScreen(), false, true);
+		// a narrow, short window (the LabyMod report): the toolbar joins the title row and the hold key must not sit on it
+		size(context, 720, 405, 2);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen());
+		context.waitTicks(10);
+		context.takeScreenshot("c-prism-narrow-short");
+		size(context, 1920, 1080, 3);
+		context.setScreen(() -> null);
 		context.runOnClient(c -> {
 			dev.caspel.nocten.fabric.PrismRuntime.reset();
 			c.getResourcePackRepository().setSelected(before);
@@ -1539,6 +1546,14 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check(context.computeOnClient(c -> st.dirty()), "nudges make the draft dirty");
 		context.takeScreenshot("c-studio-inspector-moved");
+		// Reset (R) puts the compass back with an Undo toast; Ctrl+Z brings the move back
+		var moved = compass(context);
+		context.getInput().pressKey(InputConstants.KEY_R);
+		context.waitTicks(3);
+		check(compass(context).equals(start) && context.computeOnClient(c -> st.toastHasUndo()), "Reset puts the widget back and offers Undo, got " + compass(context));
+		context.takeScreenshot("c-studio-reset-undo");
+		ctrl(context, InputConstants.KEY_Z);
+		check(compass(context).equals(moved), "Undo brings the move back, got " + compass(context));
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(4);
 		check(java.util.List.of("Continue editing", "Discard", "Save").equals(context.computeOnClient(c -> st.modalButtons())), "Studio asks once with the shared modal");
@@ -4407,6 +4422,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			if (!rest) containers(context, sp);
 			if (!rest) screens(context, sp);
 			if (!rest) robustness(context, sp);
+			// phase C (Theme, Prism, Studio, Nexus, Pulse, Echo, Waypoints, onboarding): about 70 s; last, because it finishes
+			// an introduction and reloads packs, which the scenarios above do not expect
+			if (!rest) phaseC(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

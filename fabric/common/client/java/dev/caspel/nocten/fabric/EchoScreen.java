@@ -130,8 +130,7 @@ public final class EchoScreen extends Canvas {
 			for (int[] e : entries) { if (e[0] == focus) { sc.reveal(fy, fy + OPEN); break; } fy += e[0] < 0 ? HEAD : ROW; }
 		}
 		float off = sc.begin(this, g, left - 4, top, right - left + 8, h, contentH, ROW);
-		boolean wide = right - left >= 360;
-		float durEnd = right - 2, timeEnd = durEnd - 52, kindX = timeEnd - 118;
+		float durEnd = right - 2, timeEnd = durEnd - 52;
 		float y = top - off;
 		for (int[] e : entries) {
 			if (e[0] < 0) {
@@ -157,19 +156,18 @@ public final class EchoScreen extends Canvas {
 			String name = isLocal ? "Local world" : serverCards().names.getOrDefault(address, s.label());
 			if (isLocal) Ui.glyph(g, "world", left + 1, cy, 9, on ? 1 : 0, true);
 			else serverCards().icon(g, address, left + 1, cy - 4.5f, 9);
-			float nameEnd = wide ? kindX - 8 : timeEnd - 8;
+			float nameEnd = timeEnd - 40;
 			Ui.text(g, Ui.fitLabel(name, Ui.TITLE, Ui.TEXT_BODY, nameEnd - left - 16), left + 16, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, on ? Ui.ink() : Ui.dim(), Ui.TITLE);
-			if (wide) Ui.text(g, isLocal ? "Singleplayer" : "Server", kindX, Ui.capTop(cy, Ui.CAPTION), Ui.CAPTION, Ui.dim(), Ui.STRONG);
 			Ui.textRight(g, TIME.format(Instant.ofEpochMilli(s.startedAt())), timeEnd, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.dim(), Ui.STRONG);
 			Ui.textRight(g, duration(s.durationMs()), durEnd, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.ink(), Ui.STRONG);
-			if (on) { // the unfolded line: where, with which profile, and for exactly how long
+			if (on) { // the unfolded line adds what the row does not say: the address, the profile, when it ended, the exact length
 				float dy = y + ROW + 4;
 				StringBuilder d = new StringBuilder();
-				if (!isLocal) { if (serverCards().names.containsKey(address) && !address.equals(name)) d.append(address); else d.append("Server"); }
-				else d.append("Singleplayer");
-				if (s.profile() != null) d.append(" · ").append(SettingsScreen.cap(s.profile()));
-				d.append(" · ").append(TIME.format(Instant.ofEpochMilli(s.startedAt()))).append(" to ").append(TIME.format(Instant.ofEpochMilli(s.endedAt())))
-					.append(" · ").append(exact(s.durationMs()));
+				if (!isLocal && address != null && !address.equals(name)) d.append(address).append(" · ");
+				if (s.profile() != null) d.append(SettingsScreen.cap(s.profile())).append(" profile · ");
+				d.append(TIME.format(Instant.ofEpochMilli(s.startedAt()))).append(" to ").append(TIME.format(Instant.ofEpochMilli(s.endedAt())));
+				String ex = exact(s.durationMs());
+				if (!ex.equals(duration(s.durationMs()))) d.append(" · ").append(ex);
 				float dw = right - left - 16;
 				if (!isLocal && canRejoin(address)) {
 					float rw = Ui.width("Rejoin", Ui.STRONG, Ui.CAPTION);

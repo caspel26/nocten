@@ -11,7 +11,7 @@ import net.minecraft.client.gui.screens.Screen;
 
 /**
  * Waypoints (spec 6.7): this world's waypoints as a scrollable list, sorted by Nearest (other dimensions after the one
- * you are in), Name or Newest. A row is the colour, the name, the dimension and the distance; hovering or focusing it
+ * you are in), Name or Newest. A row is the colour, the name, the distance, and the dimension when it is not the one you are in; hovering or focusing it
  * shows its actions in a column kept free for them (Show or Hide, Rename, the colour, Delete), so nothing moves under the
  * pointer. The selected row unfolds with its coordinates and, between the Overworld and the Nether, the matching
  * coordinates on the other side. Rename happens in place; Delete offers Undo. Every action also has a key: Enter shows
@@ -143,7 +143,9 @@ public final class WaypointsScreen extends Canvas {
 			boolean sameDim = w.dimension().equals(here);
 			String dist = p == null || !sameDim ? "" : MapMath.distance(w.distance(p.getX(), p.getY(), p.getZ()));
 			float nx = left + 16;
-			String dim = Waypoints.dimensionName(w.dimension()) + (w.visible() ? "" : " · hidden");
+			// the dimension only where it tells something: another dimension than the one you are in
+			String dim = sameDim ? (w.visible() ? "" : "Hidden")
+				: Waypoints.dimensionName(w.dimension()) + (w.visible() ? "" : " · hidden");
 			if (renaming == at) {
 				float fw = Math.min(170, distEnd - nx - 10);
 				Ui.glassShape(g, nx - 3, cy - 7, fw, 14, Ui.alpha(Ui.highContrast() ? 255 : 0xB0, Ui.glassFill()), Ui.focusColor());

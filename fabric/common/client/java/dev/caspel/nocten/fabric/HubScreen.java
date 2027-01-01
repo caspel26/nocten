@@ -386,7 +386,7 @@ public final class HubScreen extends Canvas {
 				float sl = anim(i < SMALL_LIT.length ? SMALL_LIT[i] : "small" + i, on && (keyboard || b.hit(mx, my)) ? 1 : 0, Ui.HOVER_MS, false);
 				if (on) Ui.selectBar(g, b.x() - 2 + dx, cy, 1);
 				Ui.hoverFill(g, b.x() - 1 + dx, cy - (SMALL_ROW + 1.5f) / 2, b.w() + 4, SMALL_ROW + 1.5f, sl);
-				Ui.glyph(g, iconFor(it.label()), b.x() + 2 + dx, cy - 0.1f, SMALL_ICON, lit, it.enabled());
+				// the game's own actions are plain text links, aligned with the module labels: no icons of their own
 				Ui.text(g, it.label(), b.x() + 2 + SMALL_TEXT + dx, capTop(cy, SMALL_K), SMALL_K, col, Ui.STRONG);
 				rowEnd[i] = b.x() + b.w();
 			}
@@ -537,7 +537,7 @@ public final class HubScreen extends Canvas {
 				float w = SMALL_TEXT + Ui.width(it.label(), Ui.STRONG, SMALL_K) + 4;
 				if (prev != Kind.SMALL) { y += BEFORE_GRID; k = 0; }
 				else if (k % 2 == 0) y += SMALL_ROW;
-				float x = start + (k % 2 == 0 ? 0 : col + 8);
+				float x = start + (k % 2 == 0 ? 0 : col + 8 - (SMALL_TEXT - 4));
 				boxes.add(new Ui.Rect(x - 2, y - SMALL_ROW / 2, w, SMALL_ROW));
 				k++;
 			} else {
