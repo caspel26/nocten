@@ -4,6 +4,7 @@ import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.Themes;
 import dev.caspel.nocten.core.WidgetOffsets;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -53,6 +54,18 @@ public final class StudioScreen extends Canvas {
 
 	@Override
 	protected boolean crispHud() { return false; }
+
+	/**
+	 * Studio edits the HUD where it is drawn, so its boxes live in the HUD's 360-tall space (not menu units); its tool
+	 * panel is drawn at menu size inside that space ({@link #menuScale}).
+	 */
+	@Override
+	protected float k() {
+		try { return Minecraft.getInstance().getWindow().getGuiScaledHeight() / 360f; } catch (RuntimeException e) { return 1; }
+	}
+
+	/** Menu units per Studio unit: the tool panel keeps the menus' size. */
+	private float menuScale() { return MenuSpace.guiPerUnit() / k(); }
 
 	// Studio uses a 360-high canvas even when the bottom HUD has a fixed pixel size.
 	private double gearScale = 1;
@@ -171,20 +184,22 @@ public final class StudioScreen extends Canvas {
 		Ui.rect(g, 0, 0, W, H, Ui.alpha(0x30, c.background()));
 		// Safe area and centre guide: thin lilac threads with diamond corners.
 		int guide = Ui.alpha(0x60, c.structure());
-		float fp = enter(g, reveal(0, 0, 0, 260), 0, 0);
-		Ui.rect(g, m, m, w - 2 * m, 0.7f, guide);
-		Ui.rect(g, m, h - m, w - 2 * m, 0.7f, guide);
-		Ui.rect(g, m, m, 0.7f, h - 2 * m, guide);
-		Ui.rect(g, w - m, m, 0.7f, h - 2 * m, guide);
-		for (float[] p : new float[][] {{m, m}, {w - m, m}, {m, h - m}, {w - m, h - m}}) Ui.diamond(g, p[0] + 0.35f, p[1] + 0.35f, 4, Ui.solid(c.structure()));
+		// one content group (spec 3): the safe area, the boxes and the tool panel arrive together
+		float fp = Fx.fade(group(GROUP_HEADER));
+		float hl = Ui.hair(g, 0.7f);
+		Ui.rect(g, m, m, w - 2 * m, hl, guide);
+		Ui.rect(g, m, h - m, w - 2 * m, hl, guide);
+		Ui.rect(g, m, m, hl, h - 2 * m, guide);
+		Ui.rect(g, w - m, m, hl, h - 2 * m, guide);
 		if (guideX) Ui.rect(g, w / 2f - 0.4f, 0, 0.8f, h, Ui.solid(c.selection()));
-		leave(g, fp);
+		Fx.restore(fp);
 		// Tool panel, top left inside the safe area (laid out first: the name tags keep clear of it).
 		// wide enough for its longest row of keys, so "Shift faster" never runs into the edge
 		float keys = Math.max(Ui.keycapsWidth("Tab", "pick", "Arrows", "nudge", "Shift", "faster"), Ui.keycapsWidth("Ctrl+Z", "undo", "R", "reset", "Esc", "save"));
 		keys = Math.max(keys, Ui.keycapsWidth("H", "show", "F", "critical only"));
 		keys = Math.max(keys, Ui.keycapsWidth("L", "layout · " + NoctenState.settings().active().features().equipmentLayout().label));
-		float px = Math.max(m + 8, (float) (36 * gearScale)), py = m + 30, pw = Math.max(168, keys + 22), ph = IDS.get(selected).equals("equipment") ? 98 : 84;
+		float ms = menuScale();
+		float px = Math.max(m + 8, (float) (36 * gearScale)), py = m + 30, pw = Math.max(168, keys + 22) * ms, ph = (IDS.get(selected).equals("equipment") ? 98 : 84) * ms;
 		// Keep the tip and its name tag accessible at larger fixed HUD scales.
 		for (int[] b : placed("equipment", w, h)) {
 			if (b[1] - 14 < py + ph && b[1] + b[3] > py && b[0] < px + pw && b[0] + b[2] > px
@@ -202,9 +217,8 @@ public final class StudioScreen extends Canvas {
 			int i = owners.get(n);
 			float[] b = boxes.get(n);
 			boolean on = i == selected, shown = visible(IDS.get(i));
-			float bp = enter(g, reveal(i, 120, 45, 260), 0, 8);
-			Ui.spriteN(g, "glass", b[0], b[1], b[2], b[3], Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()));
-			Ui.spriteN(g, "glass_ring", b[0], b[1], b[2], b[3], on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
+			float bp = Fx.fade(group(GROUP_CONTENT));
+			Ui.round(g, b[0], b[1], b[2], b[3], Ui.R_CONTROL, Ui.alpha(on ? 0x50 : shown ? 0x28 : 0x10, c.highlight()), on ? Ui.solid(c.selection()) : Ui.alpha(shown ? 0x90 : 0x40, c.structure()));
 			String name = shown ? NAMES[i] : NAMES[i] + " · hidden";
 			float lw = Ui.width(name, Ui.STRONG, Ui.SMALL) + 10;
 			// the name tag sits just above the box, clear of the widget it names; when that spot is off screen, on the
@@ -223,11 +237,20 @@ public final class StudioScreen extends Canvas {
 				if (!clash) break;
 			}
 			taken.add(new float[] {tx, ty, lw, 12});
-			Ui.sprite(g, "pill", Math.round(tx), Math.round(ty), Math.round(lw), 12, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.light() ? Ui.ground() : Ui.mix(c.deep(), c.background(), 0.4f)));
-			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			leave(g, bp);
+			// the name tag: a small attached tab (radius 2), not a pill
+			Ui.round(g, tx, ty, lw, 12, Ui.R_SMALL, Ui.alpha(Ui.highContrast() ? 255 : 0xE8, on ? c.highlight() : Ui.light() ? Ui.ground() : Ui.mix(c.deep(), c.background(), 0.4f)), 0);
+			Ui.text(g, name, tx + 5, ty + 3.4f, Ui.SMALL, on ? Ui.solid(c.background()) : shown ? Ui.ink() : Ui.dim(), Ui.STRONG);
+			Fx.restore(bp);
 		}
-		float tp = enterFrame(g);
+		float tp = Fx.fade(group(GROUP_HEADER));
+		// the tool panel at menu size: its contents are laid out in menu units from its corner
+		g.pose().pushMatrix();
+		g.pose().translate(px, py);
+		g.pose().scale(ms, ms);
+		px = 0;
+		py = 0;
+		pw /= ms;
+		ph /= ms;
 		Ui.panel(g, px, py, pw, ph);
 		Ui.frame(g, "HUD Studio", px + 22, py + 7, py + 21);
 		Ui.hairline(g, px + Ui.PAD, py + 22, pw - 2 * Ui.PAD);
@@ -249,7 +272,8 @@ public final class StudioScreen extends Canvas {
 			Ui.keycap(g, x, ky, "F", NoctenState.settings().active().features().fullEquipmentSet() ? "critical only" : "full set");
 			Ui.keycap(g, px + 9, ky + 14, "L", "layout · " + NoctenState.settings().active().features().equipmentLayout().label);
 		}
-		leave(g, tp);
+		g.pose().popMatrix();
+		Fx.restore(tp);
 	}
 
 	private void move(double dx, double dy, boolean snap) {

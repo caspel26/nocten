@@ -53,14 +53,14 @@ public final class WaypointPrompt extends Canvas {
 		// else in the top right, under the compass's height
 		boolean map = Minimap.lastX > 0 && NoctenState.settings().active().features().map().shown();
 		var o = NoctenState.offsets().get("minimap");
-		float px = map ? Minimap.lastX + (float) Minimap.D - CW + (float) o.dx() : W - CW - 12;
+		// the minimap is drawn in HUD gu: its corner, in menu units
+		float px = map ? MenuSpace.fromHud(Minimap.lastX + Minimap.D + o.dx()) - CW : W - CW - 12;
 		px = Math.clamp(px, 8, W - CW - 8);
-		float py = map ? Minimap.lastY + (float) o.dy() + (float) Minimap.D + 12 : 44;
+		float py = map ? MenuSpace.fromHud(Minimap.lastY + o.dy() + Minimap.D) + 12 : 44;
 		py = Math.clamp(py, 8, H - CH - 8);
-		Ui.panel(g, px, py, CW, CH);
+		Ui.popover(g, px, py, CW, CH);
 		int rgb = MapShade.waypointColour(colour, c);
 		// the waypoint as it will look: its diamond, then the name field
-		if (Fx.lights()) Fx.glowDiamond(g, px + 12, py + 14, 26, Ui.alpha(0.35f, rgb));
 		Ui.diamond(g, px + 12, py + 14, 11, Ui.alpha(Ui.shade(0.8f), c.shadow()));
 		Ui.diamond(g, px + 12, py + 14, 9, Ui.solid(rgb));
 		float fx = px + 22, fw = CW - 30, fy = py + 7;

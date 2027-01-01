@@ -9,16 +9,19 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import dev.caspel.nocten.core.Ease;
+import dev.caspel.nocten.core.MenuMetrics;
+import dev.caspel.nocten.core.MenuMotion;
 
 /**
- * A Nocten screen drawn on the design grid: the screen is always 360 gu tall and W gu wide, whatever the GUI scale,
- * so every screen keeps the proportions of ui/*.png. Mouse input arrives in the same gu coordinates.
+ * A Nocten screen drawn in menu units (MenuSpace, docs/design/menus.md): a unit is a fixed number of physical pixels set
+ * by the GUI scale and the Menu size preference, so the screen is W x H units and a taller window shows more, not bigger.
+ * Mouse input arrives in the same units. Screens read {@link #W} and {@link #H} every frame and lay out to them; the
+ * responsive helpers ({@link #tier}, {@link #isShort}, {@link #margin}) carry the spec's rules.
  */
 abstract class Canvas extends NoctenScreen {
 	protected final Screen parent;
-	/** Virtual width in gu, and the current mouse position in gu. */
-	protected float W = 640;
-	protected static final float H = 360;
+	/** The screen's size in menu units this frame, and the current mouse position in units. */
+	protected float W = 640, H = 360;
 	protected double mx = -1, my = -1;
 	private long lastNanos;
 	/** Seconds since the previous frame, capped (for springs). */
@@ -29,7 +32,25 @@ abstract class Canvas extends NoctenScreen {
 		this.parent = parent;
 	}
 
-	protected float k() { return height / H; }
+	/** GUI units per unit of this screen: menu units (MenuSpace), unless the screen edits the HUD in its own space. */
+	protected float k() { return MenuSpace.guiPerUnit(); }
+
+	/** Sets {@link #W} and {@link #H} for this frame and returns the pose scale (GUI units per unit). */
+	private float measure(GuiGraphicsExtractor g) {
+		float s = k();
+		W = g.guiWidth() / s;
+		H = g.guiHeight() / s;
+		return s;
+	}
+
+	/** The spec's width bands (navigation and preview, navigation, a dropdown in place of navigation). */
+	protected MenuMetrics.Tier tier() { return MenuMetrics.tier(W); }
+
+	/** Below 310 u: pin the header and footer, shrink the margins, scroll the body. */
+	protected boolean isShort() { return MenuMetrics.isShort(H); }
+
+	/** The outer margin: 24 u, 8 u on short windows. */
+	protected float margin() { return MenuMetrics.margin(H); }
 
 	/**
 	 * Whether the HUD's top chrome (compass, effects, minimap) stays visible under this screen. Full-width screens hide it
@@ -64,12 +85,12 @@ abstract class Canvas extends NoctenScreen {
 
 	void drawBackdrop(GuiGraphicsExtractor g) {
 		Ui.sync();
-		float s = g.guiHeight() / H;
-		W = g.guiWidth() / s;
+		Ui.menuDensity();
+		float s = measure(g);
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
 		// the veil arrives with the blur (160 ms), unless the screen fades its own backdrop
-		float prev = Fx.fade(fadesOwnBackdrop() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, BLUR_MS)));
+		float prev = Fx.fade(fadesOwnBackdrop() ? 1 : veilIn());
 		boolean lit = Ui.light(lightSurface());
 		try { backdrop(g); } finally { Fx.restore(prev); Ui.light(lit); }
 		g.pose().popMatrix();
@@ -79,8 +100,8 @@ abstract class Canvas extends NoctenScreen {
 	/** The exit, in gu, under the HUD (Backdrop). */
 	void drawExit(GuiGraphicsExtractor g, float p) {
 		Ui.sync();
-		float s = g.guiHeight() / H;
-		W = g.guiWidth() / s;
+		Ui.menuDensity();
+		float s = measure(g);
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
 		boolean lit = Ui.light(lightSurface());
@@ -89,8 +110,9 @@ abstract class Canvas extends NoctenScreen {
 
 	@Override
 	protected final void draw(GuiGraphicsExtractor g) {
-		float s = g.guiHeight() / H;
-		W = g.guiWidth() / s;
+		Ui.sync();
+		Ui.menuDensity();
+		float s = measure(g);
 		Minecraft mc = Minecraft.getInstance();
 		double nx = mc.mouseHandler.getScaledXPos(mc.getWindow()) / s, ny = mc.mouseHandler.getScaledYPos(mc.getWindow()) / s;
 		// The pointer moving hands the focus look back to the mouse (no focus rings until the keyboard is used again).
@@ -101,16 +123,16 @@ abstract class Canvas extends NoctenScreen {
 		dt = lastNanos == 0 ? 0 : Math.clamp((now - lastNanos) / 1e9, 0, 0.1);
 		lastNanos = now;
 		opened();
-		Ui.sync();
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		// The entrance (impact pass): unless the screen choreographs its own, everything fades in and slides in from the left.
-		float e = ownEntrance() ? 1 : (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, ENTER_MS));
+		// The entrance (MenuMotion): unless the screen groups its own parts, everything arrives as one group from the thread side.
+		float e = ownEntrance() ? 1 : group(0);
 		float prev = Fx.fade(e);
-		if (e < 1 && Fx.travel()) g.pose().translate((e - 1) * 10, 0);
+		if (e < 1) g.pose().translate(-MenuMotion.entranceOffset(e, !Fx.travel()), 0);
 		boolean lit = Ui.light(lightSurface());
 		try {
 			paint(g);
+			endScrolls();
 			paintToast(g);
 			paintModal(g);
 		} finally {
@@ -120,22 +142,23 @@ abstract class Canvas extends NoctenScreen {
 		}
 	}
 
-	// ---- choreography (impact pass): entrance, exit, blur ramp, aurora ----
-	/** Entrance length for screens without their own choreography; the blur ramps in over {@link #BLUR_MS}. */
-	static final int ENTER_MS = 220, BLUR_MS = 160, EXIT_MS = 150;
+	// ---- choreography (MenuMotion): entrance groups, exit, veil and blur ramp ----
+	/** The veil and blur ramp, and the exit (Reduced motion: shorter fades). */
+	static int blurMs() { return Fx.travel() ? MenuMotion.VEIL : MenuMotion.VEIL_REDUCED; }
+	static int exitMs() { return MenuMotion.exit(!Fx.travel()); }
 	private long openedAt = -1;
 	private int openedW = -1, openedH = -1;
-
-	/** Starts the entrance on the first frame after the screen was shown (not after a resize). */
-	private boolean shownBefore;
 
 	private void opened() {
 		if (openedAt >= 0) return;
 		openedAt = Fx.millis();
-		if (shownBefore) { openedAt -= 90; return; } // coming back from a child screen: a shorter, quieter entrance
+		if (shownBefore) return; // back from a child screen: the same short entrance, no second sound
 		shownBefore = true;
 		if (openSound()) Fx.sound(Fx.Sound.OPEN);
 	}
+
+	/** Set once the screen has shown (a child screen returning to it does not replay the open sound). */
+	private boolean shownBefore;
 
 	@Override
 	protected void init() {
@@ -151,28 +174,37 @@ abstract class Canvas extends NoctenScreen {
 		return cards;
 	}
 
-	protected float enterFrame(GuiGraphicsExtractor g) {
-		return enter(g, reveal(0, 0, 0, ENTER_MS), -10, 0);
-	}
-
 	/** Milliseconds since this screen was shown. */
 	protected double sinceOpen() { return openedAt < 0 ? 0 : Fx.millis() - openedAt; }
 
-	/** True when the screen staggers its own parts ({@link #reveal}); otherwise the whole screen fades and slides. */
+	/** The veil's opacity while it arrives. */
+	protected float veilIn() { return (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, blurMs())); }
+
+	/** True when the screen reveals its own groups ({@link #group}); otherwise the whole screen arrives as one. */
 	protected boolean ownEntrance() { return false; }
 
 	/** Whether opening this screen plays the soft whoosh (the rail and the hub do; screens opened from them do not). */
 	protected boolean openSound() { return parent == null || parent instanceof net.minecraft.client.gui.screens.TitleScreen; }
 
+	/** Entrance groups: the header first, the navigation 30 ms later, the content 30 ms after that (spec 3). */
+	protected static final int GROUP_HEADER = 0, GROUP_NAV = 1, GROUP_CONTENT = 2;
+
 	/**
-	 * Entrance progress (eased, 0..1) of part {@code i} of a staggered screen: parts start {@code firstMs} after opening
-	 * and {@code stepMs} apart, each taking {@code durMs}.
+	 * Entrance progress (eased, 0..1) of {@code group}: 200 ms outCubic each, 30 ms apart, settled by 260 ms; one
+	 * simultaneous 120 ms fade with Reduced motion. No row staggers.
 	 */
-	protected float reveal(int i, double firstMs, double stepMs, double durMs) {
-		return (float) Ease.outQuint(Ease.stagger(sinceOpen(), i, firstMs, stepMs, durMs));
+	protected float group(int group) { return (float) MenuMotion.entrance(sinceOpen(), group, !Fx.travel()); }
+
+	/** Begins an entrance group: fades it and moves it the rest of its 6-u travel from the thread side (the left). Pair with {@link #leave}. */
+	protected float enterGroup(GuiGraphicsExtractor g, int group) {
+		float a = group(group);
+		float prev = Fx.fade(a);
+		g.pose().pushMatrix();
+		if (a < 1) g.pose().translate(-MenuMotion.entranceOffset(a, !Fx.travel()), 0);
+		return prev;
 	}
 
-	/** Begins a staggered part: fades it to {@code a} and offsets it by (1 - a) × (dx, dy) gu. Pair with {@link #leave}. */
+	/** Begins a part with its own opacity {@code a} and offset (1 - a) x (dx, dy) (travel only without Reduced motion). Pair with {@link #leave}. */
 	protected float enter(GuiGraphicsExtractor g, float a, float dx, float dy) {
 		float prev = Fx.fade(a);
 		g.pose().pushMatrix();
@@ -185,34 +217,12 @@ abstract class Canvas extends NoctenScreen {
 		Fx.restore(prev);
 	}
 
-	/** The menu blur, ramped in over 160 ms (never below 1, so the crisp-HUD path stays on). */
+	/** The menu blur, ramped in with the veil (never below 1, so the crisp-HUD path stays on). */
 	int rampedBlur(int themeBlur) {
 		int b = blur(themeBlur);
 		if (b <= 1 || !Fx.travel()) return b;
-		double t = Ease.outCubic(Ease.progress(sinceOpen(), 0, BLUR_MS));
+		double t = Ease.outCubic(Ease.progress(sinceOpen(), 0, blurMs()));
 		return Math.max(1, (int) Math.round(b * t));
-	}
-
-	/**
-	 * A slow lilac aurora behind the content: three large soft lights drifting on long sine paths (still with Reduced
-	 * motion, absent with High contrast). Cheap: three tinted sprites.
-	 */
-	protected void aurora(GuiGraphicsExtractor g, float x, float y, float w, float h, float strength) {
-		if (!Fx.lights() || strength <= 0) return;
-		var c = Ui.colors();
-		double t = Fx.travel() ? Fx.millis() / 1000.0 : 0;
-		float a = 0.16f * strength;
-		// Follow the world: the aurora leans with the HUD accent (the tint is off in the Theme editor and with High contrast)
-		boolean world = !(this instanceof ThemeScreen);
-		int sec = world ? HudSignals.accent(c.secondary(), c.background()) : c.secondary();
-		int str = world ? HudSignals.accent(c.structure(), c.background()) : c.structure();
-		int hil = world ? HudSignals.accent(c.highlight(), c.background()) : c.highlight();
-		Fx.glow(g, x + w * (0.25f + 0.10f * (float) Math.sin(t * 0.21)), y + h * (0.30f + 0.08f * (float) Math.sin(t * 0.17 + 1)),
-			w * 0.9f, h * 0.75f, Ui.alpha(a, sec));
-		Fx.glow(g, x + w * (0.65f + 0.12f * (float) Math.sin(t * 0.13 + 2)), y + h * (0.62f + 0.10f * (float) Math.cos(t * 0.19)),
-			w * 0.8f, h * 0.7f, Ui.alpha(a * 0.8f, str));
-		Fx.glow(g, x + w * (0.45f + 0.15f * (float) Math.cos(t * 0.11 + 4)), y + h * (0.85f + 0.05f * (float) Math.sin(t * 0.23)),
-			w * 0.7f, h * 0.45f, Ui.alpha(a * 0.6f, hil));
 	}
 
 	/** Remembers this screen for the exit when it is replaced; the HUD then plays {@link #paintExit} if the game shows. */
@@ -225,14 +235,14 @@ abstract class Canvas extends NoctenScreen {
 
 	/**
 	 * The exit, drawn under the HUD after the screen closed to the game: by default the screen's backdrop fades out
-	 * over 150 ms while the blur ramps down. {@code p} runs 0..1.
+	 * (120 ms inCubic) while the blur ramps down. {@code p} runs 0..1.
 	 */
 	protected void paintExit(GuiGraphicsExtractor g, float p) {
-		float prev = Fx.fade(1 - (float) Ease.outCubic(p));
+		float prev = Fx.fade(1 - (float) Ease.inCubic(p));
 		try { backdrop(g); } finally { Fx.restore(prev); }
 	}
 
-	/** The screen that just closed to the game, played out by the HUD layer for {@link #EXIT_MS}. */
+	/** The screen that just closed to the game, played out by the HUD layer for {@link #exitMs}. */
 	static final class Exit {
 		private static Canvas last;
 		private static long at;
@@ -242,11 +252,11 @@ abstract class Canvas extends NoctenScreen {
 		/** The closing screen while its exit runs and the game is showing, else null. */
 		static Canvas active() {
 			if (last == null) return null;
-			if (Minecraft.getInstance().gui.screen() != null || Fx.millis() - at >= EXIT_MS) { last = null; return null; }
+			if (Minecraft.getInstance().gui.screen() != null || Fx.millis() - at >= exitMs()) { last = null; return null; }
 			return last;
 		}
 
-		static float progress() { return (float) Ease.progress(Fx.millis() - at, 0, EXIT_MS); }
+		static float progress() { return (float) Ease.progress(Fx.millis() - at, 0, exitMs()); }
 	}
 
 	// ---- shared interaction model (audit #09, #11, #38) ----
@@ -270,11 +280,20 @@ abstract class Canvas extends NoctenScreen {
 		return v[0];
 	}
 
-	/** Focus ring for a control, faded in over the focus timing; drawn only in keyboard mode. */
+	/** Focus ring for a control: immediate (spec 3, keyboard focus), drawn only in keyboard mode. {@code key} is kept for callers. */
 	protected void ring(GuiGraphicsExtractor g, String key, Ui.Rect r, boolean focused) {
-		float a = anim("ring:" + key, focused && keyboard ? 1 : 0, Ui.FOCUS_MS, false);
-		if (r != null) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), a);
+		if (r != null && focused && keyboard) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
 	}
+
+	// ---- pressed state (spec 2.5): the control under a held left button darkens ----
+	private boolean mouseDown;
+	private double downX, downY;
+
+	/** True while the left button that went down inside {@code r} is held there. */
+	protected boolean pressed(Ui.Rect r) { return mouseDown && r != null && r.hit(downX, downY) && r.hit(mx, my); }
+
+	/** Whether a Shift key is down (the wheel's page step). */
+	protected static boolean shiftDown() { return down(InputConstants.KEY_LSHIFT) || down(InputConstants.KEY_RSHIFT); }
 
 	/** Says {@code s} through Minecraft's narrator when it is on (focus changes, values). */
 	protected static void narrate(String s) {
@@ -293,41 +312,64 @@ abstract class Canvas extends NoctenScreen {
 		narrate(s);
 	}
 
-	// Toast: a short notice with an Undo action (Settings keeps simple toggles immediate, with this to take them back).
+	// ---- toast (spec 4): one at a time, bottom centre above the HUD; 2.5 s, 6 s with Undo (paused while hovered) ----
 	private String toastText;
 	private Runnable toastUndo;
-	private long toastUntil, toastAt;
-	private Ui.Rect toastUndoBox;
+	private long toastAt, toastLife, toastPausedAt = -1;
+	private Ui.Rect toastUndoBox, toastBox;
 
+	/** Shows a confirmation, or one with Undo when {@code undo} is not null (replacing the toast on screen). */
 	protected void toast(String text, Runnable undo) {
+		boolean same = toastText != null && toastText.equals(text) && visibleToast();
 		toastText = text;
 		toastUndo = undo;
-		toastUntil = System.currentTimeMillis() + 4000;
-		toastAt = Fx.millis();
+		toastLife = undo == null ? MenuMotion.TOAST_LIFE : MenuMotion.TOAST_UNDO_LIFE;
+		long now = Fx.millis();
+		// successive changes to the same setting coalesce: the toast stays up instead of fading in again
+		toastAt = same ? now - (Fx.travel() ? MenuMotion.TOAST_IN : MenuMotion.TOAST_IN_REDUCED) : now;
+		toastPausedAt = -1;
 	}
 
-	/** Where the toast is centred, in gu: {cx, top}. */
-	protected float[] toastAnchor() { return new float[] {W / 2, H - 150}; }
+	private boolean visibleToast() { return toastText != null && Fx.millis() - toastAt < toastLife; }
+
+	/** Where the toast is centred, in units: {cx, bottom}. By default above the HUD's status rows (24 u over the hotbar thread's band). */
+	protected float[] toastAnchor() { return new float[] {W / 2, H - MenuSpace.fromHud(66) - 8}; }
 
 	private void paintToast(GuiGraphicsExtractor g) {
 		toastUndoBox = null;
-		long left = toastUntil - System.currentTimeMillis();
-		if (toastText == null || left <= 0) { toastText = null; return; }
-		float a = Math.min(1, left / 300f) * (float) Ease.outCubic(Ease.progress(Fx.millis() - toastAt, 0, Ui.PANEL_MS));
+		toastBox = null;
+		if (toastText == null) return;
+		long now = Fx.millis();
+		// hovering the toast (or its Undo) holds it
+		if (toastBox != null || lastToastBox != null && lastToastBox.hit(mx, my)) { if (toastPausedAt < 0) toastPausedAt = now; }
+		else if (toastPausedAt >= 0) { toastAt += now - toastPausedAt; toastPausedAt = -1; }
+		long t = (toastPausedAt >= 0 ? toastPausedAt : now) - toastAt;
+		if (t >= toastLife) { toastText = null; toastUndo = null; lastToastBox = null; return; }
+		float a = (float) MenuMotion.toastOpacity(t, toastLife, !Fx.travel());
 		float[] at = toastAnchor();
 		String undo = toastUndo == null ? null : "Undo";
-		float tw = Ui.width(toastText, Ui.STRONG, Ui.BODY), uw = undo == null ? 0 : Ui.width(undo, Ui.STRONG, Ui.BODY) + Ui.keycapsWidth("Ctrl+Z", "") + 10;
-		float w = tw + uw + 16, h = 17, x = at[0] - w / 2, y = at[1] + (1 - a) * (Ui.reducedMotion() ? 0 : 4);
-		Ui.panel(g, x, y, w, h);
-		Ui.text(g, toastText, x + 8, y + 4.6f, Ui.BODY, Ui.alpha(a, 0xFFFFFF), Ui.STRONG);
-		if (undo != null) {
-			float ux = x + 8 + tw + 10;
-			float lw = Ui.text(g, undo, ux, y + 4.6f, Ui.BODY, Ui.link(), Ui.STRONG);
-			Ui.rect(g, ux, y + 13.2f, lw, 0.8f, Ui.solid(Ui.colors().structure()));
-			Ui.keycap(g, ux + lw + 4, y + 5.2f, "Ctrl+Z", null);
-			toastUndoBox = new Ui.Rect(ux - 3, y, uw + 3, h);
-		}
+		float k = Ui.BODY;
+		float tw = Ui.width(toastText, Ui.STRONG, k), uw = undo == null ? 0 : Ui.width(undo, Ui.STRONG, k) + 4 + Ui.keycapWidth("Ctrl+Z") + 12;
+		float h = 18, w = tw + uw + 20, x = at[0] - w / 2;
+		float lift = Fx.travel() && t < MenuMotion.TOAST_IN ? (1 - a) * MenuMotion.TOAST_TRAVEL : 0;
+		float y = at[1] - h + lift;
+		float prev = Fx.fade(a);
+		try {
+			Ui.popover(g, x, y, w, h);
+			Ui.text(g, toastText, x + 10, Ui.capTop(y + h / 2, k), k, Ui.ink(), Ui.STRONG);
+			if (undo != null) {
+				float ux = x + 10 + tw + 12;
+				Ui.Rect ub = new Ui.Rect(ux - 4, y + 2, uw - 4, h - 4);
+				Ui.quietFill(g, ub, ub.hit(mx, my), pressed(ub));
+				float lw = Ui.text(g, undo, ux, Ui.capTop(y + h / 2, k), k, Ui.link(), Ui.STRONG);
+				Ui.keycap(g, ux + lw + 4, Ui.capTop(y + h / 2, Ui.SMALL), "Ctrl+Z", null);
+				toastUndoBox = ub;
+			}
+		} finally { Fx.restore(prev); }
+		lastToastBox = new Ui.Rect(x, y, w, h);
 	}
+
+	private Ui.Rect lastToastBox;
 
 	/** Runs the toast's Undo (Ctrl+Z or a click). Returns false when there is nothing to undo. */
 	protected boolean undoToast() {
@@ -339,20 +381,28 @@ abstract class Canvas extends NoctenScreen {
 		return true;
 	}
 
-	// Modal choice (audit #09): "Save, Discard, Continue editing" when leaving an editor with changes.
+	// ---- modal (spec 4): one decision, Continue editing / Discard / Save, input trapped ----
 	private String modalTitle, modalBody;
 	private String[] modalButtons;
 	private java.util.function.IntConsumer modalPick;
-	private int modalFocus;
+	private int modalFocus, modalPrimary, modalDanger;
+	private long modalAt;
 	private final java.util.List<Ui.Rect> modalBoxes = new java.util.ArrayList<>();
 
-	/** Opens a modal with buttons; Esc picks the last one. The first button is focused. */
-	protected void modal(String title, String body, String[] buttons, java.util.function.IntConsumer pick) {
+	/**
+	 * Opens a modal. Buttons read left to right; the first is the safe way back (Continue editing): it is focused
+	 * initially and Esc picks it. {@code primary} is drawn as the one primary button, {@code danger} in danger text (-1:
+	 * none). Pointer, wheel and keys stay inside the modal until a button is picked.
+	 */
+	protected void modal(String title, String body, String[] buttons, int primary, int danger, java.util.function.IntConsumer pick) {
 		modalTitle = title;
 		modalBody = body;
 		modalButtons = buttons;
 		modalPick = pick;
 		modalFocus = 0;
+		modalPrimary = primary;
+		modalDanger = danger;
+		modalAt = Fx.millis();
 		narrate(title + ". " + body + " " + String.join(", ", buttons));
 	}
 
@@ -365,7 +415,7 @@ abstract class Canvas extends NoctenScreen {
 		if (p != null) p.accept(i);
 	}
 
-	/** Test hook: the gu centre of a modal button after the first frame. */
+	/** Test hook: the unit centre of a modal button after the first frame. */
 	public float[] modalPoint(int i) {
 		if (i >= modalBoxes.size()) return null;
 		Ui.Rect b = modalBoxes.get(i);
@@ -374,44 +424,83 @@ abstract class Canvas extends NoctenScreen {
 
 	public boolean modalShown() { return modalOpen(); }
 
+	/** Test hook: the modal's button labels, left to right (null when none is open). */
+	public java.util.List<String> modalButtons() { return modalButtons == null ? null : java.util.List.of(modalButtons); }
+
 	private void paintModal(GuiGraphicsExtractor g) {
 		modalBoxes.clear();
 		if (modalButtons == null) return;
-		float a = anim("modal", 1, Ui.PANEL_MS, false);
-		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.55f * a, Ui.colors().background()));
-		float w = 220, x = W / 2 - w / 2;
-		var lines = Ui.wrap(modalBody, Ui.STRONG, Ui.BODY, w - 24);
-		float h = 40 + lines.size() * 10.5f + 20, y = H / 2 - h / 2 - 30 + (1 - a) * (Ui.reducedMotion() ? 0 : 6);
-		Ui.panel(g, x, y, w, h);
-		Ui.section(g, modalTitle, x + 12, y + 11);
-		float ty = y + 27;
-		for (String l : lines) { Ui.text(g, l, x + 12, ty, Ui.BODY, Ui.dim(), Ui.STRONG); ty += 10.5f; }
-		float bx = x + w - 12;
-		for (int i = modalButtons.length - 1; i >= 0; i--) {
-			float bw = Ui.width(modalButtons[i], Ui.STRONG, Ui.BODY) + 14;
-			bx -= bw;
-			Ui.Rect r = new Ui.Rect(bx, y + h - 22, bw, 15);
-			// hover lifts the edge; the focused button has the one ring
-			Ui.buttonSurface(g, r, i == 0, i != modalFocus && r.hit(mx, my));
-			Ui.text(g, modalButtons[i], bx + 7, r.y() + 3.8f, Ui.BODY, i == 0 ? Ui.solid(Ui.colors().background()) : Ui.WHITE, Ui.STRONG);
-			if (i == modalFocus) Ui.focusRing(g, r.x(), r.y(), r.w(), r.h(), 1);
-			modalBoxes.add(0, r);
-			bx -= 6;
-		}
+		boolean reduced = !Fx.travel();
+		double t = Fx.millis() - modalAt;
+		float scrim = (float) (reduced ? Ease.progress(t, 0, MenuMotion.MODAL_REDUCED) : Ease.outCubic(Ease.progress(t, 0, MenuMotion.MODAL_SCRIM)));
+		float a = (float) (reduced ? Ease.progress(t, 0, MenuMotion.MODAL_REDUCED) : Ease.outCubic(Ease.progress(t, 0, MenuMotion.MODAL)));
+		// the world and the panel behind dim; the modal itself is opaque, so nothing shows through it
+		Ui.rect(g, 0, 0, W, H, Ui.alpha(0.55f * scrim, Ui.light() ? Ui.lightPalette().screenVeil() : Ui.colors().background()));
+		float k = Ui.BODY, pad = 12;
+		float need = 0;
+		for (String b : modalButtons) need += Ui.width(b, Ui.STRONG, k) + 16 + 8;
+		float w = Math.clamp(Math.max(260, need - 8 + 2 * pad), 220, Math.min(300, W - 16));
+		if (need - 8 + 2 * pad > w) w = Math.min(W - 16, need - 8 + 2 * pad);
+		float x = W / 2 - w / 2;
+		var lines = Ui.wrap(modalBody, Ui.STRONG, k, w - 2 * pad);
+		float lead = 11;
+		float h = pad + 15 + 4 + lines.size() * lead + 12 + 16 + pad;
+		float y = H / 2 - h / 2 + (reduced ? 0 : (1 - a) * MenuMotion.MODAL_TRAVEL);
+		float prev = Fx.fade(a);
+		try {
+			Ui.modalSurface(g, x, y, w, h);
+			Ui.text(g, modalTitle, x + pad, y + pad, Ui.H2, Ui.ink(), Ui.TITLE);
+			float ty = y + pad + 19;
+			for (String l : lines) { Ui.text(g, l, x + pad, ty, k, Ui.dim(), Ui.STRONG); ty += lead; }
+			// buttons left to right, right-aligned: Continue editing, Discard, Save
+			float total = -8;
+			for (String b : modalButtons) total += Ui.width(b, Ui.STRONG, k) + 16 + 8;
+			float bx = x + w - pad - total, by = y + h - pad - 16;
+			for (int i = 0; i < modalButtons.length; i++) {
+				float bw = Ui.width(modalButtons[i], Ui.STRONG, k) + 16;
+				Ui.Rect r = new Ui.Rect(bx, by, bw, 16);
+				boolean primary = i == modalPrimary;
+				Ui.button(g, r, modalButtons[i], primary, i == modalDanger, r.hit(mx, my), pressed(r), k);
+				if (i == modalFocus && keyboard) Ui.focusRing(g, r);
+				modalBoxes.add(r);
+				bx += bw + 8;
+			}
+		} finally { Fx.restore(prev); }
 	}
 
 	private boolean modalKey(int key, int mods) {
 		int n = modalButtons.length;
+		keyboard = true;
 		switch (key) {
 			case 263, 265 -> modalFocus = Math.floorMod(modalFocus - 1, n);
 			case 262, 264 -> modalFocus = Math.floorMod(modalFocus + 1, n);
 			case 258 -> modalFocus = Math.floorMod(modalFocus + (shift(mods) ? -1 : 1), n);
-			case 256 -> pickModal(n - 1);
+			case 256 -> pickModal(0);
 			default -> { if (activate(key)) pickModal(modalFocus); }
 		}
 		if (modalButtons != null) narrateFocus(modalButtons[modalFocus]);
 		return true;
 	}
+
+	// ---- scrolling (spec 4): every list is a Scroll area; Canvas routes the wheel, the thumb and "n more" to it ----
+	private final java.util.Map<String, Scroll> scrolls = new java.util.HashMap<>();
+	private final java.util.List<Scroll> drawnScrolls = new java.util.ArrayList<>();
+
+	/** The scroll area called {@code key} (one per list and page: each keeps its position while the player is elsewhere). */
+	protected Scroll scrollArea(String key) { return scrolls.computeIfAbsent(key, k -> new Scroll()); }
+
+	/** Called by {@link Scroll#begin}: the area takes part in this frame's input. */
+	void drawnScroll(Scroll s) { if (!drawnScrolls.contains(s)) drawnScrolls.add(s); }
+
+	private final java.util.List<Scroll> activeScrolls = new java.util.ArrayList<>();
+
+	private void endScrolls() {
+		activeScrolls.clear();
+		activeScrolls.addAll(drawnScrolls);
+		drawnScrolls.clear();
+	}
+
+	private Scroll dragScroll;
 
 	protected abstract void paint(GuiGraphicsExtractor g);
 
@@ -497,11 +586,14 @@ abstract class Canvas extends NoctenScreen {
 		double x = e.x() / k(), y = e.y() / k();
 		mouseEvent = e;
 		keyboard = false;
+		if (button(e.button()) == LEFT) { mouseDown = true; downX = x; downY = y; }
 		if (modalButtons != null) {
 			for (int i = 0; i < modalBoxes.size(); i++) if (modalBoxes.get(i).hit(x, y)) { pickModal(i); return true; }
 			return true; // a modal keeps the clicks
 		}
 		if (toastUndoBox != null && toastUndoBox.hit(x, y) && button(e.button()) == LEFT) { undoToast(); return true; }
+		if (button(e.button()) == LEFT && !popoverOpen())
+			for (Scroll sc : activeScrolls) if (sc.click(x, y, Fx.millis())) { if (sc.dragging()) dragScroll = sc; return true; }
 		doubleClicked = doubleClick;
 		try {
 			return click(x, y, button(e.button())) || super.mouseClicked(e, doubleClick);
@@ -513,27 +605,40 @@ abstract class Canvas extends NoctenScreen {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
 		if (modalButtons != null) return true;
+		if (dragScroll != null) { dragScroll.drag(e.y() / k()); return true; }
 		return drag(e.x() / k(), e.y() / k(), button(e.button())) || super.mouseDragged(e, dx, dy);
 	}
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent e) {
+		if (button(e.button()) == LEFT) mouseDown = false;
+		if (dragScroll != null) { dragScroll.release(); dragScroll = null; return true; }
 		release(e.x() / k(), e.y() / k());
 		return super.mouseReleased(e);
 	}
 
+	/**
+	 * The wheel: a modal keeps it; otherwise the screen's own {@link #scroll} (a popover's list, Prism's matrix) first,
+	 * then the list under the pointer (one row per notch, a page with Shift).
+	 */
 	@Override
 	public boolean mouseScrolled(double x, double y, double h, double v) {
 		if (modalButtons != null) return true;
-		return scroll(x / k(), y / k(), v) || super.mouseScrolled(x, y, h, v);
+		double ux = x / k(), uy = y / k();
+		if (scroll(ux, uy, v)) return true;
+		if (!popoverOpen()) for (Scroll sc : activeScrolls) if (sc.wheel(ux, uy, v, shiftDown(), Fx.millis())) return true;
+		return super.mouseScrolled(x, y, h, v);
 	}
+
+	/** True while a dropdown, drawer or other popover holds the input (lists under it do not take the wheel). */
+	protected boolean popoverOpen() { return false; }
 
 	@Override
 	public boolean keyPressed(KeyEvent e) {
 		rawKey = e.key();
 		keyEvent = e;
 		int key = legacy(e.key()), mods = legacyMods(e);
-		if (key == 258 || (key >= 262 && key <= 265)) keyboard = true;
+		if (key == 258 || (key >= 262 && key <= 269)) keyboard = true;
 		if (modalButtons != null) return modalKey(key, mods);
 		return key(key, mods) || super.keyPressed(e);
 	}

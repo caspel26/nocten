@@ -29,20 +29,25 @@ public final class PulseScreen extends Canvas {
 
 	@Override
 	protected void paint(GuiGraphicsExtractor g) {
-		var c = Ui.colors();
-		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * reveal(0, 0, 0, Ui.PANEL_MS)));
+		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * veilIn()));
 		Map<String, List<String>> log = Pulse.changelog();
 		float left = Math.max(40, (W - 560) / 2), right = W - left;
-		float hp = enterFrame(g);
-		Ui.page(g, "Pulse", left, right, 328);
+		// the page is as tall as its content (spec 1: no full-window panels), up to the window
+		int nv = versions.size();
+		List<String> focusLines = nv == 0 ? List.of() : log.get(versions.get(Math.clamp(focus, 0, nv - 1)));
+		float total = 0;
+		for (String l : focusLines) total += Ui.wrap(l, Ui.STRONG, 1f, right - left - 13).size() * 10.5f * Ui.legible(1f) + 4.5f;
+		float bottom = Math.min(H - 8, Math.max(200, (nv >= 3 ? 123 : 66) + 27 + 24 + total + 8 + 30));
+		float hp = enterGroup(g, GROUP_HEADER);
+		Ui.page(g, "Pulse", left, right, bottom);
 		float tw = Ui.section(g, "What's new", left, 43);
 		float x = left + tw + 10;
 		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
-		// The thread: one peak per release, oldest on the left; the running release is the tall lit one.
+		leave(g, hp);
+		// The thread: one peak per release, oldest on the left; the running release is the tall one. Drawn at once.
 		float base = 123, top = 64;
 		int n = versions.size();
-		// the note shares the header line when there is room; otherwise it takes its own line under the header (or, above
-		// the timeline's peaks, is shortened), so it never runs into "What's new" and the version
+		float np = enterGroup(g, GROUP_NAV);
 		String note = "Read from the mod, never online";
 		float noteW = Ui.width(note, Ui.STRONG, Ui.BODY);
 		if (x + noteW <= right) Ui.textRight(g, note, right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
@@ -55,68 +60,74 @@ public final class PulseScreen extends Canvas {
 				boolean running = versions.get(i).equals(Pulse.release());
 				py[i] = running ? top : base - (base - top) * 0.55f;
 			}
-			// the thread draws itself from the right (newest) to the left, the peaks light as it passes
-			float drawn = reveal(1, 60, 0, Fx.travel() ? 700 : 1);
-			float edge = right - (right - left) * drawn;
-			for (float sx = Math.max(left, edge); sx <= right; sx += 0.5f) {
+			for (float sx = left; sx <= right; sx += 0.5f) {
 				float y = base;
 				for (int i = 0; i < n; i++) {
 					float d = (sx - px[i]) / 9f;
 					y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
 				}
-				Ui.rect(g, sx, y - 0.6f, Ui.hair(g, 0.5f), 2.2f, Ui.alpha(0x40, c.shadow()));
-				Ui.rect(g, sx, y, Ui.hair(g, 0.5f), 1, Ui.solid(Ui.thread()));
+				Ui.rect(g, sx, y, Ui.hair(g, 0.5f), Ui.THREAD, Ui.solid(Ui.thread()));
 			}
 			for (int i = 0; i < n; i++) {
-				if (px[i] < edge - 5) continue;
 				Ui.timelineNode(g, px[i], py[i], i == focus);
-				Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+				Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.ink() : Ui.dim(), Ui.STRONG);
 			}
 		} else base = x + noteW <= right ? 56 : 66;
 		if (n == 0) Ui.textCenter(g, "No changelog in this build", (left + right) / 2, base + 9, 1f, Ui.dim(), Ui.STRONG);
+		leave(g, np);
 
 		// The focused release.
 		float fy = base + 27;
-		float fp = enter(g, reveal(2, 240, 0, 260), 0, 6);
+		float fp = enterGroup(g, GROUP_CONTENT);
 		if (n > 1) {
 			prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
 			nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
-			Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? prevBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
-			Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? nextBox.hit(mx, my) ? Ui.WHITE : Ui.link() : Ui.faint(), Ui.STRONG);
+			Ui.quietFill(g, prevBox, focus < n - 1 && prevBox.hit(mx, my), pressed(prevBox));
+			Ui.quietFill(g, nextBox, focus > 0 && nextBox.hit(mx, my), pressed(nextBox));
+			Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? Ui.link() : Ui.faint(), Ui.STRONG);
+			Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? Ui.link() : Ui.faint(), Ui.STRONG);
 		}
 		List<String> lines = n == 0 ? List.of() : log.get(versions.get(focus));
 		if (n > 0) {
-			float fx = n == 1 ? left + 8 : left + 40;
-			if (n == 1) Ui.card(g, left, fy - 5, right - left, 19, false);
-			// the running release reads exactly as in the header (0.1.0-dev, not 0.1.0)
+			float fx = n == 1 ? left : left + 40;
 			boolean running = versions.get(focus).equals(Pulse.release());
 			fx += Ui.section(g, "Nocten " + (running ? Pulse.version() : versions.get(focus)), fx, fy - 1) + Ui.PAD;
-			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.WHITE, Ui.STRONG) + 8;
+			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.ink(), Ui.STRONG) + 8;
 			if (running) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
 		}
-		if (n != 1) Ui.hairline(g, left, fy + 17, right - left); // a single release sits in its own card: no second rule under it
-		leave(g, fp);
-
-		float ly = fy + 27;
-		int li = 0;
+		Ui.hairline(g, left, fy + 17, right - left);
+		// the changes scroll between the header and the footer (Back)
+		float listTop = fy + 24, footer = bottom - 22, listH = Math.max(20, footer - 8 - listTop);
+		Scroll sc = area();
+		float off = sc.begin(this, g, left, listTop, right - left, listH, total, 15);
+		float ly = listTop - off;
 		for (String l : lines) {
-			if (ly > H - 70) break;
-			float lp = enter(g, reveal(li++, 320, 50, 260), 10, 0);
-			Ui.marker(g, left + 3, ly + 4, false);
-			ly = Ui.paragraph(g, l, left + 13, ly, 1f, right - left - 13, 10.5f, Ui.WHITE, Ui.STRONG) + 4.5f;
-			leave(g, lp);
+			float next = Ui.paragraph(g, l, left, ly, 1f, right - left - 13, 10.5f, Ui.ink(), Ui.STRONG) + 4.5f;
+			ly = next;
 		}
-		float by = Math.max(ly + 8, fy + 27 + 4 * 18 + 6);
-		backBox = Ui.backLink(g, left, by, mx, my);
-		leave(g, hp);
+		sc.end(g, Ui.surface());
+		backBox = Ui.backLink(g, left, footer, mx, my);
+		leave(g, fp);
 	}
 
 	@Override
 	protected boolean key(int key, int mods) {
+		if (area().key(key, Fx.millis())) return true;
+		return arrows(key);
+	}
+
+	/** One scroll area per release: each keeps its position while another is shown. */
+	private final java.util.Map<Integer, Scroll> areas = new java.util.HashMap<>();
+
+	private Scroll area() { return areas.computeIfAbsent(focus, i -> new Scroll()); }
+
+	private boolean arrows(int key) {
 		int n = versions.size();
 		switch (key) {
 			case 263 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
 			case 262 -> focus = Math.max(0, focus - 1);
+			case 265 -> area().list.wheel(1, 15, false, Fx.millis());
+			case 264 -> area().list.wheel(-1, 15, false, Fx.millis());
 			default -> { return false; }
 		}
 		return true;

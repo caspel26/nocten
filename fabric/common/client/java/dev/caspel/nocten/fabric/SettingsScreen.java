@@ -77,6 +77,7 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Lore style", "tooltip description item name"),
 		Map.entry("Reduced motion", "animation motion dizzy springs"),
 		Map.entry("High contrast", "contrast readability vision low vision"),
+		Map.entry("Menu size", "menu scale bigger smaller large small ui interface zoom text size"),
 		Map.entry("Theme", "colour color palette"),
 		Map.entry("Theme editor", "colour color palette hex"),
 		Map.entry("Replay introduction", "tutorial intro welcome onboarding help"),
@@ -103,6 +104,7 @@ public final class SettingsScreen extends Canvas {
 	 */
 	private static final java.util.Set<String> PLAYER_WIDE = java.util.Set.of("Reduced motion", "Red edges at low health", "Death screen", "Chat style");
 
+	private static final String[] MENU_SIZES = java.util.Arrays.stream(dev.caspel.nocten.core.MenuMetrics.Size.values()).map(v -> v.label).toArray(String[]::new);
 	private static final String[] SKINS = java.util.Arrays.stream(Settings.Skin.values()).map(v -> v.label).toArray(String[]::new);
 	private static final String[] SPACINGS = java.util.Arrays.stream(dev.caspel.nocten.core.HotbarLayout.Spacing.values()).map(v -> v.label).toArray(String[]::new);
 
@@ -114,7 +116,9 @@ public final class SettingsScreen extends Canvas {
 	private final List<Ui.Rect[]> choiceBoxes = new ArrayList<>();
 	private final Ui.Rect[] catBoxes = new Ui.Rect[CATS.length];
 	private Ui.Rect profileBox, backBox, searchBox, clearBox;
-	private int cat, selected, zone = ROWS, scroll;
+	private int cat, selected, zone = ROWS;
+	/** Set when the keyboard moved the focus: the list scrolls so the focused row is completely visible. */
+	private boolean revealFocus = true;
 	private String query = "";
 	private int caret;
 	private boolean selectAll, scopeOpen;
@@ -263,6 +267,11 @@ public final class SettingsScreen extends Canvas {
 		all.add(new Row("Accessibility", "Interface sounds", () -> "Quiet clicks, ticks and a soft chime in Nocten menus, and when the Hide HUD and Minimap zoom keys are used in game. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::interfaceSounds, null, null, () -> ClientPrefs.interfaceSounds() ? "On" : "Off", null, null,
 			d -> prefChange("Interface sounds", ClientPrefs.interfaceSounds(), d == 0 ? !ClientPrefs.interfaceSounds() : d > 0, ClientPrefs::interfaceSounds), null));
+		all.add(new Row("Accessibility", "Menu size", () -> "How large Nocten's menus are drawn. They follow your GUI scale; this makes them smaller or larger. "
+				+ "The HUD keeps its own Size. Kept on this computer.",
+			"Medium", Type.CHOICE, null, null, null, () -> MENU_SIZES[ClientPrefs.menuSize()], MENU_SIZES, ClientPrefs::menuSize,
+			d -> { int was = ClientPrefs.menuSize(), to = Math.floorMod(was + (d == 0 ? 1 : d), MENU_SIZES.length); if (was == to) return;
+				ClientPrefs.menuSize(to); push(() -> ClientPrefs.menuSize(was), () -> ClientPrefs.menuSize(to)); toast("Menu size: " + MENU_SIZES[to], this::undo); }, null));
 		all.add(new Row("Accessibility", "Replay introduction", () -> "The short interactive introduction from your first world: layout, slots and lore, Nexus, theme.",
 			null, Type.LINK, null, null, null, () -> "Start", null, null, d -> open(new OnboardingScreen(this)), null));
 		// Server.
@@ -270,7 +279,8 @@ public final class SettingsScreen extends Canvas {
 		// Nexus: names over the slots, and which command each slot runs (audit #32).
 		all.add(new Row("Nexus", "Command names", () -> "Names above the nine Nexus icons. First uses: the first five times you open it.",
 			"First uses", Type.CHOICE, null, null, null, () -> new String[] {"First uses", "Always", "Off"}[ClientPrefs.nexusLabels()],
-			new String[] {"First uses", "Always", "Off"}, ClientPrefs::nexusLabels, i -> prefInt("Command names", ClientPrefs.nexusLabels(), i, ClientPrefs::nexusLabels), null));
+			new String[] {"First uses", "Always", "Off"}, ClientPrefs::nexusLabels,
+				d -> prefInt("Command names", ClientPrefs.nexusLabels(), Math.floorMod(ClientPrefs.nexusLabels() + (d == 0 ? 1 : d), 3), ClientPrefs::nexusLabels), null));
 		for (int s = 0; s < 9; s++) {
 			int slot = s;
 			all.add(new Row("Nexus", "Slot " + (s + 1), () -> "The command on this Nexus slot. Choosing one that is on another slot swaps the two.",
@@ -300,8 +310,6 @@ public final class SettingsScreen extends Canvas {
 	@Override
 	protected boolean ownEntrance() { return true; }
 
-	/** The focus band glides to the selected row (a spring, like the rail's diamond). */
-	private double bandY = -1, bandV;
 	private int heard = -1;
 	private Row helpRow;
 	private long helpSince;
@@ -496,7 +504,7 @@ public final class SettingsScreen extends Canvas {
 		if (serverPage() && zone == SCOPE) zone = CATEGORIES;
 		shown = all.stream().filter(r -> q.isEmpty() ? !r.searchOnly() && r.cat().equals(CATS[cat]) : matches(r, q)).toList();
 		selected = Math.clamp(selected, 0, Math.max(0, shown.size() - 1));
-		scroll = 0;
+		revealFocus = true;
 		// The hit boxes belong to the rows drawn last frame; a new list must not be hovered or clicked through them.
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
 		dragging = -1;
@@ -507,7 +515,21 @@ public final class SettingsScreen extends Canvas {
 	// ---- layout ----
 	/** Horizontal offset of the centred 640-gu composition on wide windows. */
 	private float ox;
-	private static final float NAV = 88, GAP = Ui.GUTTER, FULL_COL = 290, MIN_COL = 200, MARGIN = Ui.MARGIN, ROW_H = 22, TOP = 37, LIST_BOTTOM = H - 92;
+	private static final float NAV = 88, GAP = Ui.GUTTER, FULL_COL = 290, MIN_COL = 200, MARGIN = Ui.MARGIN, ROW_H = 22, TOP = 37;
+
+	/** Where the list ends: above the HUD's bottom band (hearts, hotbar and pennant stay visible under the veil). */
+	private float listBottom() {
+		float room = Math.max(TOP + 3 * ROW_H, H - MenuSpace.fromHud(92));
+		// content-sized (spec 1): never taller than the rows need, at least eight rows so the cards keep their height between short pages
+		float rh = serverPage() ? 52 : ROW_H;
+		return Math.min(room, TOP + Math.max(8, shown.size()) * rh + 2);
+	}
+
+	/** The scroll area of the list on screen: one per category and one for search results, each keeping its position. */
+	private Scroll rowsArea() { return query.isBlank() ? scrollArea(CAT_KEYS[cat]) : scrollArea("search"); }
+
+	private static final String[] CAT_KEYS = new String[CATS.length];
+	static { for (int i = 0; i < CATS.length; i++) CAT_KEYS[i] = "cat:" + CATS[i]; }
 	/** The Keys page's key column: caps end on the right edge, "Change" stands this far before it (wider keys push it). */
 	private static final float KEY_COL = 40;
 
@@ -578,14 +600,11 @@ public final class SettingsScreen extends Canvas {
 	public static void target(String id) { target = id; }
 
 	public int selectedRow() { return selected; }
-	public int rowCount() { return shown.size(); }
 
-	/** The toast sits in the lower part of the help column, clear of the HUD. */
-	@Override
-	protected float[] toastAnchor() {
-		float helpW = Math.min(640, W) - MARGIN - rowsRight() - GAP;
-		return new float[] {ox + (helpW > 60 ? rowsRight() + GAP + helpW / 2 : rowsX() + col / 2), H - 132};
-	}
+	/** Test hooks: the list's scroll target and the offset drawn (units). */
+	public float listTarget() { return rowsArea().list.target(); }
+	public float listOffset() { return rowsArea().offset(); }
+	public int rowCount() { return shown.size(); }
 
 	/** The veil sits under the HUD (ui/08 keeps the HUD crisp and bright). */
 	@Override
@@ -610,8 +629,9 @@ public final class SettingsScreen extends Canvas {
 		col = Math.clamp(W - MARGIN - rowsX() - 4, MIN_COL, FULL_COL);
 		float rowsX = rowsX(), right = rowsRight() - 6;
 		float helpX = rowsRight() + GAP + Ui.PAD, helpW = W - MARGIN - helpX;
-		// Entrance: the header first, then the categories and the rows 25 to 28 ms apart, the help last.
-		float hp = enterFrame(g);
+		float LIST_BOTTOM = listBottom();
+		// Entrance (MenuMotion): the header, then the navigation, then the list and its help; no row staggers.
+		float hp = enterGroup(g, GROUP_HEADER);
 		Ui.frame(g, "Settings", MARGIN + 4, 12, TOP + CATS.length * 16 + 24);
 		// One grid: the search field starts on the list card's left edge, and the help card, the hairline and the scope
 		// dropdown all end on the right margin.
@@ -642,72 +662,60 @@ public final class SettingsScreen extends Canvas {
 		leave(g, hp);
 		// Categories; while searching they show how many results each has.
 		String q = query.toLowerCase(Locale.ROOT).strip();
+		float navIn = enterGroup(g, GROUP_NAV);
 		for (int i = 0; i < CATS.length; i++) {
 			float y = TOP + 4 + i * 16f;
 			boolean on = q.isEmpty() && i == cat;
-			float cp = enter(g, reveal(i, 40, 25, 220), -10, 0);
-			// the page in view is lit by the backlight, anchored on the thread; it brightens while the keyboard is here
-			float sel = anim("catSel" + i, on ? (zone == CATEGORIES && keyboard ? 1 : 0.72f) : 0, 180, false);
-			Ui.backlight(g, MARGIN - 8, y + 4.6f, NAV + 6, 16, sel);
+			catBoxes[i] = new Ui.Rect(MARGIN - 4, y - 3, NAV, 15);
+			boolean hot = catBoxes[i].hit(mx, my);
+			// the page in view: the thread bar on the frame thread and ink; hover: the faint fill; keyboard: the ring
+			Ui.hoverFill(g, catBoxes[i].x(), catBoxes[i].y(), catBoxes[i].w(), catBoxes[i].h(), pressed(catBoxes[i]) ? 1.6f : hot ? 1 : 0);
+			if (on) Ui.selectBar(g, MARGIN + 4 - Ui.GUTTER, y + 4.6f, 1);
+			if (on) ring(g, "cat", catBoxes[i], zone == CATEGORIES);
 			int hits = 0;
 			if (!q.isEmpty()) for (Row r : all) if (r.cat().equals(CATS[i]) && matches(r, q)) hits++;
-			boolean hot = catBoxes[i] != null && catBoxes[i].hit(mx, my);
 			Ui.glyph(g, CAT_ICONS[i], MARGIN, y + 4.6f, 10, on ? 1 : hot ? 0.5f : 0, true);
-			float tw = Ui.text(g, CATS[i], MARGIN + CAT_TEXT, y, Ui.H2, on ? Ui.WHITE : hot ? Ui.link() : Ui.dim(), Ui.TITLE);
-			if (hits > 0) Ui.text(g, Integer.toString(hits), MARGIN + CAT_TEXT + tw + 4, y + 2, Ui.SMALL, Ui.link(), Ui.STRONG);
-			catBoxes[i] = new Ui.Rect(MARGIN - 2, y - 3, NAV, 15);
-			leave(g, cp);
+			float tw = Ui.text(g, CATS[i], MARGIN + CAT_TEXT, y, Ui.H2, on ? Ui.ink() : Ui.dim(), Ui.TITLE);
+			if (hits > 0) Ui.text(g, Ui.num(hits), MARGIN + CAT_TEXT + tw + 4, y + 2, Ui.SMALL, Ui.link(), Ui.STRONG);
 		}
-		float backIn = enter(g, reveal(CATS.length, 40, 25, 220), -10, 0);
 		float by = TOP + 4 + CATS.length * 16f + 6;
 		backBox = Ui.backLink(g, MARGIN, by, mx, my);
-		ring(g, "back", new Ui.Rect(MARGIN - 1, by - 2, Ui.width("Back", Ui.STRONG, Ui.BODY) + 22, 12), zone == BACK);
-		leave(g, backIn);
+		ring(g, "back", backBox, zone == BACK);
+		leave(g, navIn);
+		float contentIn = enterGroup(g, GROUP_CONTENT);
 		// Rows.
 		hover();
 		rowBoxes.clear(); controlBoxes.clear(); choiceBoxes.clear();
 		if (shown.isEmpty()) {
-			Ui.text(g, Ui.fitLabel("Nothing matches \"" + query + "\".", Ui.STRONG, Ui.BODY, col - 16), rowsX + 8, TOP + 6, Ui.BODY, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, Ui.fitLabel("Nothing matches “" + query + "”", Ui.STRONG, Ui.BODY, col - 16), rowsX + 10, TOP + 6, Ui.BODY, Ui.ink(), Ui.STRONG);
 			// the tip goes in the help column when there is one (it stood empty), else under the message
 			String tip = "Try a shorter word, or words like hearts, armour, FPS, potions or coordinates.";
 			if (helpW > 60) {
-				float y = Ui.paragraph(g, "No results", helpX, TOP + 8, Ui.H1, helpW, 14, Ui.WHITE, Ui.TITLE) + 4;
+				float y = Ui.paragraph(g, "No results", helpX, TOP + 8, Ui.H1, helpW, 14, Ui.ink(), Ui.TITLE) + 4;
 				Ui.hairline(g, helpX, y, helpW);
 				Ui.paragraph(g, tip, helpX, y + Ui.PAD, Ui.BODY, helpW, 12, Ui.dim(), Ui.STRONG);
 			} else Ui.paragraph(g, tip, rowsX + 8, TOP + 19, Ui.BODY, col - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
 		// the list ends above the HUD (pennant, hearts and hotbar stay visible and untouched under the veil)
 		float rowHeight = serverPage() ? 52 : ROW_H;
-		int visible = (int) ((LIST_BOTTOM - TOP) / rowHeight);
-		if (selected < scroll) scroll = selected;
-		if (selected >= scroll + visible) scroll = selected - visible + 1;
-		scroll = Math.clamp(scroll, 0, Math.max(0, shown.size() - visible));
-		// The focus band: one soft glass bar with a lit left edge, gliding to the selected row.
-		if (!shown.isEmpty() && selected >= scroll && selected < scroll + visible) {
-			float target = TOP + rowHeight / 2 + (selected - scroll) * rowHeight;
-			if (bandY < 0) bandY = target;
-			double[] sp = spring(bandY, bandV, target, 34, dt);
-			bandY = sp[0]; bandV = sp[1];
-			float bp = Fx.fade(reveal(0, 60, 0, 240));
-			// the selector: a backlight that glides to the row (it jumps with Reduced motion) and eases in after a page change
-			float lit = anim("rowLight", zone == ROWS || zone == SEARCH ? 1 : 0.55f, 180, false);
-			if (!serverPage()) Ui.selectedRow(g, rowsX, (float) bandY, col, rowHeight, lit);
-			else Ui.backlight(g, rowsX, (float) bandY, col, 46, lit);
-			Fx.restore(bp);
-		}
+		Scroll sc = rowsArea();
+		if (revealFocus && !shown.isEmpty()) { sc.reveal(selected * rowHeight, (selected + 1) * rowHeight); revealFocus = false; }
+		float off = sc.begin(this, g, rowsX, TOP, col, LIST_BOTTOM - TOP, shown.size() * rowHeight, rowHeight);
 		if (selected != heard) { if (heard >= 0) Fx.sound(Fx.Sound.HOVER); heard = selected; }
+		// the focused row's fill shows under the pointer or after keyboard use (spec 2.5); pointing elsewhere leaves none behind
+		float fill = anim("rowFocus", keyboard && (zone == ROWS || zone == SEARCH) ? 1 : 0, Ui.HOVER_MS, false);
 		for (int i = 0; i < shown.size(); i++) {
 			Row r = shown.get(i);
-			int vi = i - scroll;
-			if (vi < 0 || vi >= visible) { rowBoxes.add(new Ui.Rect(-999, -999, 0, 0)); controlBoxes.add(null); choiceBoxes.add(null); continue; }
-			float cy = TOP + rowHeight / 2 + vi * rowHeight;
+			float cy = TOP + rowHeight / 2 + i * rowHeight - off;
+			if (cy + rowHeight / 2 < TOP || cy - rowHeight / 2 > LIST_BOTTOM) { rowBoxes.add(new Ui.Rect(-999, -999, 0, 0)); controlBoxes.add(null); choiceBoxes.add(null); continue; }
+			boolean reachable = cy >= TOP && cy <= LIST_BOTTOM; // a row cut by an edge is drawn, but only its visible half takes the pointer
 			boolean on = i == selected;
 			Ui.Rect rowRect = new Ui.Rect(rowsX, cy - rowHeight / 2 + 1, col, rowHeight - 2);
-			float rp = enter(g, reveal(vi, 70, 28, 240), 0, 7);
 			if (serverPage()) Ui.card(g, rowsX, cy - 24, col, 48, false);
-			// Hover: a lighter band on rows other than the selected one (the selected row has the gliding band).
-			float band = anim("band" + i, !on && rowRect.hit(mx, my) ? 0.5f : 0, Ui.HOVER_MS, false);
-			if (band > 0.01f) Ui.glassShape(g, rowRect.x(), rowRect.y(), rowRect.w(), rowRect.h(), Ui.alpha(band * (Ui.highContrast() ? 0.3f : 0.1f), c.selection()), 0);
+			// the focused row (pointer or keyboard): the faint fill; the keyboard adds the ring; pressed deepens it
+			boolean hot = rowRect.hit(mx, my) && sc.visible(mx, my);
+			if (on) Ui.hoverFill(g, rowRect.x(), rowRect.y(), rowRect.w(), rowRect.h(), pressed(rowRect) ? 1.6f : Math.max(fill, hot ? 1 : 0));
+			if (on) ring(g, "row", rowRect, zone == ROWS);
 			float lx = rowsX + 10;
 			if (!q.isEmpty()) lx += Ui.text(g, r.cat() + " ›", lx, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG) + 4;
 			if (r.cat().equals("Nexus") && r.type() == Type.CYCLE) {
@@ -725,36 +733,41 @@ public final class SettingsScreen extends Canvas {
 				lx += 18;
 				float room = right - lx - 6;
 				for (String opt : r.opts()) room -= Ui.width(opt, Ui.STRONG, Ui.BODY) + 7;
-				Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1, room), lx, cy - 9, 1, Ui.WHITE, Ui.STRONG);
+				Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1, room), lx, cy - 9, 1, Ui.ink(), Ui.STRONG);
 				Ui.text(g, Ui.fitLabel(address, Ui.STRONG, Ui.SMALL, room), lx, cy + 1, Ui.SMALL, Ui.dim(), Ui.STRONG);
-			} else Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1f, Math.max(24, right - controlWidth(r, right - lx) - 8 - lx)), lx, cy - 4.6f, 1f, Ui.WHITE, Ui.STRONG);
-			rowBoxes.add(rowRect);
+			} else Ui.text(g, Ui.fitLabel(r.label(), Ui.STRONG, 1f, Math.max(24, right - controlWidth(r, right - lx) - 8 - lx)), lx, cy - 4.6f, 1f, Ui.ink(), Ui.STRONG);
+			rowBoxes.add(reachable ? rowRect : new Ui.Rect(-999, -999, 0, 0));
 			Ui.Rect box = null;
 			Ui.Rect[] opts = null;
 			switch (r.type()) {
 				case TOGGLE -> {
 					boolean v = r.on().getAsBoolean();
-					box = Ui.toggle(g, right, cy, anim("tog:" + r.cat() + r.label(), v ? 1 : 0, 170, true), v);
+					box = Ui.toggle(g, right, cy, anim(toggleKey(r), v ? 1 : 0, Ui.TOGGLE_MS, false), v);
 				}
 				case SLIDER -> {
 					String v = counted(r.cat() + r.label(), r.value().get());
-					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
+					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.ink(), Ui.STRONG);
 					box = Ui.slider(g, right - 34 - 70, cy, 70, r.t().getAsDouble(), on);
 				}
-				case CHOICE -> opts = Ui.choices(g, right, cy - 4.4f + (serverPage() ? 12 : 0), r.opts(), r.chosen().getAsInt(), choiceSize(r, address, right - lx), mx, my);
+				case CHOICE -> {
+					int ch = r.chosen().getAsInt();
+					opts = Ui.choices(g, right, cy - 4.4f + (serverPage() ? 12 : 0), r.opts(), ch, choiceSize(r, address, right - lx), mx, my,
+						underline(r, ch));
+				}
 				case CYCLE -> {
 					// no box (no outlines, like the segments): dim arrows around the lit value, ending on the right edge
 					String v = r.value().get();
 					float vw = Ui.width(v, Ui.STRONG);
 					Ui.text(g, "←", right - vw - 22, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
-					Ui.textRight(g, v, right - 12, cy - 4.4f, 1f, Ui.WHITE, Ui.STRONG);
+					Ui.textRight(g, v, right - 12, cy - 4.4f, 1f, Ui.ink(), Ui.STRONG);
 					Ui.textRight(g, "→", right, cy - 4.4f, 1f, Ui.dim(), Ui.STRONG);
 					box = new Ui.Rect(right - vw - 26, cy - 8, vw + 26, 16);
 				}
 				case LINK -> {
 					String v = r.value().get() + "  →";
-					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.link(), Ui.STRONG);
 					box = new Ui.Rect(right - Ui.width(v, Ui.STRONG) - 4, cy - 8, Ui.width(v, Ui.STRONG) + 8, 16);
+					Ui.quietFill(g, box, box.hit(mx, my) && sc.visible(mx, my), pressed(box));
+					Ui.textRight(g, v, right, cy - 4.4f, 1f, Ui.link(), Ui.STRONG);
 				}
 				case KEY -> {
 					// caps right-aligned on the edge, measured at their own size; "Change" in a fixed column before them
@@ -774,19 +787,14 @@ public final class SettingsScreen extends Canvas {
 			}
 			controlBoxes.add(box);
 			choiceBoxes.add(opts);
-			leave(g, rp);
 		}
-		if (scroll > 0) Ui.chip(g, "↑ " + scroll + " more", rowsX + col / 2 - 20, TOP - 5, 64, false);
-		int below = shown.size() - scroll - visible;
-		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", rowsX + col / 2, TOP + visible * rowHeight + 2, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		sc.end(g, Ui.surface());
 		// Help: the focused setting, its state and its default.
-		float helpIn = reveal(0, 160, 0, 260);
-		float hlp = enter(g, helpIn, 10, 0);
 		if (!shown.isEmpty() && helpW > 60) {
 			Row r = shown.get(Math.clamp(selected, 0, shown.size() - 1));
 			// the help column crossfades when the focus moves to another row
 			if (r != helpRow) { helpRow = r; helpSince = Fx.millis(); }
-			float swap = (float) dev.caspel.nocten.core.Ease.outCubic(dev.caspel.nocten.core.Ease.progress(Fx.millis() - helpSince, 0, 140));
+			float swap = (float) dev.caspel.nocten.core.Ease.outCubic(dev.caspel.nocten.core.Ease.progress(Fx.millis() - helpSince, 0, dev.caspel.nocten.core.MenuMotion.HELP));
 			float sp = Fx.fade(swap);
 			float y = TOP + 8;
 			if (serverAddresses.containsKey(r) && helpW > 100) {
@@ -797,7 +805,7 @@ public final class SettingsScreen extends Canvas {
 				Ui.textCenter(g, Ui.fitLabel(address, Ui.STRONG, Ui.BODY, helpW), helpX + helpW / 2, y + 68, Ui.BODY, Ui.dim(), Ui.STRONG);
 				y += 84;
 			} else {
-				y = Ui.paragraph(g, Ui.fitLabel(r.label(), Ui.TITLE, Ui.H1, helpW), helpX, y, Ui.H1, helpW, 14, Ui.WHITE, Ui.TITLE) + 4;
+				y = Ui.paragraph(g, Ui.fitLabel(r.label(), Ui.TITLE, Ui.H1, helpW), helpX, y, Ui.H1, helpW, 14, Ui.ink(), Ui.TITLE) + 4;
 			}
 			Ui.hairline(g, helpX, y, helpW);
 			y += Ui.PAD;
@@ -805,7 +813,7 @@ public final class SettingsScreen extends Canvas {
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
 				String now = "Set to " + v + scopeNote(r) + (r.def() == null ? "." : r.def().equals(v) ? ", the default." : ". The default is " + r.def() + ".");
-				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : now, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
+				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : now, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.ink(), Ui.STRONG);
 			} else if (r.def() != null) Ui.paragraph(g, "Default: " + r.def(), helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			if (r.cat().equals("Nexus") && helpW >= 144) {
 				float step = helpW / 9;
@@ -814,19 +822,19 @@ public final class SettingsScreen extends Canvas {
 					int command = ClientPrefs.nexusCommand(slot);
 					boolean active = r.type() == Type.CYCLE && r.chosen().getAsInt() == command;
 					Ui.card(g, cx - step / 2 + 1, TOP + 124, step - 2, 20, active);
-					Ui.icon(g, NexusController.commandIcon(command), cx - 6, TOP + 128, 12, active ? Ui.WHITE : Ui.link());
+					Ui.icon(g, NexusController.commandIcon(command), cx - 6, TOP + 128, 12, active ? Ui.ink() : Ui.link());
 					Ui.textCenter(g, Integer.toString(slot + 1), cx, TOP + 148, Ui.SMALL, Ui.dim(), Ui.STRONG);
 				}
 			}
 			narrateFocus(r.label() + ", " + r.type().name().toLowerCase(Locale.ROOT) + ", " + v);
 			Fx.restore(sp);
 		}
-		leave(g, hlp);
-		// Keys hint, by input device (audit #11).
-		String hint = !query.isEmpty() ? "Esc clears the search" : keyboard ? "Tab between areas · arrows inside · Enter acts" : "Type to search · Ctrl+Z to undo";
-		float hintIn = Fx.fade(reveal(0, 200, 0, 260));
-		Ui.chip(g, hint, MARGIN, H - 12, W - 2 * MARGIN, false);
-		Fx.restore(hintIn);
+		// Keys hint (spec 6.2): only once the keyboard is in use or a search runs, as plain text under the list.
+		if (keyboard || !query.isEmpty()) {
+			String hint = !query.isEmpty() ? "Esc clears the search" : "Tab between areas · arrows inside · Page Up / Down scroll · Enter acts";
+			Ui.text(g, Ui.fitLabel(hint, Ui.STRONG, Ui.SMALL, W - rowsX - MARGIN), rowsX, LIST_BOTTOM + 6, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		}
+		leave(g, contentIn);
 		if (NoctenState.lastError() != null) { // danger text needs its backing over a bright world (docs/accessibility.md)
 			Ui.protect(g, MARGIN, H - 28, Ui.width(NoctenState.lastError(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, NoctenState.lastError(), MARGIN, H - 28, Ui.SMALL, Ui.dangerText(), Ui.STRONG);
@@ -852,13 +860,37 @@ public final class SettingsScreen extends Canvas {
 		}
 	}
 
+	/** Animation keys per row, made once (a key built per row per frame was garbage). */
+	private final Map<Row, String[]> keys = new java.util.IdentityHashMap<>();
+
+	private String[] keysOf(Row r) { return keys.computeIfAbsent(r, x -> new String[] {"tog:" + x.cat() + x.label(), "seg:" + x.cat() + x.label()}); }
+
+	private String toggleKey(Row r) { return keysOf(r)[0]; }
+
+	/** The chosen option's underline, sliding 120 ms (outCubic) to a new choice; at once with Reduced motion. */
+	private float underline(Row r, int chosen) {
+		float[] v = segs.computeIfAbsent(r, x -> new float[] {chosen, chosen, -1});
+		if (v[1] != chosen) { v[0] = segShown(v); v[1] = chosen; v[2] = Fx.millis(); }
+		return segShown(v);
+	}
+
+	private final Map<Row, float[]> segs = new java.util.IdentityHashMap<>();
+
+	private static float segShown(float[] v) {
+		if (v[2] < 0 || !Fx.travel()) return v[1];
+		double p = dev.caspel.nocten.core.Ease.outCubic(dev.caspel.nocten.core.Ease.progress(Fx.millis() - v[2], 0, dev.caspel.nocten.core.MenuMotion.UNDERLINE));
+		if (p >= 1) { v[2] = -1; return v[1]; }
+		return (float) (v[0] + (v[1] - v[0]) * p);
+	}
+
 	private void hover() {
 		if (mx == lastMx && my == lastMy) return;
 		boolean first = lastMx < 0 && lastMy < 0;
 		lastMx = mx; lastMy = my;
 		if (first) return; // a pointer resting where the screen opens must not steal the keyboard focus
 		if (scopeOpen) return;
-		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) if (rowBoxes.get(i).hit(mx, my)) { selected = i; zone = ROWS; return; }
+		Scroll sc = rowsArea();
+		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) if (rowBoxes.get(i).hit(mx, my) && sc.visible(mx, my)) { selected = i; zone = ROWS; return; }
 	}
 
 	// ---- input ----
@@ -942,7 +974,8 @@ public final class SettingsScreen extends Canvas {
 			return true;
 		}
 		if (key == 258) { zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); if ((zone == SCOPE && serverPage()) || (zone == ROWS && shown.isEmpty())) zone = Math.floorMod(zone + (shift(mods) ? -1 : 1), ZONES); return true; }
-		if (key == 266 || key == 267) { setCategory(cat + (key == 267 ? 1 : -1)); return true; }
+		// Ctrl+Page Up / Down (or Page Up / Down on the categories) change category; in the list they page it
+		if ((key == 266 || key == 267) && (ctl || zone == CATEGORIES || zone == SCOPE || zone == BACK)) { setCategory(cat + (key == 267 ? 1 : -1)); return true; }
 		if (zone == SEARCH) {
 			if (searchKey(key, mods)) return true;
 			if (key != 265) return false; // letters and Space arrive as typed characters
@@ -985,11 +1018,18 @@ public final class SettingsScreen extends Canvas {
 			}
 			case 268 -> selected = 0;
 			case 269 -> selected = shown.size() - 1;
+			case 266, 267 -> { // a page: the list scrolls a page and the focus moves with it by as many rows
+				float rh = serverPage() ? 52 : ROW_H;
+				int page = Math.max(1, (int) ((listBottom() - TOP) / rh) - 1);
+				rowsArea().list.page(key == 267 ? 1 : -1, rh, Fx.millis());
+				selected = Math.clamp(selected + (key == 267 ? page : -page), 0, shown.size() - 1);
+			}
 			case 257, 335 -> activateRow(shown.get(selected));
 			case 32 -> activateRow(shown.get(selected));
 			default -> { return false; }
 		}
 		if (shown.get(selected).type() != Type.SLIDER) endLive();
+		revealFocus = true;
 		return true;
 	}
 
@@ -1054,8 +1094,9 @@ public final class SettingsScreen extends Canvas {
 		if (profileBox != null && profileBox.hit(x, y)) { zone = SCOPE; scopeOpen = true; scopeFocus = scopeIndex(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
 		for (int i = 0; i < CATS.length; i++) if (catBoxes[i] != null && catBoxes[i].hit(x, y)) { zone = CATEGORIES; setCategory(i); return true; }
+		Scroll rows = rowsArea();
 		for (int i = 0; i < Math.min(rowBoxes.size(), shown.size()); i++) {
-			if (!rowBoxes.get(i).hit(x, y)) continue;
+			if (!rowBoxes.get(i).hit(x, y) || !rows.visible(x, y)) continue;
 			selected = i;
 			zone = ROWS;
 			Row r = shown.get(i);

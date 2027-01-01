@@ -49,7 +49,7 @@ final class Backdrop {
 			// ui/02: the blur covers only the menu side; the world comes back sharp towards the right.
 			if (s instanceof Canvas cv && cv.frosted() != null) {
 				g.nextStratum();
-				float k = g.guiHeight() / Canvas.H;
+				float k = MenuSpace.guiPerUnit();
 				java.util.List<float[]> gui = new java.util.ArrayList<>();
 				for (float[] f : cv.frosted()) gui.add(new float[] {f[0] * k, f[1] * k, f[2] * k, f[3] * k});
 				SharpWorld.drawExcept(g, gui);

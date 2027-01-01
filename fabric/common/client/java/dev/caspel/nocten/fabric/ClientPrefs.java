@@ -22,6 +22,8 @@ final class ClientPrefs {
 	private static boolean interfaceSounds = true;
 	/** Settings > HUD > Nocten inventory: the Nocten skin of the inventory and creative screens. On by default. */
 	private static boolean inventory = true;
+	/** Settings > Accessibility > Menu size: 0 Small, 1 Medium (default), 2 Large (core MenuMetrics.Size). This computer, every profile. */
+	private static int menuSize = 1;
 	/** Nexus command names above the slots: 0 the first few times, 1 always, 2 never. */
 	private static int nexusLabels, nexusUses;
 	/** Which command each Nexus slot runs (a permutation of 0..8). */
@@ -60,6 +62,7 @@ final class ClientPrefs {
 		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
 		interfaceSounds = !"false".equals(p.getProperty("a11y.interfaceSounds"));
 		inventory = !"false".equals(p.getProperty("inventory.nocten"));
+		menuSize = Math.clamp(parse(p.getProperty("menu.size"), 1), 0, 2);
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
 		order(p.getProperty("nexus.order"));
@@ -109,6 +112,7 @@ final class ClientPrefs {
 		if (highContrast) p.setProperty("a11y.highContrast", "true");
 		if (!interfaceSounds) p.setProperty("a11y.interfaceSounds", "false");
 		if (!inventory) p.setProperty("inventory.nocten", "false");
+		if (menuSize != 1) p.setProperty("menu.size", Integer.toString(menuSize));
 		if (nexusLabels != 0) p.setProperty("nexus.labels", Integer.toString(nexusLabels));
 		if (nexusUses != 0) p.setProperty("nexus.uses", Integer.toString(nexusUses));
 		StringBuilder o = new StringBuilder();
@@ -159,6 +163,9 @@ final class ClientPrefs {
 
 	static boolean inventory() { return inventory; }
 	static void inventory(boolean v) { inventory = v; save(); }
+
+	static int menuSize() { return menuSize; }
+	static void menuSize(int v) { menuSize = Math.clamp(v, 0, 2); save(); }
 
 	static int nexusLabels() { return nexusLabels; }
 	static void nexusLabels(int v) { nexusLabels = Math.clamp(v, 0, 2); save(); }

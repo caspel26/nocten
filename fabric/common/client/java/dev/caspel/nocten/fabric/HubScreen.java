@@ -63,7 +63,8 @@ public final class HubScreen extends Canvas {
 	/** Each entry's value this frame (read once per frame, for the row and for narration). */
 	private String[] hints = new String[32];
 	private int selected;
-	private double diamondY = -1, diamondV;
+	private double diamondY = -1;
+	private float bandFrom;
 	/** When the focused entry last changed (descriptions appear after 350 ms, audit #36). */
 	private long focusSince;
 	private int focusSeen = -1;
@@ -255,7 +256,7 @@ public final class HubScreen extends Canvas {
 	@Override
 	protected void backdrop(GuiGraphicsExtractor g) {
 		var c = Ui.colors();
-		float in = (float) Ease.outCubic(Ease.progress(sinceOpen(), 0, Canvas.BLUR_MS));
+		float in = veilIn();
 		float prev = Fx.fade(exiting ? 1 : in);
 		try {
 			if (Ui.light()) { // Paper: a pale sheet under the rail, solid as far as the entries' hints reach, so the ink reads
@@ -268,9 +269,6 @@ public final class HubScreen extends Canvas {
 				Ui.fadeRight(g, 120, 0, 130, H, Ui.alpha(a, veil));
 				Ui.fadeRight(g, 0, 0, 110, H, Ui.alpha(0x40, c.background()));
 			}
-			// depth: a lilac aurora drifting behind the entries, and a soft light along the rail's inner side
-			aurora(g, -40, 0, 300, H, 1);
-			if (Fx.lights()) Ui.fadeRight(g, RAIL_X + 1, 0, 70, H, Ui.alpha(0x14, c.structure()));
 		} finally { Fx.restore(prev); }
 	}
 
@@ -293,10 +291,10 @@ public final class HubScreen extends Canvas {
 		try { backdrop(g); paintRail(g); } finally { Fx.restore(prev); exiting = false; }
 	}
 
-	/** Entrance of part {@code i} (0 is the rail itself): the rail draws down first, the entries follow 32 ms apart. */
+	/** Entrance of part {@code i} (spec 3: two groups): 0 is the rail and its header, every entry arrives together 30 ms later. */
 	private float part(int i) {
 		if (exiting) return 1;
-		return i == 0 ? reveal(0, 0, 0, 300) : reveal(Math.min(i, 10), 40, 22, 220);
+		return group(i == 0 ? GROUP_HEADER : GROUP_NAV);
 	}
 
 	@Override
@@ -312,8 +310,8 @@ public final class HubScreen extends Canvas {
 		rail(g, part(0));
 		boolean travel = Fx.travel();
 		if (!inWorld() && group == null) {
-			float a = part(1), prev = Fx.fade(a);
-			Ui.lockup(g, ICON_X - 7 + (travel ? (1 - a) * -10 : 0), 10, 14);
+			float a = part(0), prev = Fx.fade(a);
+			Ui.lockup(g, ICON_X - 7 - dev.caspel.nocten.core.MenuMotion.entranceOffset(a, !travel), 10, 14);
 			Fx.restore(prev);
 		}
 		if (group != null) {
@@ -321,24 +319,30 @@ public final class HubScreen extends Canvas {
 			groupTitle(g, group);
 			Fx.restore(prev);
 		}
-		if (inWorld() && group == null) status(g, part(1));
+		if (inWorld() && group == null) status(g, part(0));
 		if (!exiting) hover();
 		float target = rows.get(selected);
 		if (diamondY < 0) diamondY = target;
-		double[] s = spring(diamondY, diamondV, target, 30, dt);
-		if (!exiting) { diamondY = s[0]; diamondV = s[1]; }
 		if (selected != focusSeen) {
 			if (focusSeen >= 0 && !exiting) Fx.sound(Fx.Sound.HOVER);
 			focusSeen = selected;
 			focusSince = Fx.millis();
+			bandFrom = (float) diamondY;
 		}
-		// The selector: a backlight behind the focused entry, anchored on the thread. One light that glides from row to row
-		// (it jumps with Reduced motion) and eases in once the rail has drawn; the small links get their own, smaller light.
+		// the focus fill moves to the new row in 100 ms (outCubic); at once with Reduced motion
+		if (!exiting) {
+			double p = travel ? Ease.outCubic(Ease.progress(Fx.millis() - focusSince, 0, dev.caspel.nocten.core.MenuMotion.FOCUS)) : 1;
+			diamondY = bandFrom + (target - bandFrom) * p;
+		}
+		// The focused entry: the thread bar on the rail and a faint fill behind the row (spec 2.5); no light, no glow.
 		Item cur = items.get(selected);
 		float bandY = (float) diamondY;
-		float slide = exiting && travel ? -12 * (float) Ease.inCubic(exitP) : 0;
-		float mainLight = anim("mainLight", cur.kind() != Kind.SMALL ? 1 : 0, 200, false) * (exiting ? 1 : reveal(0, 140, 0, 260));
-		Ui.backlight(g, RAIL_X + 0.5f, bandY, BAND_W + 8, ROW + 2.6f, mainLight * part(1 + selected));
+		float slide = exiting && travel ? -6 * (float) Ease.inCubic(exitP) : 0;
+		float mainLight = anim("mainLight", cur.kind() != Kind.SMALL ? 1 : 0, Ui.HOVER_MS, false) * part(1);
+		// the fill under the pointer or after keyboard use; the bar always marks the entry Enter acts on
+		boolean pointed = boxes.get(selected).hit(mx, my);
+		Ui.hoverFill(g, RAIL_X + 3, bandY - (ROW + 2.6f) / 2, BAND_W - 2, ROW + 2.6f, mainLight * anim("railFill", keyboard || pointed ? 1 : 0, Ui.HOVER_MS, false) * (pressed(boxes.get(selected)) ? 1.6f : 1));
+		Ui.selectBar(g, RAIL_X + 0.5f, bandY, mainLight);
 		if (rowEnd.length < items.size()) { rowEnd = new float[items.size()]; hints = new String[items.size()]; }
 		float valueRight = RAIL_X + BAND_W - 4;
 		for (int i = 0; i < items.size(); i++) {
@@ -346,9 +350,9 @@ public final class HubScreen extends Canvas {
 			Ui.Rect b = boxes.get(i);
 			boolean on = i == selected;
 			float cy = rows.get(i);
-			float in = part(1 + i);
+			float in = part(1);
 			float prev = Fx.fade(in);
-			float dx = (travel ? (1 - in) * -10 : 0) + slide;
+			float dx = -dev.caspel.nocten.core.MenuMotion.entranceOffset(in, !travel) + slide;
 			String hint = hints[i] = it.hint().get();
 			if (it.kind() == Kind.END && i > 0) // a restrained separator before leaving the world
 				Ui.fadeRight(g, RAIL_X + 4 + dx, cy - BEFORE_END / 2 - 0.5f, BAND_W - 20, Ui.highContrast() ? 1 : 0.6f, Ui.separator());
@@ -374,8 +378,9 @@ public final class HubScreen extends Canvas {
 				if (back && group == null) Ui.hairline(g, TEXT_X + dx, cy + AFTER_BACK / 2 + 0.2f, BAND_W - TEXT_X + RAIL_X - 4);
 				rowEnd[i] = RAIL_X + BAND_W;
 			} else {
-				float sl = anim(i < SMALL_LIT.length ? SMALL_LIT[i] : "small" + i, on ? 1 : 0, 180, false);
-				Ui.backlight(g, b.x() + 1 + dx, cy, b.w() + 6, SMALL_ROW + 1.5f, sl);
+				float sl = anim(i < SMALL_LIT.length ? SMALL_LIT[i] : "small" + i, on && (keyboard || b.hit(mx, my)) ? 1 : 0, Ui.HOVER_MS, false);
+				if (on) Ui.selectBar(g, b.x() - 2 + dx, cy, 1);
+				Ui.hoverFill(g, b.x() - 1 + dx, cy - (SMALL_ROW + 1.5f) / 2, b.w() + 4, SMALL_ROW + 1.5f, sl);
 				Ui.glyph(g, iconFor(it.label()), b.x() + 2 + dx, cy - 0.1f, SMALL_ICON, lit, it.enabled());
 				Ui.text(g, it.label(), b.x() + 2 + SMALL_TEXT + dx, capTop(cy, SMALL_K), SMALL_K, col, Ui.STRONG);
 				rowEnd[i] = b.x() + b.w();
@@ -386,9 +391,9 @@ public final class HubScreen extends Canvas {
 		String about = ABOUT.get(items.get(selected).label());
 		long held = Fx.millis() - focusSince;
 		if (about != null && held >= Ui.TOOLTIP_DELAY_MS && !rows.isEmpty() && !exiting) {
-			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / 160f);
-			// beside the focused row, 8 gu after the band, its node level with the row
-			float fx = rowEnd[selected] + 8 + (Fx.travel() ? (1 - a) * 3 : 0);
+			float a = Math.min(1, (held - Ui.TOOLTIP_DELAY_MS) / (float) dev.caspel.nocten.core.MenuMotion.TOOLTIP_FADE);
+			// beside the focused row, 8 units after the band (a linear fade, no travel)
+			float fx = rowEnd[selected] + 8;
 			float prevA = Fx.fade(a);
 			Ui.tooltipBeside(g, about, fx, rows.get(selected), 170, 1f, W);
 			Fx.restore(prevA);
@@ -411,16 +416,14 @@ public final class HubScreen extends Canvas {
 	 * Where to draw text of size {@code k} so its capitals are centred on {@code cy}: a Nocten face's caps start about
 	 * 1.75 units under the draw position and are 6.65 units tall, so the centre is 5.05 units down (at the legible size).
 	 */
-	private static float capTop(float cy, float k) { return cy - 5.05f * Ui.legible(k); }
+	private static float capTop(float cy, float k) { return Ui.capTop(cy, k); }
 
 	private int narratedSel = -1;
 	private String narratedHint;
 
 	/** A small key cap, right-aligned at {@code right} and centred on the row: "Esc" on Back to game. */
 	private static void smallKey(GuiGraphicsExtractor g, float right, float cy, String key) {
-		float k = 0.66f, lk = Ui.legible(k), kw = Ui.width(key, Ui.STRONG, k) + 5, h = 6.65f * lk + 4.4f;
-		Ui.spriteN(g, "pill", right - kw, cy - h / 2, kw, h, Ui.alpha(Ui.highContrast() ? 255 : 0xC8, Ui.mix(Ui.glassFill(), Ui.accent(), Ui.light() ? 0.1f : 0.18f)));
-		Ui.text(g, key, right - kw + 2.5f, capTop(cy, k), k, Ui.alpha(0.9f, Ui.fg()), Ui.STRONG);
+		Ui.keycap(g, right - Ui.keycapWidth(key), capTop(cy, Ui.SMALL), key, null);
 	}
 
 	/** Social / Other mods: the group's name on the thread, small, with a hairline under it. */
@@ -454,7 +457,6 @@ public final class HubScreen extends Canvas {
 				+ (weather == 2 ? "Storm" : weather == 1 ? "Rain" : "Clear") + (session == null ? "" : "  ·  " + session);
 		}
 		float prev = Fx.fade(a * 0.95f);
-		Ui.diamond(g, ICON_X, 15.2f, 3.6f, Ui.solid(Ui.colors().structure()));
 		Ui.text(g, statusLine, TEXT_X, capTop(15.2f, 0.74f), 0.74f, Ui.dim(), Ui.STRONG);
 		Fx.restore(prev);
 	}
@@ -498,25 +500,15 @@ public final class HubScreen extends Canvas {
 	private void rail(GuiGraphicsExtractor g, float reveal) {
 		var c = Ui.colors();
 		int line = Ui.alpha(0xD8, Ui.thread()), under = Ui.alpha(Ui.light() ? 0x18 : 0x50, c.shadow());
-		float bottom = 348, r = 15, x0 = RAIL_X;
+		// the rail bends into the hotbar thread, which the HUD draws in its own units: meet it where the HUD puts it
+		float bottom = H - MenuSpace.fromHud(12), r = 15, x0 = RAIL_X;
 		boolean travel = Fx.travel();
 		float drawn = travel ? reveal : 1;
 		float prevA = Fx.fade(travel ? 1 : reveal);
 		float vlen = (bottom - r) * Math.min(1, drawn / 0.75f);
 		if (exiting && travel) vlen *= 1 - (float) Ease.inCubic(exitP) * 0.7f;
-		if (Fx.lights()) Fx.glowLine(g, x0 + 0.5f, 0, x0 + 0.5f, vlen, 7, Ui.alpha(0.20f, c.structure()));
 		Ui.rect(g, x0 - 0.7f, 0, 2.4f, vlen, under);
 		Ui.rect(g, x0, 0, 1, vlen, line);
-		// a slow light travelling down the rail every 6 s
-		if (travel && Fx.lights() && drawn >= 1 && !exiting) {
-			long ph = Math.floorMod(Fx.millis() - 600, 6000L);
-			if (ph < 2600) {
-				float t = (float) Ease.inOutSine(ph / 2600.0), ly = -30 + (bottom - r + 30) * t;
-				float fade = Math.min(1, Math.min((ly + 30) / 60, (bottom - r - ly) / 60));
-				Fx.streak(g, x0 + 0.5f, ly - 26, x0 + 0.5f, ly + 26, 5, Ui.alpha(0.55f * fade, c.selection()));
-				Fx.streak(g, x0 + 0.5f, ly - 8, x0 + 0.5f, ly + 8, 2, Ui.alpha(0.8f * fade, Ui.fg()));
-			}
-		}
 		if (drawn < 0.75f || (exiting && travel && exitP > 0.05f)) { Fx.restore(prevA); return; }
 		float rest = travel ? (drawn - 0.75f) / 0.25f : 1;
 		// The bend as rotated strokes (audit #13), not 1-gu steps.
@@ -530,9 +522,9 @@ public final class HubScreen extends Canvas {
 		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 2.4f, under);
 		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 1f, line);
 		// Along the bottom, then ease up into the hotbar thread where it is already clearly drawn (x = -110 gu).
-		var lay = NoctenHud.layout(360, W, NoctenState.settings().active()); // the hotbar's own spacing
-		float jx = (float) (-110 * lay.scale()), cx = W / 2f, join = cx + jx, ease = 50;
-		float target = (float) lay.base(jx);
+		var lay = NoctenHud.layout(360, MenuSpace.toHud(W), NoctenState.settings().active()); // the hotbar's own spacing, in HUD gu
+		float jx = (float) (-110 * lay.scale()), cx = W / 2f, join = cx + MenuSpace.fromHud(jx), ease = 50;
+		float target = H - MenuSpace.fromHud(360 - lay.base(jx));
 		boolean world = inWorld();
 		float stop = world ? join : join + 30;
 		stop = x0 + r + 0.5f + (stop - x0 - r - 0.5f) * (float) Ease.outCubic(rest);

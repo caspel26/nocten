@@ -16,12 +16,11 @@ import net.minecraft.client.gui.screens.Screen;
  */
 public final class WaypointsScreen extends Canvas {
 	private static final float COL = 300, ROW_H = 20, TOP = 64;
-	private int selected, scroll;
+	private int selected;
 	private int renaming = -1, caret;
 	private String draft = "";
 	/** Renaming starts with the whole name selected (typing replaces it); the R that started it is not typed. */
 	private boolean renameAll, swallowR;
-	private double bandY = -1, bandV;
 	private final java.util.List<Ui.Rect> rows = new java.util.ArrayList<>();
 	private Ui.Rect backBox;
 
@@ -50,35 +49,38 @@ public final class WaypointsScreen extends Canvas {
 		List<Integer> idx = list();
 		selected = Math.clamp(selected, 0, Math.max(0, idx.size() - 1));
 		float left = Math.max(24, (W - COL) / 2), right = left + COL;
-		int visible = Math.min(9, (int) ((H - TOP - 150) / ROW_H));
-		float bottom = TOP + Math.min(Math.max(1, idx.size()), visible) * ROW_H + 72;
+		// the list takes what the window leaves between the header and the details, keys and Back under it
+		float space = Math.max(ROW_H * 2, Math.min(H - 8, 376) - TOP - 90);
+		float listH = Math.min(Math.max(1, idx.size()) * ROW_H, space - space % ROW_H);
+		float bottom = TOP - ROW_H / 2 + listH + 80;
+		float hp = enterGroup(g, GROUP_HEADER);
 		Ui.page(g, "Waypoints", left, right, bottom);
 		String sub = idx.isEmpty() ? "None in this world yet" : idx.size() + (idx.size() == 1 ? " waypoint in this world" : " waypoints in this world");
 		Ui.text(g, sub, left, 39, Ui.BODY, Ui.dim(), Ui.STRONG);
 		Ui.textRight(g, "Kept on this computer only", right, 39, Ui.BODY, Ui.dim(), Ui.STRONG);
+		leave(g, hp);
+		float cp = enterGroup(g, GROUP_CONTENT);
 		rows.clear();
 		if (idx.isEmpty()) {
 			String key = NoctenClient.addWaypoint == null || NoctenClient.addWaypoint.isUnbound() ? "the Add a waypoint key"
 				: NoctenClient.addWaypoint.getTranslatedKeyMessage().getString();
 			Ui.paragraph(g, "Press " + key + " in the world to mark where you stand. Your last death is kept here too.",
-				left + 8, TOP, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
+				left + 8, TOP - 4, Ui.BODY, COL - 16, 10.5f, Ui.dim(), Ui.STRONG);
 		}
-		if (selected < scroll) scroll = selected;
-		if (selected >= scroll + visible) scroll = selected - visible + 1;
-		scroll = Math.clamp(scroll, 0, Math.max(0, idx.size() - visible));
-		if (!idx.isEmpty()) {
-			float target = TOP + (selected - scroll) * ROW_H;
-			if (bandY < 0) bandY = target;
-			double[] sp = spring(bandY, bandV, target, 34, dt);
-			bandY = sp[0];
-			bandV = sp[1];
-			Ui.selectedRow(g, left, (float) bandY, COL, ROW_H);
-		}
+		Scroll sc = scrollArea("waypoints");
+		if (keyboard) sc.reveal(selected * ROW_H, (selected + 1) * ROW_H);
+		float off = sc.begin(this, g, left, TOP - ROW_H / 2, COL, listH, idx.size() * ROW_H, ROW_H);
 		var p = mc.player;
-		for (int i = scroll; i < Math.min(idx.size(), scroll + visible); i++) {
+		for (int i = 0; i < idx.size(); i++) {
 			Waypoint w = Waypoints.store().get(idx.get(i));
-			float cy = TOP + (i - scroll) * ROW_H;
+			float cy = TOP + i * ROW_H - off;
 			boolean on = i == selected;
+			Ui.Rect r = new Ui.Rect(left, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
+			rows.add(r);
+			if (cy < TOP - ROW_H * 1.5f || cy > TOP + listH + ROW_H) continue;
+			boolean hot = r.hit(mx, my) && sc.visible(mx, my);
+			Ui.hoverFill(g, r.x(), r.y(), r.w(), r.h(), on && keyboard || hot ? 1 : 0);
+			if (on) Ui.selectBar(g, left + 1, cy, 1);
 			float a = w.visible() ? 1 : 0.5f;
 			int rgb = Minimap.colour(w, c);
 			Ui.diamond(g, left + 10, cy, 9.4f, Ui.alpha(Ui.shade(0.7f) * a, c.shadow()));
@@ -100,15 +102,11 @@ public final class WaypointsScreen extends Canvas {
 				float nw = Ui.text(g, name, nx, cy - 4.6f, 1f, w.visible() ? Ui.WHITE : Ui.dim(), Ui.STRONG);
 				Ui.text(g, tag, nx + nw + 7, cy - 3.4f, Ui.SMALL, Ui.faint(), Ui.STRONG);
 			}
-			Ui.textRight(g, dist, right - 8, cy - 4.4f, 1f, on ? Ui.link() : w.visible() ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			Ui.Rect r = new Ui.Rect(left, cy - ROW_H / 2 + 1, COL, ROW_H - 2);
-			rows.add(r);
+			Ui.textRight(g, dist, right - 8, cy - 4.4f, 1f, on ? Ui.link() : w.visible() ? Ui.ink() : Ui.dim(), Ui.STRONG);
 		}
-		if (scroll > 0) Ui.textCenter(g, "↑ " + scroll + " more", left + COL / 2, TOP - 17, Ui.SMALL, Ui.faint(), Ui.STRONG);
-		int below = idx.size() - scroll - visible;
-		if (below > 0) Ui.textCenter(g, "↓ " + below + " more", left + COL / 2, TOP + visible * ROW_H - 6, Ui.SMALL, Ui.faint(), Ui.STRONG);
+		sc.end(g, Ui.surface());
 		// the focused waypoint: where it is, and the other side of a portal
-		float dy = TOP + Math.min(Math.max(1, idx.size()), visible) * ROW_H + 4;
+		float dy = TOP - ROW_H / 2 + listH + 4;
 		Ui.hairline(g, left, dy, COL);
 		if (!idx.isEmpty()) {
 			Waypoint w = Waypoints.store().get(idx.get(selected));
@@ -134,6 +132,7 @@ public final class WaypointsScreen extends Canvas {
 		}
 		float by = ky + 18;
 		backBox = Ui.backLink(g, left, by, mx, my);
+		leave(g, cp);
 		if (Waypoints.error() != null) {
 			Ui.protect(g, left, by + 16, Ui.width(Waypoints.error(), Ui.STRONG, Ui.SMALL), 7);
 			Ui.text(g, Waypoints.error(), left, by + 16, Ui.SMALL, Ui.solid(c.dangerText()), Ui.STRONG);
@@ -143,9 +142,6 @@ public final class WaypointsScreen extends Canvas {
 			narrateFocus(w.name() + ", " + Waypoints.dimensionName(w.dimension()) + (w.visible() ? "" : ", hidden"));
 		}
 	}
-
-	@Override
-	protected float[] toastAnchor() { return new float[] {W / 2, 232}; }
 
 	private void change(int i, Waypoint w) {
 		Waypoints.store().set(i, w);
@@ -168,6 +164,12 @@ public final class WaypointsScreen extends Canvas {
 		if (renaming >= 0) return renameKey(key, mods);
 		if (ctrl(mods) && key == 'Z') { undoToast(); return true; }
 		if (idx.isEmpty()) return false;
+		if (key >= 266 && key <= 267) { // a page of rows, the focus following
+			int page = Math.max(1, (int) (scrollArea("waypoints").view().h() / ROW_H) - 1);
+			scrollArea("waypoints").key(key, Fx.millis());
+			selected = Math.clamp(selected + (key == 267 ? page : -page), 0, idx.size() - 1);
+			return true;
+		}
 		int at = idx.get(selected);
 		Waypoint w = Waypoints.store().get(at);
 		switch (key) {
@@ -226,10 +228,11 @@ public final class WaypointsScreen extends Canvas {
 	@Override
 	protected boolean click(double x, double y, int button) {
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
+		Scroll sc = scrollArea("waypoints");
 		for (int i = 0; i < rows.size(); i++) {
-			if (!rows.get(i).hit(x, y)) continue;
+			if (!rows.get(i).hit(x, y) || !sc.visible(x, y)) continue;
 			int was = selected;
-			selected = scroll + i;
+			selected = i;
 			if (was == selected && renaming < 0) { // a second click on the focused row shows or hides it
 				int at = list().get(selected);
 				Waypoint w = Waypoints.store().get(at);

@@ -140,7 +140,7 @@ public final class PrismScreen extends Canvas {
 	public float[] restorePoint() { return center(restoreBox); }
 	public float[] retryPoint() { return center(retryBox); }
 	public static String reloadError() { return PrismRuntime.reloadError(); }
-	private static float[] center(Ui.Rect r) { return r == null ? null : new float[] {r.x() + r.w() / 2, r.y() + r.h() / 2}; }
+	private float[] center(Ui.Rect r) { return r == null ? null : new float[] {ox + r.x() + r.w() / 2, r.y() + r.h() / 2}; }
 
 	/** Re-reads the repository and the draft (on open, after a reload, after every change). */
 	private void rebuild() {
@@ -401,7 +401,7 @@ public final class PrismScreen extends Canvas {
 
 	/** Gu centre of a row's diamond under a column (for the game test's real mouse clicks). */
 	public float[] cell(int kind, String packTitle) {
-		for (int i = 0; i < cols.size(); i++) if (cols.get(i).title().equals(packTitle)) return new float[] {colX(i), ROW0 + kind * ROW_STEP};
+		for (int i = 0; i < cols.size(); i++) if (cols.get(i).title().equals(packTitle)) return new float[] {ox + colX(i), ROW0 + kind * ROW_STEP};
 		return null;
 	}
 
@@ -458,6 +458,21 @@ public final class PrismScreen extends Canvas {
 		}
 		if (!backdropDrawn) backdrop(g);
 		backdropDrawn = false;
+		// a content-sized surface (spec 1): at most MAX_W wide, centred on wide windows
+		float full = W;
+		ox = Math.max(0, (full - MAX_W) / 2);
+		W = Math.min(full, MAX_W);
+		g.pose().pushMatrix();
+		g.pose().translate(ox, 0);
+		mx -= ox;
+		try { paintCentred(g, c); } finally { W = full; mx += ox; g.pose().popMatrix(); }
+	}
+
+	/** Horizontal offset of the centred surface, and its widest. */
+	private float ox;
+	private static final float MAX_W = 720;
+
+	private void paintCentred(GuiGraphicsExtractor g, Themes.Colors c) {
 		// narrow and near-square windows: thinner margins, a narrower "what you see" column and closer pack columns, so
 		// at least two packs stand side by side; the rest scroll sideways and a column is drawn whole or not at all
 		boolean narrow = W < 480;
@@ -476,12 +491,11 @@ public final class PrismScreen extends Canvas {
 		}
 		scrollX = Math.clamp(scrollX, 0, maxScroll);
 		hover();
-		float hp = enterFrame(g);
+		float hp = enterGroup(g, GROUP_HEADER);
 		Ui.page(g, "Prism", left, right, 252);
-		Ui.card(g, left - 4, 60, right - left + 8, 134, false);
 		header(g, c, left, right);
 		leave(g, hp);
-		float gp = enter(g, reveal(1, 90, 0, 300), 0, 0);
+		float gp = enterGroup(g, GROUP_NAV);
 		gridBox = new Ui.Rect(col0 - 36, 56, avail + 72, KINDS.length * ROW_STEP + 40);
 		boolean clip = maxScroll > 0;
 		if (clip) g.enableScissor(Math.round(col0 - 36), 50, Math.round(trackEnd), Math.round(ROW0 + KINDS.length * ROW_STEP));
@@ -491,7 +505,7 @@ public final class PrismScreen extends Canvas {
 			Col col = cols.get(i);
 			float x = colX(i);
 			boolean on = i == column;
-			int titleCol = col.id() == null ? Ui.faint() : on ? Ui.WHITE : Ui.alpha(0.86f, 0xFFFFFF);
+			int titleCol = col.id() == null ? Ui.faint() : on ? Ui.ink() : Ui.dim();
 			float limit = Math.min(68, Math.max(40, pitch - 6));
 			if ((drawer && x - limit / 2 < left + 230) || (clip && (x < col0 - 1 || x > trackEnd - 35))) {
 				colBoxes.add(new Ui.Rect(-100, -100, 0, 0));
@@ -501,10 +515,11 @@ public final class PrismScreen extends Canvas {
 				Ui.diamondRing(g, x - 18, 74, 5, Ui.link());
 				Ui.diamondRing(g, x - 18, 77, 5, Ui.link());
 			}
-			// the focused pack's head: a soft light behind its name and a lit underline, no frame
-			float lit = anim("colLight" + i, on ? 1 : 0, 180, false);
-			Ui.halo(g, x, 70, limit, 18, lit * (zone == GRID || !keyboard ? 0.8f : 1));
-			Ui.underline(g, x - limit * 0.3f, 81.2f, limit * 0.6f, lit);
+			// the focused pack's head: ink and its underline; hover: the faint fill; keyboard on the heads: the ring
+			Ui.Rect head = new Ui.Rect(x - limit / 2 - 2, 58, limit + 4, 24);
+			if (!on && head.hit(mx, my)) Ui.hoverFill(g, head.x(), head.y(), head.w(), head.h(), 1);
+			if (on) Ui.underline(g, x - limit * 0.3f, 81.2f, limit * 0.6f, 1);
+			if (on && zone != GRID) ring(g, "head", head, true);
 			String t = clip(col.title(), limit, T);
 			Ui.textCenter(g, t, x, 62.4f, T, titleCol, Ui.STRONG);
 			String sub = clip(col.sub(), limit, Ui.SMALL);
@@ -566,7 +581,7 @@ public final class PrismScreen extends Canvas {
 			float cy = ROW0 + k * ROW_STEP;
 			String win = shown(k);
 			boolean differs = !java.util.Objects.equals(win, appliedWinner(k));
-			Ui.text(g, KINDS[k].label(), left, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, KINDS[k].label(), left, cy - 3.9f, T, Ui.ink(), Ui.STRONG);
 			if (differs) Ui.diamond(g, left - 6, cy, 4, Ui.solid(c.selection())); // pending for this kind
 			float lx = trackEnd + 5.7f;
 			if (THUMBS[k].length > 0 && win != null) {
@@ -582,10 +597,10 @@ public final class PrismScreen extends Canvas {
 				Ui.glassShape(g, px, cy - 5, pw, 10, Ui.alpha(0xE0, c.selection()), 0);
 				Ui.text(g, "Preview", px + 3, cy - 3.1f, Ui.SMALL, Ui.solid(c.background()), Ui.STRONG);
 			}
-			Ui.text(g, clip(title(win), right - lx, T), lx, cy - 3.9f, T, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, clip(title(win), right - lx, T), lx, cy - 3.9f, T, Ui.ink(), Ui.STRONG);
 		}
 		leave(g, gp);
-		float fp = enter(g, reveal(2, 180, 0, 260), 0, 6);
+		float fp = enterGroup(g, GROUP_CONTENT);
 		footer(g, c, left, right);
 		bar(g, c, left, right);
 		leave(g, fp);
@@ -635,15 +650,16 @@ public final class PrismScreen extends Canvas {
 			for (int k = 0; k < KINDS.length; k++) if (col.id() != null && col.id().equals(shown(k))) kinds.add(KINDS[k].label().toLowerCase(Locale.ROOT));
 			for (int i = 0; i < kinds.size(); i++) sees.append(i == 0 ? "" : i == kinds.size() - 1 ? " and " : ", ").append(kinds.get(i));
 			String line = col.id() == null ? "This world has no server pack." : kinds.isEmpty() ? "Everything it brings is covered by a pack above it." : "You see its " + sees + ".";
-			Ui.text(g, line, left + hw + 6, y + 1.6f, T, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, line, left + hw + 6, y + 1.6f, T, Ui.ink(), Ui.STRONG);
 			boolean movable = col.id() != null && !locked.contains(col.id()) && !PrismRuntime.reloading();
-			float tw = Ui.width("Take out", Ui.STRONG, T);
-			Ui.text(g, "Take out", right - tw, y + 2.2f, T, movable ? Ui.link() : Ui.faint(), Ui.STRONG);
+			float tw = Ui.width("Remove pack", Ui.STRONG, T);
 			takeBox = movable ? new Ui.Rect(right - tw - 3, y - 1, tw + 6, 14) : null;
-			Ui.text(g, "→", right - tw - 32, y + 2.2f, T, movable ? Ui.dim() : Ui.faint(), Ui.STRONG);
-			Ui.text(g, "←", right - tw - 49, y + 2.2f, T, movable ? Ui.dim() : Ui.faint(), Ui.STRONG);
 			leftBox = movable ? new Ui.Rect(right - tw - 52, y - 1, 13, 14) : null;
 			rightBox = movable ? new Ui.Rect(right - tw - 35, y - 1, 13, 14) : null;
+			if (movable) { Ui.quietFill(g, takeBox, takeBox.hit(mx, my), pressed(takeBox)); Ui.quietFill(g, leftBox, leftBox.hit(mx, my), pressed(leftBox)); Ui.quietFill(g, rightBox, rightBox.hit(mx, my), pressed(rightBox)); }
+			Ui.text(g, "Remove pack", right - tw, y + 2.2f, T, movable ? Ui.link() : Ui.faint(), Ui.STRONG);
+			Ui.text(g, "→", right - tw - 32, y + 2.2f, T, movable ? Ui.link() : Ui.faint(), Ui.STRONG);
+			Ui.text(g, "←", right - tw - 49, y + 2.2f, T, movable ? Ui.link() : Ui.faint(), Ui.STRONG);
 			ring(g, "aleft", new Ui.Rect(right - tw - 51, y, 11, 12), zone == ACTIONS && item == 0);
 			ring(g, "aright", new Ui.Rect(right - tw - 34, y, 11, 12), zone == ACTIONS && item == 1);
 			ring(g, "atake", new Ui.Rect(right - tw - 1, y, tw + 2, 12), zone == ACTIONS && item == 2);
@@ -666,8 +682,7 @@ public final class PrismScreen extends Canvas {
 			String s = "Apply and reload";
 			float w = Ui.width(s, Ui.STRONG, T) + 14, x = right - w;
 			applyBox = new Ui.Rect(x, uy - 3.5f, w, 14);
-			Ui.buttonSurface(g, applyBox, true, applyBox.hit(mx, my));
-			Ui.text(g, s, x + 7, uy, T, Ui.solid(c.background()), Ui.STRONG);
+			Ui.button(g, applyBox, s, true, false, applyBox.hit(mx, my), pressed(applyBox), T);
 			ring(g, "apply", applyBox, zone == BAR && item == 3);
 			float ax = x - 10;
 			if (changes > 0) {
@@ -679,18 +694,18 @@ public final class PrismScreen extends Canvas {
 			}
 			if (!undo.isEmpty()) {
 				float vw = Ui.width("Undo", Ui.STRONG, T);
-				Ui.text(g, "Undo", ax - vw, uy, T, Ui.link(), Ui.STRONG);
 				undoBox = new Ui.Rect(ax - vw - 3, uy - 3, vw + 6, 14);
+				Ui.actionLink(g, "Undo", ax - vw, uy, T, undoBox.hit(mx, my));
 				ring(g, "undo", undoBox, zone == BAR && item == 1);
 				ax -= vw + 10;
 			}
 			String st = changes > 0 ? changes + (changes == 1 ? " change pending" : " changes pending") : "Saved, not applied yet";
 			float sw = Ui.width(st, Ui.STRONG, T);
 			Ui.diamond(g, ax - sw - 6, uy + 4.4f, 5, Ui.solid(c.selection()));
-			Ui.text(g, st, ax - sw, uy, T, Ui.WHITE, Ui.STRONG);
+			Ui.text(g, st, ax - sw, uy, T, Ui.ink(), Ui.STRONG);
 		} else {
 			String hint = keyboard ? "Arrows move · Enter keeps · I adds a pack · R applies" : "Point at an empty diamond to preview it, click to keep it.";
-			Ui.textRight(g, hint, right, uy, T, Ui.WHITE, Ui.STRONG);
+			Ui.textRight(g, hint, right, uy, T, Ui.dim(), Ui.STRONG);
 		}
 		// Before / after: what the world shows now and what Apply would show (audit #31).
 		float sy = uy + 14;
@@ -711,7 +726,7 @@ public final class PrismScreen extends Canvas {
 			float ey = sy + 13, ew = right - left;
 			List<String> lines = details ? Ui.wrap(err, Ui.STRONG, Ui.SMALL, ew - 20) : List.of();
 			float eh = 17 + lines.size() * 8.6f;
-			Ui.panel(g, left, ey, ew, eh);
+			Ui.popover(g, left, ey, ew, eh);
 			Ui.diamond(g, left + 7, ey + 8.5f, 5, Ui.solid(c.danger()));
 			Ui.text(g, "The reload failed; the previous mix is still in use.", left + 14, ey + 4.6f, Ui.BODY, Ui.dangerText(), Ui.STRONG);
 			float bx = left + ew - 8;
@@ -720,8 +735,8 @@ public final class PrismScreen extends Canvas {
 			for (int i = 0; i < 3; i++) {
 				float w = Ui.width(labels[i], Ui.STRONG, Ui.BODY);
 				bx -= w;
-				Ui.text(g, labels[i], bx, ey + 4.6f, Ui.BODY, Ui.link(), Ui.STRONG);
 				boxes[i] = new Ui.Rect(bx - 3, ey + 1, w + 6, 14);
+				Ui.actionLink(g, labels[i], bx, ey + 4.6f, Ui.BODY, boxes[i].hit(mx, my));
 				bx -= 12;
 			}
 			detailsBox = boxes[0]; restoreBox = boxes[1]; retryBox = boxes[2];
@@ -740,10 +755,7 @@ public final class PrismScreen extends Canvas {
 			Ui.text(g, labels[i], x, y, Ui.SMALL, Ui.dim(), Ui.STRONG);
 			float mx0 = x - 6, my0 = y + 3.4f;
 			switch (i) {
-				case 0 -> { // focus is a light, like the grid's own focus: a soft glow behind the ring
-					if (Fx.lights()) Fx.glowDiamond(g, mx0, my0, 18, Ui.alpha(0.4f, c.selection()));
-					Ui.diamondRing(g, mx0, my0, 8, Ui.focusColor());
-				}
+				case 0 -> Ui.diamondRing(g, mx0, my0, 8, Ui.focusColor()); // focus: the ring, as on the grid
 				case 1 -> { Ui.diamond(g, mx0, my0, 6, Ui.solid(Ui.thread())); Ui.diamondRing(g, mx0, my0, 6, Ui.WHITE); }
 				case 2 -> { Ui.diamond(g, mx0, my0, 4.4f, Ui.solid(Ui.ground())); Ui.diamondRing(g, mx0, my0, 4.4f, Ui.alpha(0xE0, Ui.fg())); }
 				default -> { }
@@ -775,7 +787,7 @@ public final class PrismScreen extends Canvas {
 		List<PrismMix> all = PrismRuntime.store().presets();
 		float a = anim("presets", 1, Ui.DROPDOWN_MS, false);
 		float x = presetBox.x(), y = presetBox.y() + 18 - (1 - a) * (Ui.reducedMotion() ? 0 : 4), w = 110, h = all.size() * 13 + 6;
-		Ui.panel(g, x, y, w, h);
+		Ui.popover(g, x, y, w, h);
 		for (int i = 0; i < all.size(); i++) {
 			float cy = y + 9.5f + i * 13;
 			Ui.Rect b = new Ui.Rect(x + 2, cy - 6.5f, w - 4, 13);
@@ -790,10 +802,10 @@ public final class PrismScreen extends Canvas {
 		drawerShown.clear();
 		String q = drawerQuery.toLowerCase(Locale.ROOT).strip();
 		for (Unused u : unused) if (q.isEmpty() || (u.title() + " " + u.id()).toLowerCase(Locale.ROOT).contains(q)) drawerShown.add(u);
-		float a = anim("drawer", 1, Ui.PANEL_MS, false);
-		float w = 230, h = 156, x = left - 4, y = 218 - h - (1 - Ui.ease(a)) * (Ui.reducedMotion() ? 0 : 8);
-		Ui.panel(g, x, y, w, h);
-		Ui.text(g, "Not in use", x + 8, y + 7, Ui.BODY, Ui.WHITE, Ui.TITLE);
+		float a = anim("drawer", 1, Ui.DROPDOWN_MS, false);
+		float w = 230, h = 156, x = left - 4, y = 218 - h - (1 - (float) dev.caspel.nocten.core.Ease.outCubic(a)) * (Ui.reducedMotion() ? 0 : dev.caspel.nocten.core.MenuMotion.POPOVER_TRAVEL);
+		Ui.popover(g, x, y, w, h);
+		Ui.text(g, "Not in use", x + 8, y + 7, Ui.BODY, Ui.ink(), Ui.TITLE);
 		Ui.textRight(g, "Click or Enter to add", x + w - 8, y + 7.8f, Ui.SMALL, Ui.dim(), Ui.STRONG);
 		Ui.field(g, x + 7, y + 19, w - 14, 15, drawerQuery, "Search " + unused.size() + " packs", true, drawerQuery.length(), false, T);
 		float ly = y + 39, rowH = 17;
@@ -810,12 +822,12 @@ public final class PrismScreen extends Canvas {
 			Unused u = drawerShown.get(i);
 			Ui.Rect r = new Ui.Rect(x + 4, ly, w - 8, rowH - 1);
 			boolean on = i == drawerFocus;
-			Ui.backlight(g, r.x(), r.y() + r.h() / 2, r.w(), r.h(), anim("drawerLight" + i, on ? 1 : 0, 180, false));
-			if (!on && r.hit(mx, my)) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha(0x14, c.selection()), 0); // hover: a faint lift
+			Ui.hoverFill(g, r.x(), r.y(), r.w(), r.h(), on || r.hit(mx, my) ? 1 : 0);
+			if (on) Ui.selectBar(g, r.x() + 1, r.y() + r.h() / 2, 1);
 			Tex icon = icons.get(u.id());
 			if (icon != null) drawTex(g, icon, x + 8, ly + 2, 12, 12, 0xFFFFFF);
 			else Ui.diamondRing(g, x + 14, ly + 8, 7, Ui.alpha(0x80, Ui.fg()));
-			Ui.text(g, clip(u.title(), w - 120, T), x + 25, ly + 1.4f, T, u.note() == null ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+			Ui.text(g, clip(u.title(), w - 120, T), x + 25, ly + 1.4f, T, u.note() == null ? Ui.ink() : Ui.dim(), Ui.STRONG);
 			String meta = String.join(" · ", java.util.stream.Stream.of(resolution.get(u.id()), u.note(), u.source()).filter(java.util.Objects::nonNull).toList());
 			Ui.text(g, clip(meta, w - 40, Ui.SMALL), x + 25, ly + 9.4f, Ui.SMALL, u.note() != null ? Ui.dangerText() : Ui.faint(), Ui.STRONG);
 			drawerBoxes.add(r);
@@ -914,18 +926,18 @@ public final class PrismScreen extends Canvas {
 
 	private void scopeMenu(GuiGraphicsExtractor g) {
 		float w = 224, x = Math.min(serverBox.x(), W - w - 12);
-		Ui.panel(g, x, 58, w, 86);
+		Ui.popover(g, x, 58, w, 86);
 		String srv = PrismRuntime.server();
 		boolean fixed = draft.name().equals(PrismRuntime.store().server(srv));
 		for (int i = 0; i < 2; i++) {
 			float cy = 70 + i * 20;
 			scopeOptions[i] = new Ui.Rect(x + 4, cy - 9, w - 8, i == 0 ? 18 : 59);
-			// the option in effect is lit; the focused one has the backlight
+			// the option in effect has the thread bar; the focused one the fill
 			boolean chosen = fixed == (i == 1), focus = scopeFocus == i || scopeOptions[i].hit(mx, my);
-			Ui.card(g, x + 4, cy - 9, w - 8, scopeOptions[i].h(), chosen);
-			Ui.backlight(g, x + 4, cy, w - 8, 18, focus ? 1 : 0);
+			Ui.hoverFill(g, x + 4, cy - 9, w - 8, 18, focus ? 1 : 0);
+			if (chosen) Ui.selectBar(g, x + 5, cy, 1);
 			Ui.text(g, Ui.fitLabel(i == 0 ? "Everywhere" : "Only on this server", Ui.STRONG, T, w - 23), x + 12, cy - 4, T,
-					chosen || focus ? Ui.WHITE : Ui.dim(), Ui.STRONG);
+					chosen || focus ? Ui.ink() : Ui.dim(), Ui.STRONG);
 		}
 		serverCards().identity(g, srv, x + 12, 99, w - 24);
 		Ui.chip(g, serverCards().last(srv), x + 12, 130, 116, false, "clock");
@@ -960,7 +972,7 @@ public final class PrismScreen extends Canvas {
 			rebuild();
 		};
 		if (changes() > 0) modal("Switch preset?", (changes() == 1 ? "1 pending change" : changes() + " pending changes") + " to " + draft.name() + " would be lost.",
-			new String[] {"Discard and switch", "Continue editing"}, k -> { if (k == 0) go.run(); });
+			new String[] {"Continue editing", "Discard and switch"}, -1, 1, k -> { if (k == 1) go.run(); });
 		else go.run();
 	}
 
@@ -997,8 +1009,8 @@ public final class PrismScreen extends Canvas {
 	private void leave() {
 		if (changes() == 0) { super.onClose(); return; }
 		modal("Apply your changes?", changes() + (changes() == 1 ? " change" : " changes") + " to " + draft.name() + (changes() == 1 ? " is" : " are") + " not applied yet.",
-			new String[] {"Apply and reload", "Discard", "Continue editing"}, i -> {
-				if (i == 0) { apply(); super.onClose(); }
+			new String[] {"Continue editing", "Discard", "Apply and reload"}, 2, 1, i -> {
+				if (i == 2) { apply(); super.onClose(); }
 				else if (i == 1) { draft = saved; super.onClose(); }
 			});
 	}
@@ -1108,6 +1120,9 @@ public final class PrismScreen extends Canvas {
 		for (int i = 0; i < all.size(); i++) if (all.get(i).name().equals(draft.name())) presetFocus = i;
 	}
 
+	@Override
+	protected boolean popoverOpen() { return scopeOpen || presetsOpen || drawer; }
+
 	private void openDrawer() {
 		drawer = true;
 		drawerQuery = "";
@@ -1117,6 +1132,7 @@ public final class PrismScreen extends Canvas {
 
 	@Override
 	protected boolean scroll(double x, double y, double amount) {
+		x -= ox;
 		if (drawer) { drawerFocus = Math.clamp(drawerFocus - (int) Math.signum(amount), 0, Math.max(0, drawerShown.size() - 1)); return true; }
 		if (gridBox != null && gridBox.hit(x, y) && maxScroll > 0) {
 			column = Math.clamp(column - (int) Math.signum(amount), 0, cols.size() - 1);
@@ -1127,6 +1143,7 @@ public final class PrismScreen extends Canvas {
 
 	@Override
 	protected boolean click(double x, double y, int button) {
+		x -= ox;
 		if (button != LEFT) return false;
 		if (scopeOpen) {
 			scopeOpen = false;

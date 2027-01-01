@@ -57,7 +57,10 @@ public final class OnboardingScreen extends Canvas {
 	private Ui.Rect nexusBox;
 	private boolean finished;
 	private double pickedAt = -1e9, finishAt = -1;
-	private static final int READY_MS = 900;
+	/** "You're set" lasts 600 ms (200 ms with Reduced motion, where it is skipped entirely). */
+	private static final int READY_MS = 600, READY_REDUCED_MS = 200;
+
+	private static int readyMs() { return Fx.travel() ? READY_MS : READY_REDUCED_MS; }
 
 	public OnboardingScreen() { this(null); }
 
@@ -125,8 +128,12 @@ public final class OnboardingScreen extends Canvas {
 
 	private void preview() { NoctenState.draft(chosen()); }
 
+	/** When the step last changed, and its direction (1 forward, -1 back), for the step transition. */
+	private long stepAt = -100000;
+	private int stepDir = 1;
+
 	private void go(int s) {
-		if (Math.clamp(s, 0, STEPS - 1) != step) Fx.sound(Fx.Sound.CLICK);
+		if (Math.clamp(s, 0, STEPS - 1) != step) { Fx.sound(Fx.Sound.CLICK); stepAt = Fx.millis(); stepDir = s > step ? 1 : -1; }
 		step = Math.clamp(s, 0, STEPS - 1);
 		focusRow = 0;
 		narrate("Step " + (step + 1) + " of " + STEPS + ": " + TITLES[step]);
@@ -142,7 +149,7 @@ public final class OnboardingScreen extends Canvas {
 			preview();
 			return;
 		}
-		if (finishAt >= 0 && Fx.millis() - finishAt < READY_MS && apply) return;
+		if (finishAt >= 0 && Fx.millis() - finishAt < readyMs() && apply) return;
 		finished = true;
 		Fx.sound(apply ? Fx.Sound.APPLY : Fx.Sound.BACK);
 		if (apply) { preview(); NoctenState.commitDraft(); } else NoctenState.cancelDraft();
@@ -165,9 +172,11 @@ public final class OnboardingScreen extends Canvas {
 	@Override
 	protected boolean ownEntrance() { return true; }
 
-	// ---- the opening (impact pass): the mark draws itself, the thread sweeps across, the name and the tagline, then
-	// the card. 1.5 s, or 0.5 s of fades with Reduced motion; any key or click skips it (and still acts). ----
-	private static final int INTRO_MS = 1500, INTRO_REDUCED_MS = 500;
+	// ---- the opening: the mark draws itself, the thread sweeps across, the name and the tagline, then the card (spec
+	// 6.10: under 900 ms, a 300 ms fade with Reduced motion; any key or click skips it from frame one and still acts) ----
+	private static final int INTRO_MS = 900, INTRO_REDUCED_MS = 300;
+	/** The opening was authored on a 1.5 s timeline; it plays compressed to {@link #INTRO_MS}. */
+	private static final double INTRO_AUTHORED = 1500;
 	private double skipped;
 
 	private double introT() { return sinceOpen() + skipped; }
@@ -177,16 +186,17 @@ public final class OnboardingScreen extends Canvas {
 	/** Fast-forwards the opening so the card is there (input during the opening also acts on the card). */
 	private void skipIntro() { if (introT() < introLength()) skipped += introLength() - introT(); }
 
-	private void intro(GuiGraphicsExtractor g, Themes.Colors c, double t) {
+	private void intro(GuiGraphicsExtractor g, Themes.Colors c, double real) {
 		float cx = W / 2, size = 84, mx0 = cx - size / 2, my0 = 62;
 		boolean travel = Fx.travel();
-		float out = (float) (1 - Ease.inCubic(Ease.progress(t, introLength() - 320, 320)));
+		double t = travel ? real * INTRO_AUTHORED / INTRO_MS : real;
+		float out = (float) (1 - Ease.inCubic(Ease.progress(real, introLength() - 200, 200)));
 		if (out <= 0) return;
 		float prev = Fx.fade(out);
 		g.pose().pushMatrix();
 		if (travel) g.pose().translate(0, -(1 - out) * 14);
 		if (!travel) {
-			float a = (float) Ease.outCubic(Ease.progress(t, 0, 260));
+			float a = (float) Ease.progress(t, 0, 120);
 			float p2 = Fx.fade(a);
 			Ui.spriteF(g, "mark_arcs", mx0, my0, size, size, Ui.solid(c.structure()));
 			Ui.spriteF(g, "mark_base", mx0, my0, size, size, Ui.solid(c.selection()));
@@ -210,11 +220,10 @@ public final class OnboardingScreen extends Canvas {
 				Ui.spriteF(g, "mark_base", mx0, my0, size, size, Ui.solid(c.selection()));
 				Fx.unclip(g);
 			}
-			// the diamond lands last, with a small overshoot and a halo
+			// the diamond lands last (outCubic, no overshoot, no light)
 			double pc = Ease.progress(t, 460, 300);
 			if (pc > 0) {
-				float k = (float) Ease.outBack(pc, 1.6), ccy = my0 + size * 0.45f;
-				if (Fx.lights()) Fx.glowDiamond(g, cx, ccy, size * 0.9f, Ui.alpha((float) (0.55 * Ease.swell(Math.min(1, pc * 0.8 + 0.2))), c.selection()));
+				float k = (float) (0.85 + 0.15 * Ease.outCubic(pc)), ccy = my0 + size * 0.45f;
 				g.pose().pushMatrix();
 				g.pose().translate(cx, ccy);
 				g.pose().scale(k, k);
@@ -228,7 +237,6 @@ public final class OnboardingScreen extends Canvas {
 			float ps = (float) Ease.outQuint(Ease.progress(t, 520, 560));
 			if (ps > 0) {
 				float ly = my0 + size + 10, half = 150 * ps;
-				if (Fx.lights()) Fx.glowLine(g, cx - half, ly + 0.5f, cx + half, ly + 0.5f, 7, Ui.alpha(0.25f, c.structure()));
 				Ui.fadeRight(g, cx, ly, half, 1, Ui.alpha(0.9f, c.structure()));
 				// the left half turned half a circle (a mirrored pose flips the quad's winding and it was culled)
 				g.pose().pushMatrix();
@@ -237,9 +245,6 @@ public final class OnboardingScreen extends Canvas {
 				Ui.fadeRight(g, 0, -0.5f, half, 1, Ui.alpha(0.9f, c.structure()));
 				g.pose().popMatrix();
 				Ui.rect(g, cx - Math.min(half, 60), ly, 2 * Math.min(half, 60), 1, Ui.alpha(0.9f, c.structure()));
-				float head = (float) (1 - ps) * 0.9f + 0.1f;
-				if (Fx.lights() && ps < 1) for (int side = -1; side <= 1; side += 2)
-					Fx.streak(g, cx + side * (half - 24), ly + 0.5f, cx + side * half, ly + 0.5f, 4, Ui.alpha(head, c.selection()));
 			}
 			// the name and the tagline
 			float pn = (float) Ease.outCubic(Ease.progress(t, 720, 360));
@@ -269,18 +274,17 @@ public final class OnboardingScreen extends Canvas {
 		float cine = (float) (1 - Ease.progress(t, introLength() - 300, 400));
 		Ui.rect(g, 0, 0, W, H, Ui.alpha(Ui.highContrast() ? 0x90 : 0x50 + (int) (0x40 * cine), c.background()));
 		Ui.fadeDown(g, 0, 0, W, 230, Ui.alpha(Ui.highContrast() ? 0xE0 : 0xA8, c.background()));
-		aurora(g, W / 2 - 220, -40, 440, 260, 0.9f);
 		Fx.restore(vp);
 		if (t < introLength()) intro(g, c, t);
 		// The card arrives as the opening leaves; it is laid out from the first frame, so input works at once.
-		float card = (float) Ease.outCubic(Ease.progress(t, introLength() - 260, 320));
+		float card = (float) Ease.outCubic(Ease.progress(t, introLength() - 160, dev.caspel.nocten.core.MenuMotion.ENTER));
 		if (finishAt >= 0) {
 			double ft = Fx.millis() - finishAt;
-			card *= (float) (1 - Ease.outCubic(Ease.progress(ft, 0, 260)));
+			card *= (float) (1 - Ease.inCubic(Ease.progress(ft, 0, dev.caspel.nocten.core.MenuMotion.EXIT)));
 			ready(g, c, ft);
-			if (ft >= READY_MS) finish(true);
+			if (ft >= readyMs()) finish(true);
 		}
-		float cp = enter(g, card, 0, 12);
+		float cp = enter(g, card, 0, dev.caspel.nocten.core.MenuMotion.ENTER_TRAVEL);
 		// Paper is the light theme: its card is paper with ink on it, like the inventory (Ui's light surface)
 		boolean lit = Ui.light(Ui.paper());
 		try { if (card > 0.01f) card(g, c); } finally { Ui.light(lit); leave(g, cp); }
@@ -289,13 +293,14 @@ public final class OnboardingScreen extends Canvas {
 	/** The moment after Finish: the mark lands in the theme's colours, a ring leaves it, and the HUD below is yours. */
 	private void ready(GuiGraphicsExtractor g, Themes.Colors c, double t) {
 		float cx = W / 2, cy = 96, size = 56;
-		float in = (float) Ease.outBack(Ease.progress(t, 120, 380), 1.4);
-		float out = (float) (1 - Ease.inCubic(Ease.progress(t, READY_MS - 260, 260)));
-		float pf = Fx.fade(Math.min(1, Math.max(0, in)) * out);
-		if (Fx.lights()) Fx.glowDiamond(g, cx, cy + size * 0.45f, size * 1.8f, Ui.alpha(0.5f, c.selection()));
+		// "You're set" (spec 6.10): 600 ms, no bloom, no bounce; the mark settles from 96% and fades out at the end
+		float in = (float) Ease.outCubic(Ease.progress(t, 60, 200));
+		float out = (float) (1 - Ease.inCubic(Ease.progress(t, readyMs() - dev.caspel.nocten.core.MenuMotion.EXIT, dev.caspel.nocten.core.MenuMotion.EXIT)));
+		float pf = Fx.fade(in * out);
+		float k = 0.96f + 0.04f * in;
 		g.pose().pushMatrix();
 		g.pose().translate(cx, cy + size / 2);
-		g.pose().scale(Math.max(0.01f, in), Math.max(0.01f, in));
+		g.pose().scale(k, k);
 		g.pose().translate(-cx, -(cy + size / 2));
 		Ui.spriteF(g, "mark_arcs", cx - size / 2, cy, size, size, Ui.solid(c.structure()));
 		Ui.spriteF(g, "mark_base", cx - size / 2, cy, size, size, Ui.solid(c.selection()));
@@ -303,8 +308,6 @@ public final class OnboardingScreen extends Canvas {
 		g.pose().popMatrix();
 		Ui.textCenter(g, "You're set.", cx, cy + size + 10, 1.5f, Ui.WHITE, Ui.TITLE);
 		Ui.textCenter(g, "Esc or N opens the Nocten menu.", cx, cy + size + 32, Ui.BODY, Ui.dim(), Ui.STRONG);
-		double rp = Ease.progress(t, 200, 600);
-		if (rp > 0 && rp < 1 && Fx.lights()) Ui.diamondRing(g, cx, cy + size * 0.45f, 30 + (float) Ease.outCubic(rp) * 150, Ui.alpha((float) (1 - rp) * 0.7f, c.selection()));
 		Fx.restore(pf);
 	}
 
@@ -317,10 +320,14 @@ public final class OnboardingScreen extends Canvas {
 		java.util.List<String> lines = Ui.wrap(body(), Ui.STRONG, Ui.BODY, cw - 2 * p0);
 		float bodyH = lines.size() * 10.5f; // at most two lines
 		float h = p0 + 29 + bodyH + new float[] {100, 116, 98}[step] + 8 + 1 + 8 + 15 + 12;
-		float a = anim("card" + step, 1, Ui.PANEL_MS, false);
-		float slide = Ui.reducedMotion() ? 0 : (1 - Ui.ease(a)) * 6;
-		Ui.panel(g, x, y + slide, cw, h);
-		if (Fx.lights()) Fx.glowLine(g, x + 20, y + slide + 0.5f, x + cw - 20, y + slide + 0.5f, 5, Ui.alpha(0.22f, Ui.accent()));
+		// a step change (spec 3): 220 ms outCubic, 10 u horizontal; a 120 ms crossfade with Reduced motion
+		double st = Fx.millis() - stepAt;
+		float sa = (float) (Fx.travel() ? Ease.outCubic(Ease.progress(st, 0, dev.caspel.nocten.core.MenuMotion.STEP)) : Ease.progress(st, 0, dev.caspel.nocten.core.MenuMotion.STEP_REDUCED));
+		float dx = Fx.travel() ? (1 - sa) * dev.caspel.nocten.core.MenuMotion.STEP_TRAVEL * stepDir : 0, slide = 0;
+		Ui.panel(g, x, y, cw, h);
+		float stepFade = Fx.fade(0.25f + 0.75f * sa);
+		g.pose().pushMatrix();
+		g.pose().translate(dx, 0);
 		float p = 14, ty = y + slide + p;
 		Ui.text(g, (step + 1) + " of " + STEPS + (step == 0 ? " · Welcome to Nocten" : ""), x + p, ty, Ui.SMALL, Ui.link(), Ui.STRONG);
 		float mx = x + cw - p - 12, my = ty - 2; // the emblem in the theme's own colours
@@ -336,8 +343,10 @@ public final class OnboardingScreen extends Canvas {
 			case 1 -> layoutStep(g, c, x + p, by, cw - 2 * p);
 			default -> { tryStep(g, c, x + p, by, cw - 2 * p); nexusStep(g, c, x + p, by + 46, cw - 2 * p); }
 		}
+		g.pose().popMatrix();
+		Fx.restore(stepFade);
 		float fy = y + slide + h - 12 - 15;
-		Ui.rect(g, x + p, fy - 8, cw - 2 * p, 0.7f, Ui.alpha(Ui.light() ? 0x50 : 0x38, Ui.accent()));
+		Ui.rect(g, x + p, fy - 8, cw - 2 * p, Ui.hair(g, 0.6f), Ui.separator());
 		controls(g, c, x + p, fy, cw - 2 * p);
 	}
 
@@ -360,18 +369,12 @@ public final class OnboardingScreen extends Canvas {
 			Themes.Colors tc = all[i].colors();
 			boolean on = i == theme;
 			boolean paper = all[i] == Themes.PAPER;
-			float in = (float) Ease.outCubic(Ease.progress(introT(), introLength() - 120 + i * 55, 320));
-			// the chosen card is lit: it rises a little and its own light glows behind it (brighter while the keyboard is on
-			// this row); no outline, no tick
-			float lift = anim("themeLift" + i, on ? 1 : 0, 180, true);
-			float bx = x + i * (cwid + gap), by = y + 2 + (Fx.travel() ? (1 - in) * 10 : 0) - 2 * Ui.ease(lift);
-			float pf = Fx.fade(in);
+			// the chosen card: its thread-coloured edge and the bar under it; the keyboard adds the ring. No light, no lift.
+			float lift = anim("themeLift" + i, on ? 1 : 0, Ui.HOVER_MS, false);
+			float bx = x + i * (cwid + gap), by = y + 2;
+			float pf = Fx.fade(1);
 			Ui.Rect r = new Ui.Rect(bx, y + 2, cwid, chei);
-			if (lift > 0.01f && Fx.lights()) {
-				float glow = (focusRow == 0 && keyboard ? 0.5f : 0.36f) * Ui.ease(lift);
-				Fx.glowDiamond(g, bx + cwid / 2, by + 30, cwid * 1.8f, Ui.alpha(glow, Ui.light() ? tc.secondary() : tc.selection())); // a white light vanishes on paper
-				Fx.glow(g, bx + cwid / 2, by + chei + 2, cwid * 1.3f, 14, Ui.alpha(glow * 0.8f, tc.structure()));
-			}
+			if (!on && r.hit(mx, my)) Ui.hoverFill(g, bx - 1.5f, by - 1.5f, cwid + 3, chei + 3, 1);
 			int bg = paper ? PAPER_CARD : Ui.mix(Ui.mix(tc.background(), tc.deep(), 0.35f), tc.structure(), 0.2f + 0.08f * lift); // tinted by the thread, so Orchard and Paper read apart from Lilac
 			Ui.glassShape(g, bx, by, cwid, chei, Ui.solid(bg), Ui.highContrast() ? (on ? Ui.ink() : Ui.alpha(0x90, Ui.fg()))
 				: Ui.alpha(Math.round((Ui.light() ? 0x60 : 0x38) + 0x48 * lift), paper ? PAPER_INK : Ui.light() ? tc.secondary() : tc.structure()));
@@ -387,6 +390,7 @@ public final class OnboardingScreen extends Canvas {
 			for (int k = 0; k < 4; k++) Ui.diamond(g, bx + 8 + k * 4.6f, by + 47, 3.6f, Ui.solid(tc.danger()));
 			float nk = Math.min(Ui.SMALL, Ui.SMALL * (cwid - 10) / Ui.width(all[i].displayName(), Ui.TITLE, Ui.SMALL));
 			Ui.text(g, all[i].displayName(), bx + 5, by + chei - 11 + (Ui.SMALL - nk) * 3, nk, Ui.solid(paper ? PAPER_INK : Ui.mix(tc.highlight(), 0xFFFFFF, 0.5f)), Ui.TITLE);
+			if (on) { Ui.rect(g, bx + 4, by + chei + 2.5f, cwid - 8, 2, Ui.solid(Ui.accent())); ring(g, "theme", r, focusRow == 0); }
 			Fx.restore(pf);
 			themeBoxes[i] = r;
 		}
@@ -403,8 +407,9 @@ public final class OnboardingScreen extends Canvas {
 			boolean on = i == layout;
 			Ui.Rect r = new Ui.Rect(bx, cy, cardW, 50);
 			// the chosen layout is lit (a filled face); the keyboard on this row adds a soft light behind it
-			float lit = anim("layoutLit" + i, on ? 1 : 0, 180, false);
-			if (on && focusRow == 0 && keyboard) Ui.halo(g, bx + cardW / 2, cy + 25, cardW, 50, 1);
+			float lit = anim("layoutLit" + i, on ? 1 : 0, Ui.HOVER_MS, false);
+			if (on) ring(g, "layout", r, focusRow == 0);
+			if (!on && r.hit(mx, my)) Ui.hoverFill(g, r.x(), r.y(), r.w(), r.h(), 1);
 			if (lit > 0.01f) Ui.litFace(g, r.x(), r.y(), r.w(), r.h(), lit);
 			if (lit < 0.99f) Ui.glassShape(g, r.x(), r.y(), r.w(), r.h(), Ui.alpha((1 - lit) * (Ui.light() ? 0.6f : 0x22 / 255f), Ui.light() ? Ui.glassFill() : 0xFFFFFF), Ui.alpha((1 - lit) * (Ui.highContrast() ? 0.56f : 0.25f), Ui.fg()));
 			Ui.text(g, LAYOUTS[i], bx + 6, cy + 6, Ui.BODY, on ? Ui.ink() : Ui.alpha(0.88f, Ui.fg()), Ui.TITLE);
@@ -416,8 +421,11 @@ public final class OnboardingScreen extends Canvas {
 		}
 		float ry = cy + 62;
 		String[] sp = {"Compact", "Comfortable", "Airy"};
-		// keyboard focus on a row: the backlight behind it (one cue); the chosen option is lit by its underline
-		for (int k = 1; k <= 3; k++) Ui.backlight(g, x - 4, ry + 4 + (k - 1) * 20, w + 8, 17, anim("rowLight" + k, focusRow == k && keyboard ? 1 : 0, 180, false));
+		// keyboard focus on a row: the fill and the ring; the chosen option has its underline
+		for (int k = 1; k <= 3; k++) if (focusRow == k && keyboard) {
+			Ui.hoverFill(g, x - 4, ry + 4 + (k - 1) * 20 - 8.5f, w + 8, 17, 1);
+			Ui.focusRing(g, x - 4, ry + 4 + (k - 1) * 20 - 8.5f, w + 8, 17, 1);
+		}
 		// the same names as in Settings > HUD and Accessibility
 		float col = Math.max(52, Ui.width("Hotbar spacing", Ui.STRONG, Ui.BODY) + 10);
 		label(g, "Hotbar spacing", x, ry, focusRow == 1);
@@ -494,8 +502,7 @@ public final class OnboardingScreen extends Canvas {
 		for (int i = 0; i < STEPS; i++) {
 			float dx = tl + tw * i / (STEPS - 1);
 			boolean on = i == step;
-			// progress: the step you are on is lit (filled, with its light), the steps done are filled, the rest hollow
-			if (on && Fx.lights()) Fx.glowDiamond(g, dx, y + 7.5f, 22, Ui.alpha(Ui.light() ? 0.25f : 0.45f, Ui.lightTone()));
+			// progress: the step you are on is the larger filled node, the steps done are filled, the rest hollow
 			int lit = Ui.light() ? Ui.fg() : Ui.mix(c.selection(), 0xFFFFFF, 0.2f);
 			Ui.diamond(g, dx, y + 7.5f, on ? 8 : 5, on ? Ui.solid(lit) : i < step ? Ui.solid(Ui.accent()) : Ui.solid(Ui.light() ? Ui.lightPalette().card() : Ui.mix(c.deep(), c.background(), 0.4f)));
 			if (!on && i > step) Ui.diamondRing(g, dx, y + 7.5f, 5, Ui.solid(Ui.accent()));
@@ -505,8 +512,8 @@ public final class OnboardingScreen extends Canvas {
 		String next = step == STEPS - 1 ? "Finish" : "Next";
 		float lw = Ui.width(next, Ui.TITLE, Ui.BODY), bw = lw + 40, bx = x + w - bw;
 		nextBox = new Ui.Rect(bx, y, bw, 15);
-		Ui.buttonSurface(g, nextBox, true, nextBox.hit(mx, my));
-		Ui.text(g, next, bx + 7, y + 3.8f, Ui.BODY, Ui.solid(c.background()), Ui.TITLE);
+		Ui.buttonSurface(g, nextBox, true, nextBox.hit(mx, my) || pressed(nextBox));
+		Ui.text(g, next, bx + 7, y + 3.8f, Ui.BODY, Ui.onPrimary(), Ui.TITLE);
 		// the key hint on the lit button: dark enough to read on every theme's highlight (tan on cream in Paper was 2:1)
 		Ui.text(g, "Enter", bx + bw - 26, y + 4.6f, Ui.SMALL, Ui.solid(Ui.mix(c.background(), c.highlight(), 0.28f)), Ui.STRONG);
 		float sw = Ui.width("Skip", Ui.STRONG, Ui.BODY);

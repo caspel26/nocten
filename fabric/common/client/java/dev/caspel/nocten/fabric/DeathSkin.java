@@ -353,7 +353,7 @@ public final class DeathSkin {
 		if (e <= 0.001f) return;
 		var c = Ui.colors();
 		if (!Ui.light() && !Ui.highContrast()) Ui.rect(g, 0, 0, W, H, Ui.alpha(Math.round(0x3A * e), 0x8A8A90)); // drains the colour
-		Ui.veil(g, W, H, Math.round((Ui.light() ? Ui.VEIL : 0xA6) * e));
+		Ui.veil(g, W, H, Math.round((Ui.light() ? Ui.VEIL : 0xA6) * e), 96, 56);
 		if (Ui.highContrast() || Ui.light()) return;
 		Ui.fadeDown(g, 0, 0, W, 110, Ui.alpha(0.55f * e, c.shadow()));
 		g.pose().pushMatrix();

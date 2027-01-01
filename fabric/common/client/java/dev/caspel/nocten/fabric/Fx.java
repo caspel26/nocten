@@ -133,6 +133,7 @@ public final class Fx {
 	/** Plays an interface sound at low volume with a small pitch variation, unless the player turned them off. */
 	static void sound(Sound s) {
 		if (!ClientPrefs.interfaceSounds()) return;
+		if (s == Sound.HOVER) return; // hover is silent (spec 3): sweeping a list must not tick twenty times a second
 		long now = millis();
 		switch (s) {
 			case HOVER -> { if (now - lastHover < 45) return; lastHover = now; }

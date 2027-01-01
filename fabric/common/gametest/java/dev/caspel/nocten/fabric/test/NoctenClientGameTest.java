@@ -49,10 +49,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> null);
 	}
 
-	/** Window pixels per gu (Nocten screens are 360 gu tall). */
+	/** Clicks at a point in the open screen's units (menu units; HUD Studio's HUD space), MenuSpace.windowPerUnit. */
 	private static void click(ClientGameTestContext context, float[] gu) {
 		if (gu == null) throw new AssertionError("nothing to click");
-		double k = context.computeOnClient(c -> c.getWindow().getScreenHeight() / 360.0);
+		double k = k(context);
 		context.getInput().setCursorPos(gu[0] * k, gu[1] * k);
 		context.waitTicks(2);
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
@@ -60,7 +60,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	}
 
 	private static void point(ClientGameTestContext context, float[] gu) {
-		double k = context.computeOnClient(c -> c.getWindow().getScreenHeight() / 360.0);
+		double k = k(context);
 		context.getInput().setCursorPos(gu[0] * k, gu[1] * k);
 		context.waitTicks(3);
 	}
@@ -75,8 +75,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(c -> c.gui.screen() == null ? "none" : c.gui.screen().getClass().getSimpleName());
 	}
 
+	/** Window pixels per unit of the open screen. */
 	private static double k(ClientGameTestContext context) {
-		return context.computeOnClient(c -> c.getWindow().getScreenHeight() / 360.0);
+		return context.computeOnClient(c -> dev.caspel.nocten.fabric.MenuSpace.windowPerUnit(c.gui.screen()));
 	}
 
 	private static void ctrl(ClientGameTestContext context, int key) {
@@ -136,7 +137,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		float[] lowRow = context.computeOnClient(c -> ss.rowPoint(low));
 		point(context, lowRow);
 		check(context.computeOnClient(c -> ss.selectedRow()) == low, "hovering the lowest HUD row focuses it");
-		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // Map: fewer rows
+		context.runOnClient(c -> ss.category(1)); // Map: fewer rows (Page Down now pages the list; Ctrl+Page Down changes category)
 		context.getInput().setCursorPos(lowRow[0] * k(context) + 3, lowRow[1] * k(context) + 1);
 		context.waitTicks(4);
 		check(context.computeOnClient(c -> ss.selectedRow() < ss.rowCount()), "the focus stays on a row of the new list");
@@ -933,6 +934,205 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		release(context);
 		context.setScreen(() -> null);
 		context.waitTicks(20);
+	}
+
+	// ---- The menu kit (docs/design/menus.md, phase A): menu units, the selection language, motion tokens, scrolling ----
+	private static final String[] MENU_SIZES = {"small", "medium", "large"};
+
+	/** Every menu at one window size, menu size and GUI scale: {@code kit-<tag>-<screen>.png}. */
+	private static void kitScreens(ClientGameTestContext context, String tag, boolean all) {
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-pause");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-settings");
+		if (!all) return;
+		context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(null));
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-hub");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-theme");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen(null));
+		context.waitTicks(12);
+		context.takeScreenshot("kit-" + tag + "-prism");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-pulse");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-echo");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.WaypointsScreen(null));
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-waypoints");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());
+		context.waitTicks(8);
+		context.takeScreenshot("kit-" + tag + "-studio");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+		context.waitTicks(30);
+		context.takeScreenshot("kit-" + tag + "-onboarding");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		context.setScreen(() -> null);
+	}
+
+	private static void menuSize(ClientGameTestContext context, int size) {
+		context.runOnClient(c -> dev.caspel.nocten.fabric.MenuSpace.menuSize(size));
+		context.waitTicks(2);
+	}
+
+	private static void menuKit(ClientGameTestContext context) {
+		context.runOnClient(c -> {
+			for (int i = 0; i < 14; i++) dev.caspel.nocten.fabric.Waypoints.addForTest("Kit " + (i + 1), 10 * i, 64, -8 * i, "minecraft:overworld", i % 6);
+			dev.caspel.nocten.fabric.NoctenState.echoStart("Singleplayer");
+			dev.caspel.nocten.fabric.NoctenState.echoEnd();
+		});
+		// 1. One unit is the same number of physical pixels at 1080p and 1440p for the same GUI scale (spec 2.1).
+		size(context, 1920, 1080, 3);
+		menuSize(context, 1);
+		double ppu1080 = context.computeOnClient(c -> dev.caspel.nocten.fabric.MenuSpace.ppu());
+		size(context, 2560, 1440, 3);
+		double ppu1440 = context.computeOnClient(c -> dev.caspel.nocten.fabric.MenuSpace.ppu());
+		check(Math.abs(ppu1080 - ppu1440) < 1e-9 && Math.abs(ppu1080 - 2.25) < 1e-9, "menu units follow the GUI scale, not the window: " + ppu1080 + " / " + ppu1440);
+		// 2. The three menu sizes at the reference (1920 x 1080, GUI scale 3), every screen at Medium.
+		size(context, 1920, 1080, 3);
+		for (int m = 0; m < 3; m++) {
+			menuSize(context, m);
+			kitScreens(context, MENU_SIZES[m] + "-1920x1080-s3", m == 1);
+		}
+		menuSize(context, 1);
+		// 3. Window sizes and GUI scales at Medium (the smallest and the largest show every screen), and Large at 854 x 480.
+		for (int[] r : new int[][] {{854, 480, 2}, {854, 480, 1}, {1280, 720, 2}, {1280, 720, 3}, {1920, 1080, 2}, {1920, 1080, 4}, {2560, 1440, 3}, {2560, 1440, 4}}) {
+			size(context, r[0], r[1], r[2]);
+			kitScreens(context, "medium-" + r[0] + "x" + r[1] + "-s" + r[2], (r[0] == 854 && r[2] == 2) || (r[0] == 2560 && r[2] == 3));
+		}
+		size(context, 854, 480, 2);
+		menuSize(context, 2);
+		kitScreens(context, "large-854x480-s2", true);
+		menuSize(context, 1);
+		// 4. Scrolling: the wheel, a page, Home, End; the thumb and the counts (Settings > HUD at 854 x 480 scrolls).
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(8);
+		var ss = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		float[] r0 = context.computeOnClient(c -> ss.rowPoint(0));
+		point(context, new float[] {r0[0] + 40, r0[1] + 30});
+		context.takeScreenshot("kit-scroll-top");
+		context.getInput().scroll(-3);
+		context.waitTicks(6);
+		float scrolled = context.computeOnClient(c -> ss.listTarget());
+		check(scrolled > 1, "the wheel scrolls the Settings list, target " + scrolled);
+		context.takeScreenshot("kit-scroll-wheel");
+		context.getInput().pressKey(InputConstants.KEY_END);
+		context.waitTicks(6);
+		context.takeScreenshot("kit-scroll-end");
+		check(context.computeOnClient(c -> ss.selectedRow()) == context.computeOnClient(c -> ss.rowCount() - 1), "End focuses the last row");
+		context.getInput().pressKey(InputConstants.KEY_HOME);
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> ss.listTarget()) < 0.5f, "Home scrolls back to the top");
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> ss.selectedRow()) > 0 && context.computeOnClient(c -> ss.listTarget()) > 0, "Page Down pages the list");
+		context.takeScreenshot("kit-scroll-page");
+		// the wheel over the Echo and Waypoints lists and Pulse's changes
+		context.setScreen(() -> new dev.caspel.nocten.fabric.WaypointsScreen(null));
+		context.waitTicks(8);
+		context.getInput().setCursorPos(context.computeOnClient(c -> c.getWindow().getScreenWidth() / 2.0), context.computeOnClient(c -> c.getWindow().getScreenHeight() * 0.3));
+		context.getInput().scroll(-2);
+		context.waitTicks(6);
+		context.takeScreenshot("kit-scroll-waypoints");
+		size(context, 1920, 1080, 3);
+		// 5. The selection language: hover, keyboard focus, pressed, a dropdown over the list, a toast, a modal.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		context.waitTicks(8);
+		var st = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		point(context, context.computeOnClient(c -> st.rowPoint(2)));
+		context.takeScreenshot("kit-state-hover");
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.waitTicks(3);
+		context.takeScreenshot("kit-state-focus");
+		context.getInput().pressKey(InputConstants.KEY_TAB);
+		context.waitTicks(3);
+		context.takeScreenshot("kit-state-focus-back");
+		float[] link = context.computeOnClient(c -> st.rowPoint(1));
+		context.getInput().setCursorPos(link[0] * k(context), link[1] * k(context));
+		context.waitTicks(2);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.takeScreenshot("kit-state-pressed");
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(3);
+		context.takeScreenshot("kit-state-toast");
+		ctrl(context, InputConstants.KEY_Z);
+		click(context, context.computeOnClient(c -> st.scopePoint(-1)));
+		context.takeScreenshot("kit-state-dropdown");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(6);
+		click(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(6);
+		var tm = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
+		check(context.computeOnClient(c -> tm.modalShown()), "Esc with changes asks");
+		check(java.util.List.of("Continue editing", "Discard", "Save").equals(context.computeOnClient(c -> tm.modalButtons())), "modal actions, left to right: Continue editing, Discard, Save");
+		context.takeScreenshot("kit-state-modal");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> !tm.modalShown() && c.gui.screen() == tm), "Esc in the modal returns to editing");
+		click(context, context.computeOnClient(c -> tm.rowPoint(0))); // keep the pointer away
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		click(context, context.computeOnClient(c -> tm.modalPoint(1))); // Discard
+		check(context.computeOnClient(c -> c.gui.screen() == null), "Discard leaves");
+		// 6. High contrast and Paper.
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0).focus(2));
+		context.waitTicks(8);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.waitTicks(3);
+		context.takeScreenshot("kit-hc-settings");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0).focus(2));
+		context.waitTicks(8);
+		context.getInput().pressKey(InputConstants.KEY_DOWN);
+		context.waitTicks(3);
+		context.takeScreenshot("kit-paper-settings");
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		context.waitTicks(8);
+		context.takeScreenshot("kit-paper-pause");
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		context.setScreen(() -> null);
+		// 7. Transitions on the frozen clock: 0, 60, 120, 200 and 260 ms.
+		freeze(context);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		frames(context, "kit-settings-in", 0, 60, 120, 200, 260);
+		context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
+		frames(context, "kit-rail-in", 0, 60, 120, 200, 260);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		frames(context, "kit-rail-out", 0, 60, 120);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		frames(context, "kit-theme-in", 0, 60, 120, 200, 260);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
+		frames(context, "kit-pulse-in", 0, 60, 120, 200, 260);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(0));
+		frames(context, "kit-settle", 0, 300);
+		var sf = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
+		click(context, context.computeOnClient(c -> sf.controlPoint(0)));
+		frames(context, "kit-toggle", 0, 60, 120);
+		click(context, context.computeOnClient(c -> sf.controlPoint(0)));
+		frames(context, "kit-toggle-back", 0, 120);
+		point(context, context.computeOnClient(c -> sf.rowPoint(3)));
+		context.getInput().scroll(-2);
+		frames(context, "kit-scroll", 0, 60, 120);
+		prof(context, p -> p.withReducedMotion(true));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category(1));
+		frames(context, "kit-reduced-in", 0, 60, 120);
+		prof(context, p -> p.withReducedMotion(false));
+		release(context);
+		context.setScreen(() -> null);
+		size(context, 1920, 1080, 3);
 	}
 
 	/** Key frames of the motion at other window sizes: nothing clips mid-animation. */
@@ -3482,6 +3682,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				spacing(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-menukit-only"))) { // the menu kit (docs/design/menus.md)
+				menuKit(context);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-motion-only"))) { // quick iteration on the showcase
 				motion(context, sp);
 				motionSizes(context);
@@ -3661,6 +3865,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			matrix(context, 2560, 1440, 3);
 			matrix(context, 3440, 1440, 3);
 			matrix(context, 854, 480, 2);
+			menuKit(context);
 			spacing(context, sp);
 			size(context, 1920, 1080, 3);
 			longLore(context, sp);

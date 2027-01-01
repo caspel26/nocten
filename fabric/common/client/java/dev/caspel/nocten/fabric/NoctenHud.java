@@ -44,11 +44,14 @@ final class NoctenHud {
 	 * GUI units per gu. Automatic: the screen is 360 gu tall. Settings > HUD > Size fixes it at 2, 3 or 4 physical pixels
 	 * per gu instead (never larger than the screen allows); the bottom group then stays anchored to the bottom edge.
 	 */
-	static double unit(GuiGraphicsExtractor g) {
+	static double unit(GuiGraphicsExtractor g) { return unit(g.guiHeight()); }
+
+	/** {@link #unit(GuiGraphicsExtractor)} for a screen {@code guiHeight} GUI units tall (menus convert with it, MenuSpace). */
+	static double unit(int guiHeight) {
 		int size = NoctenState.settings().active().features().size();
-		double auto = g.guiHeight() / 360.0;
+		double auto = guiHeight / 360.0;
 		if (size == 0) return auto;
-		return Math.min(size / (double) Minecraft.getInstance().getWindow().getGuiScale(), g.guiHeight() / 320.0);
+		return Math.min(size / (double) Minecraft.getInstance().getWindow().getGuiScale(), guiHeight / 320.0);
 	}
 
 	/** Vertical shift (GUI units) that keeps bottom-anchored HUD parts on the bottom edge when the size is fixed. */
