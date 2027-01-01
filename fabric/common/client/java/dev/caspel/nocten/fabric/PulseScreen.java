@@ -7,20 +7,26 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Pulse in the layout of ui/06-pulse.png: a header line, a thread with one peak per Nocten release (the running one
- * lit), the focused release described underneath, and its changes listed below. The text comes from the changelog
- * bundled in the mod; nothing is fetched or sent. Opening Pulse marks the running version as seen.
- * Left/Right move between releases, Esc goes back.
+ * Pulse (spec 6.5): what changed in the installed Nocten, from the changelog bundled in the mod; nothing is fetched or
+ * sent. The installed version once in the header, the changes grouped under New, Improved and Fixed (empty groups left
+ * out), one sentence each with a link to where the feature lives. Earlier releases follow under their own heading.
+ * Opening Pulse marks the running version as seen. The list scrolls; Esc goes back.
  */
 public final class PulseScreen extends Canvas {
-	private final List<String> versions;
-	private int focus;
-	private Ui.Rect backBox, prevBox, nextBox;
+	private static final float LEAD = 10, GAP = 5, HEAD = 18;
+	private final Sheet sheet = new Sheet();
+	private Ui.Rect backBox;
+
+	/** One laid-out line of the list: a heading, or a change (its wrapped lines and its link). */
+	private record Item(String heading, boolean release, List<String> lines, String link, float y, float h) {}
+
+	private final List<Item> items = new ArrayList<>();
+	private final List<Ui.Rect> linkBoxes = new ArrayList<>();
+	private final List<String> linkTargets = new ArrayList<>();
+	private float laidWidth = -1, contentH;
 
 	public PulseScreen(Screen parent) {
 		super("Nocten Pulse", parent);
-		versions = new ArrayList<>(Pulse.changelog().keySet());
-		focus = Math.max(0, versions.indexOf(Pulse.release()));
 		Pulse.markSeen();
 	}
 
@@ -28,106 +34,125 @@ public final class PulseScreen extends Canvas {
 	protected boolean ownEntrance() { return true; }
 
 	@Override
-	protected void paint(GuiGraphicsExtractor g) {
-		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * veilIn()));
-		Map<String, List<String>> log = Pulse.changelog();
-		float left = Math.max(40, (W - 560) / 2), right = W - left;
-		// the page is as tall as its content (spec 1: no full-window panels), up to the window
-		int nv = versions.size();
-		List<String> focusLines = nv == 0 ? List.of() : log.get(versions.get(Math.clamp(focus, 0, nv - 1)));
-		float total = 0;
-		for (String l : focusLines) total += Ui.wrap(l, Ui.STRONG, 1f, right - left - 13).size() * 10.5f * Ui.legible(1f) + 4.5f;
-		float bottom = Math.min(H - 8, Math.max(200, (nv >= 3 ? 123 : 66) + 27 + 24 + total + 8 + 30));
-		float hp = enterGroup(g, GROUP_HEADER);
-		Ui.page(g, "Pulse", left, right, bottom);
-		float tw = Ui.section(g, "What's new", left, 43);
-		float x = left + tw + 10;
-		x += Ui.text(g, "Nocten " + Pulse.version(), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
-		leave(g, hp);
-		// The thread: one peak per release, oldest on the left; the running release is the tall one. Drawn at once.
-		float base = 123, top = 64;
-		int n = versions.size();
-		float np = enterGroup(g, GROUP_NAV);
-		String note = "Read from the mod, never online";
-		float noteW = Ui.width(note, Ui.STRONG, Ui.BODY);
-		if (x + noteW <= right) Ui.textRight(g, note, right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		else if (n < 3) Ui.text(g, Ui.fitLabel(note, Ui.STRONG, Ui.BODY, right - left), left, 58, Ui.BODY, Ui.dim(), Ui.STRONG);
-		else if (right - x >= 48) Ui.textRight(g, Ui.fitLabel(note, Ui.STRONG, Ui.BODY, right - x), right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
-		if (n >= 3) {
-			float[] px = new float[n], py = new float[n];
-			for (int i = 0; i < n; i++) {
-				px[i] = n == 1 ? (left + right) / 2 : right - 40 - (right - left - 80) * i / (float) (n - 1);
-				boolean running = versions.get(i).equals(Pulse.release());
-				py[i] = running ? top : base - (base - top) * 0.55f;
-			}
-			for (float sx = left; sx <= right; sx += 0.5f) {
-				float y = base;
-				for (int i = 0; i < n; i++) {
-					float d = (sx - px[i]) / 9f;
-					y = Math.min(y, base - (base - py[i]) * (float) Math.exp(-d * d));
-				}
-				Ui.rect(g, sx, y, Ui.hair(g, 0.5f), Ui.THREAD, Ui.solid(Ui.thread()));
-			}
-			for (int i = 0; i < n; i++) {
-				Ui.timelineNode(g, px[i], py[i], i == focus);
-				Ui.textCenter(g, versions.get(i), px[i], base + 9, 1f, i == focus ? Ui.ink() : Ui.dim(), Ui.STRONG);
-			}
-		} else base = x + noteW <= right ? 56 : 66;
-		if (n == 0) Ui.textCenter(g, "No changelog in this build", (left + right) / 2, base + 9, 1f, Ui.dim(), Ui.STRONG);
-		leave(g, np);
+	protected void backdrop(GuiGraphicsExtractor g) { Ui.veil(g, W, H, Ui.veilAlpha()); }
 
-		// The focused release.
-		float fy = base + 27;
-		float fp = enterGroup(g, GROUP_CONTENT);
-		if (n > 1) {
-			prevBox = new Ui.Rect(left - 3, fy - 3, 16, 14);
-			nextBox = new Ui.Rect(left + 16, fy - 3, 16, 14);
-			Ui.quietFill(g, prevBox, focus < n - 1 && prevBox.hit(mx, my), pressed(prevBox));
-			Ui.quietFill(g, nextBox, focus > 0 && nextBox.hit(mx, my), pressed(nextBox));
-			Ui.text(g, "←", left, fy, 1f, focus < n - 1 ? Ui.link() : Ui.faint(), Ui.STRONG);
-			Ui.text(g, "→", left + 19, fy, 1f, focus > 0 ? Ui.link() : Ui.faint(), Ui.STRONG);
+	/** Test hook: the headings and change sentences in order, as laid out (after the first frame). */
+	public List<String> lines() {
+		List<String> out = new ArrayList<>();
+		for (Item i : items) out.add(i.heading() != null ? i.heading() : String.join(" ", i.lines()));
+		return out;
+	}
+
+	/** Wraps the changelog for a list {@code width} wide; only when the width changes (no per-frame allocation). */
+	private void layoutItems(float width) {
+		if (width == laidWidth) return;
+		laidWidth = width;
+		items.clear();
+		float y = 0;
+		Map<String, List<Pulse.Change>> log = Pulse.changes();
+		boolean first = true;
+		for (var e : log.entrySet()) {
+			boolean running = e.getKey().equals(Pulse.release());
+			if (!first || !running) { // the installed release needs no heading: the header names it
+				if (!first) y += 6;
+				items.add(new Item((running ? "Nocten " + Pulse.version() : "Nocten " + e.getKey()), true, List.of(), null, y, HEAD));
+				y += HEAD;
+			}
+			first = false;
+			String group = null;
+			for (Pulse.Change c : e.getValue()) {
+				if (!c.group().equals(group)) {
+					group = c.group();
+					items.add(new Item(group, false, List.of(), null, y, HEAD));
+					y += HEAD;
+				}
+				float linkW = c.link() == null ? 0 : Ui.width(c.link() + " →", Ui.STRONG, Ui.CAPTION) + 12;
+				List<String> lines = Ui.wrap(c.text(), Ui.STRONG, Ui.TEXT_BODY, width - linkW);
+				float h = lines.size() * LEAD + GAP;
+				items.add(new Item(null, false, lines, c.link(), y, h));
+				y += h;
+			}
 		}
-		List<String> lines = n == 0 ? List.of() : log.get(versions.get(focus));
-		if (n > 0) {
-			float fx = n == 1 ? left : left + 40;
-			boolean running = versions.get(focus).equals(Pulse.release());
-			fx += Ui.section(g, "Nocten " + (running ? Pulse.version() : versions.get(focus)), fx, fy - 1) + Ui.PAD;
-			fx += Ui.text(g, lines.size() + (lines.size() == 1 ? " change" : " changes"), fx, fy, 1f, Ui.ink(), Ui.STRONG) + 8;
-			if (running) Ui.text(g, "Installed", fx, fy, 1f, Ui.dim(), Ui.STRONG);
-		}
-		Ui.hairline(g, left, fy + 17, right - left);
-		// the changes scroll between the header and the footer (Back)
-		float listTop = fy + 24, footer = bottom - 22, listH = Math.max(20, footer - 8 - listTop);
-		Scroll sc = area();
-		float off = sc.begin(this, g, left, listTop, right - left, listH, total, 15);
-		float ly = listTop - off;
-		for (String l : lines) {
-			float next = Ui.paragraph(g, l, left, ly, 1f, right - left - 13, 10.5f, Ui.ink(), Ui.STRONG) + 4.5f;
-			ly = next;
+		contentH = y;
+	}
+
+	@Override
+	protected void paint(GuiGraphicsExtractor g) {
+		if (!backdropDrawn) backdrop(g);
+		backdropDrawn = false;
+		float maxW = 440, inner = Math.min(maxW, W - 2 * margin()) - 2 * Sheet.P - 8;
+		layoutItems(inner);
+		float body = Math.max(90, (items.isEmpty() ? 30 : contentH) + 8);
+		sheet.layout(W, H, margin(), maxW, body, true);
+		float hp = enterGroup(g, GROUP_HEADER);
+		sheet.draw(g, "What's new");
+		sheet.headerRight(g, "Nocten " + Pulse.version());
+		sheet.headerRule(g);
+		leave(g, hp);
+		float cp = enterGroup(g, GROUP_CONTENT);
+		float left = sheet.left, right = sheet.right, top = sheet.bodyTop, h = sheet.bodyHeight() - 4;
+		linkBoxes.clear();
+		linkTargets.clear();
+		if (items.isEmpty()) Ui.text(g, "This build has no changelog.", left, Ui.capTop(top + 8, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.dim(), Ui.STRONG);
+		Scroll sc = scrollArea("changes");
+		float off = sc.begin(this, g, left, top, right - left, h, contentH, 16);
+		for (Item it : items) {
+			float y = top + it.y() - off;
+			if (y + it.h() < top - 20 || y > top + h + 20) continue;
+			if (it.heading() != null) {
+				if (it.release()) Sheet.heading(g, it.heading(), left, y + 8);
+				else Ui.text(g, it.heading(), left, Ui.capTop(y + 8, Ui.CAPTION), Ui.CAPTION, Ui.dim(), Ui.STRONG);
+				continue;
+			}
+			float ly = y;
+			for (String l : it.lines()) { Ui.text(g, l, left, Ui.capTop(ly + 5, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.ink(), Ui.STRONG); ly += LEAD; }
+			if (it.link() != null && reachable(it.link())) {
+				String s = it.link() + " →";
+				float lw = Ui.width(s, Ui.STRONG, Ui.CAPTION);
+				Ui.Rect b = new Ui.Rect(right - lw - 3, y - 1, lw + 6, 12);
+				boolean hot = b.hit(mx, my) && sc.visible(mx, my);
+				Ui.quietFill(g, b, hot, pressed(b));
+				Ui.textRight(g, s, right, Ui.capTop(y + 5, Ui.CAPTION), Ui.CAPTION, hot ? Ui.ink() : Ui.link(), Ui.STRONG);
+				linkBoxes.add(b);
+				linkTargets.add(it.link());
+			}
 		}
 		sc.end(g, Ui.surface());
-		backBox = Ui.backLink(g, left, footer, mx, my);
-		leave(g, fp);
+		sheet.footerRule(g);
+		backBox = sheet.back(g, mx, my);
+		sheet.footerNote(g, "Included with Nocten", right);
+		leave(g, cp);
+	}
+
+	/** Whether a change's link can open from here (HUD Studio and Waypoints need a world). */
+	private static boolean reachable(String link) {
+		boolean world = net.minecraft.client.Minecraft.getInstance().player != null;
+		return switch (link) {
+			case "Theme", "Prism", "Echo" -> true;
+			case "HUD Studio", "Waypoints" -> world;
+			default -> SettingsScreen.hasPage(link);
+		};
+	}
+
+	/** The screen a change links to (only asked for after {@link #reachable}). */
+	private Screen target(String link) {
+		return switch (link) {
+			case "Theme" -> new ThemeScreen(this);
+			case "Prism" -> new PrismScreen(this);
+			case "HUD Studio" -> new StudioScreen(this);
+			case "Waypoints" -> new WaypointsScreen(this);
+			case "Echo" -> new EchoScreen(this);
+			default -> new SettingsScreen(this).category(link);
+		};
 	}
 
 	@Override
 	protected boolean key(int key, int mods) {
-		if (area().key(key, Fx.millis())) return true;
-		return arrows(key);
-	}
-
-	/** One scroll area per release: each keeps its position while another is shown. */
-	private final java.util.Map<Integer, Scroll> areas = new java.util.HashMap<>();
-
-	private Scroll area() { return areas.computeIfAbsent(focus, i -> new Scroll()); }
-
-	private boolean arrows(int key) {
-		int n = versions.size();
+		Scroll sc = scrollArea("changes");
+		if (sc.key(key, Fx.millis())) return true;
 		switch (key) {
-			case 263 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
-			case 262 -> focus = Math.max(0, focus - 1);
-			case 265 -> area().list.wheel(1, 15, false, Fx.millis());
-			case 264 -> area().list.wheel(-1, 15, false, Fx.millis());
+			case 265 -> sc.list.wheel(1, 16, false, Fx.millis());
+			case 264 -> sc.list.wheel(-1, 16, false, Fx.millis());
 			default -> { return false; }
 		}
 		return true;
@@ -135,10 +160,13 @@ public final class PulseScreen extends Canvas {
 
 	@Override
 	protected boolean click(double x, double y, int button) {
-		int n = versions.size();
+		if (button != LEFT) return false;
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
-		if (prevBox != null && prevBox.hit(x, y)) { focus = Math.min(Math.max(0, n - 1), focus + 1); return true; }
-		if (nextBox != null && nextBox.hit(x, y)) { focus = Math.max(0, focus - 1); return true; }
+		Scroll sc = scrollArea("changes");
+		for (int i = 0; i < linkBoxes.size(); i++) if (linkBoxes.get(i).hit(x, y) && sc.visible(x, y)) {
+			if (reachable(linkTargets.get(i))) { Fx.sound(Fx.Sound.CLICK); open(target(linkTargets.get(i))); }
+			return true;
+		}
 		return false;
 	}
 }

@@ -20,6 +20,28 @@ class WidgetOffsetsTest {
 		assertEquals(WidgetOffsets.LIMIT, w.get("compass").dx());
 	}
 
+	@Test void snapshotRestoresTheEntryStateAndDropsHistory() {
+		WidgetOffsets w = new WidgetOffsets();
+		w.set("compass", 4, 4, 0);
+		var entry = w.snapshot();
+		assertFalse(w.differs(entry));
+		w.set("compass", 10, 0, 0);
+		w.set("clock", -3, 2, 0);
+		assertTrue(w.differs(entry));
+		w.beginGroup();
+		w.set("clock", 0, 9, 0);
+		w.restore(entry);
+		assertFalse(w.differs(entry));
+		assertEquals(new WidgetOffsets.Offset(4, 4), w.get("compass"));
+		assertEquals(WidgetOffsets.Offset.ZERO, w.get("clock"));
+		assertFalse(w.inGroup());
+		assertFalse(w.undo(), "Discard leaves nothing to undo");
+		// moving back to the entry value by hand counts as clean again
+		w.set("clock", 1, 1, 0);
+		w.reset("clock");
+		assertFalse(w.differs(entry));
+	}
+
 	@Test void aDragIsOneUndoStep() {
 		WidgetOffsets w = new WidgetOffsets();
 		w.set("compass", 5, 5, 0);

@@ -16,6 +16,10 @@ import java.util.Map;
  */
 final class Pulse {
 	private static Map<String, List<String>> log;
+	private static Map<String, List<Change>> grouped;
+
+	/** One change of a release: its group (New, Improved, Fixed), the sentence, and where it lives (or null). */
+	record Change(String group, String text, String link) {}
 
 	private Pulse() {}
 
@@ -30,19 +34,37 @@ final class Pulse {
 		return dash > 0 ? v.substring(0, dash) : v;
 	}
 
-	/** Releases newest first, each with its lines. */
+	/** Releases newest first, each with its lines (the sentences only). */
 	static Map<String, List<String>> changelog() {
 		if (log != null) return log;
 		log = new LinkedHashMap<>();
+		for (var e : changes().entrySet()) {
+			List<String> lines = new ArrayList<>();
+			for (Change c : e.getValue()) lines.add(c.text());
+			log.put(e.getKey(), lines);
+		}
+		return log;
+	}
+
+	/** Releases newest first, each with its changes in file order (grouped by the "### Group" headings). */
+	static Map<String, List<Change>> changes() {
+		if (grouped != null) return grouped;
+		grouped = new LinkedHashMap<>();
 		try (var in = Pulse.class.getResourceAsStream("/assets/nocten/pulse/changelog.txt")) {
-			if (in == null) return log;
-			String cur = null;
+			if (in == null) return grouped;
+			String cur = null, group = "New";
 			for (String line : new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).lines().toList()) {
-				if (line.startsWith("## ")) { cur = line.substring(3).strip(); log.put(cur, new ArrayList<>()); }
-				else if (cur != null && line.startsWith("- ")) log.get(cur).add(line.substring(2).strip());
+				if (line.startsWith("### ")) group = line.substring(4).strip();
+				else if (line.startsWith("## ")) { cur = line.substring(3).strip(); group = "New"; grouped.put(cur, new ArrayList<>()); }
+				else if (cur != null && line.startsWith("- ")) {
+					String t = line.substring(2).strip(), link = null;
+					int arrow = t.lastIndexOf(" → ");
+					if (arrow > 0) { link = t.substring(arrow + 3).strip(); t = t.substring(0, arrow).strip(); }
+					grouped.get(cur).add(new Change(group, t, link));
+				}
 			}
 		} catch (IOException ignored) { /* an empty Pulse is honest */ }
-		return log;
+		return grouped;
 	}
 
 	static List<String> current() { return changelog().getOrDefault(release(), List.of()); }

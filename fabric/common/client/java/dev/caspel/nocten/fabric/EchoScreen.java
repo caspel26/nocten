@@ -2,40 +2,63 @@ package dev.caspel.nocten.fabric;
 
 import dev.caspel.nocten.core.EchoSessions;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
- * Echo in the layout of ui/06-pulse.png: your recent play sessions on a thread, the
- * focused one described underneath, and the list below. Stored in config/nocten-echo.properties, never sent anywhere.
- * Left/Right move along the thread; C (or Clear) clears the history, with Undo.
+ * Echo (spec 6.6): your recent play sessions, newest first, grouped by day. Each row is a session as it was recorded:
+ * the world or server, where it was played, when it started and how long it lasted ({@code 42 s}, {@code 12 min},
+ * {@code 1 h 05}). The selected session unfolds in place with the server's address, the profile and the exact duration;
+ * a server session can be rejoined through Minecraft's own connection screen when you are not in a world. Clear history
+ * asks nothing and offers Undo. Stored in config/nocten-echo.properties, never sent anywhere.
  */
 public final class EchoScreen extends Canvas {
-	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone(ZoneId.systemDefault());
-	private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
-	/** Sessions on the timeline; the list below scrolls through all of them. */
-	private static final int SHOWN = 12;
+	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH);
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
+	private static final float ROW = 18, OPEN = 30, HEAD = 18;
+	private final Sheet sheet = new Sheet();
 	private int focus;
-	private Ui.Rect clearBox, backBox;
-	private final java.util.List<Ui.Rect> rows = new java.util.ArrayList<>();
-	private final float[] nodes = new float[SHOWN];
-	private static final float ROW = 15;
+	private Ui.Rect clearBox, backBox, rejoinBox;
+	private final List<Ui.Rect> rows = new ArrayList<>();
+	/** The laid-out list: for each entry either a day heading (session -1) or a session index, and its y. */
+	private final List<String> headings = new ArrayList<>();
+	private final List<int[]> entries = new ArrayList<>();
+	private int laidCount = -1;
+	private long laidFirst, laidDay;
+	private String countLabel = "";
 
 	public EchoScreen() { this(null); }
 
 	public EchoScreen(Screen parent) { super("Nocten Echo", parent); }
 
-	private static boolean local(EchoSessions.Session e) { return e.address() == null && "Singleplayer".equals(e.label()); }
-	private static long start(EchoSessions.Session e) { return e.startedAt(); }
-	private static final float AXIS = 79;
+	/** Test hooks: the selected session, the day headings as laid out, and the centre of the Clear history button. */
+	public int selected() { return focus; }
+	public List<String> days() { return List.copyOf(headings); }
+	public float[] clearPoint() { return clearBox == null ? null : new float[] {clearBox.x() + clearBox.w() / 2, clearBox.y() + clearBox.h() / 2}; }
 
-	private static String duration(EchoSessions.Session e) {
-		long min = Math.max(0, e.durationMs() / 60000);
-		return min < 1 ? "under a minute" : min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
+	private static boolean local(EchoSessions.Session e) { return e.address() == null && "Singleplayer".equals(e.label()); }
+
+	/** {@code 42 s}, {@code 12 min}, {@code 1 h 05} (spec 6.6). */
+	static String duration(long ms) {
+		long s = Math.max(0, ms / 1000);
+		if (s < 60) return s + " s";
+		long min = s / 60;
+		if (min < 60) return min + " min";
+		return (min / 60) + " h " + String.format(Locale.ROOT, "%02d", min % 60);
+	}
+
+	/** The exact length, for the unfolded row: {@code 12 min 4 s}. */
+	private static String exact(long ms) {
+		long s = Math.max(0, ms / 1000), h = s / 3600, m = s % 3600 / 60, sec = s % 60;
+		if (h > 0) return h + " h " + m + " min";
+		return m > 0 ? m + " min " + sec + " s" : sec + " s";
 	}
 
 	/** Clears the history with an Undo toast (Ctrl+Z or a click), so one key press is never final. */
@@ -43,6 +66,7 @@ public final class EchoScreen extends Canvas {
 		var before = List.copyOf(NoctenState.echo());
 		if (before.isEmpty()) return;
 		NoctenState.echoClear();
+		Fx.sound(Fx.Sound.OFF);
 		toast("History cleared", () -> NoctenState.echoRestore(before));
 	}
 
@@ -50,145 +74,169 @@ public final class EchoScreen extends Canvas {
 	protected boolean ownEntrance() { return true; }
 
 	@Override
-	protected void paint(GuiGraphicsExtractor g) {
-		var c = Ui.colors();
-		Ui.veil(g, W, H, (int) (Ui.veilAlpha() * veilIn()));
-		List<EchoSessions.Session> list = NoctenState.echo();
-		int all = list.size(), n = Math.min(SHOWN, all);
-		focus = Math.clamp(focus, 0, Math.max(0, all - 1));
-		float left = Math.max(40, (W - 560) / 2), right = W - left;
-		float bottom = Math.min(H - 8, Math.max(200, 137 + Math.max(1, all) * ROW + 8 + 30)); // as tall as its content
-		float hp = enterGroup(g, GROUP_HEADER);
-		Ui.page(g, "Echo", left, right, bottom);
-		float tw = Ui.section(g, n == 0 ? "No sessions yet" : "Last sessions", left, 43);
-		float x = left + tw + 10;
-		if (!list.isEmpty()) {
-			x += Ui.text(g, list.size() + (list.size() == 1 ? " session" : " sessions"), x, 45, 1f, Ui.dim(), Ui.STRONG) + 10;
-			float cw = Ui.width("Clear", Ui.STRONG, Ui.BODY);
-			clearBox = new Ui.Rect(x - 3, 41, cw + 11 + Ui.width("C", Ui.STRONG, Ui.BODY), 14);
-			Ui.actionLink(g, "Clear", x, 45.6f, Ui.BODY, clearBox.hit(mx, my));
-			Ui.keycap(g, x + cw + 5, 45.6f, "C", null);
-		} else clearBox = null;
-		if (W > 470) Ui.textRight(g, "Kept on this computer only", right, 45.6f, Ui.BODY, Ui.dim(), Ui.STRONG);
+	protected void backdrop(GuiGraphicsExtractor g) { Ui.veil(g, W, H, Ui.veilAlpha()); }
 
-		long now = System.currentTimeMillis();
-		long age = n == 0 ? 0 : Math.max(0, now - start(list.get(n - 1)));
-		// the axis spans the sessions shown (at least 10 minutes), so recent ones do not crowd its right end
-		long span = Math.max(600_000L, age + age / 10);
-		long from = now - span, longest = 1;
-		float width = right - left;
+	/** Groups the sessions by local day; only when the list or the day changes. */
+	private float layoutList(List<EchoSessions.Session> list) {
+		long today = LocalDate.now().toEpochDay();
+		long first = list.isEmpty() ? 0 : list.get(0).startedAt();
+		if (list.size() != laidCount || first != laidFirst || today != laidDay) {
+			laidCount = list.size();
+			laidFirst = first;
+			laidDay = today;
+			headings.clear();
+			entries.clear();
+			long day = Long.MIN_VALUE;
+			for (int i = 0; i < list.size(); i++) {
+				LocalDate d = Instant.ofEpochMilli(list.get(i).startedAt()).atZone(ZoneId.systemDefault()).toLocalDate();
+				if (d.toEpochDay() != day) {
+					day = d.toEpochDay();
+					headings.add(day == today ? "Today" : day == today - 1 ? "Yesterday" : DAY.format(d));
+					entries.add(new int[] {-1, headings.size() - 1});
+				}
+				entries.add(new int[] {i, 0});
+			}
+			countLabel = list.isEmpty() ? "" : list.size() + (list.size() == 1 ? " session" : " sessions");
+		}
+		float h = 0;
+		for (int[] e : entries) h += e[0] < 0 ? HEAD : e[0] == focus ? OPEN : ROW;
+		return h;
+	}
+
+	@Override
+	protected void paint(GuiGraphicsExtractor g) {
+		if (!backdropDrawn) backdrop(g);
+		backdropDrawn = false;
+		List<EchoSessions.Session> list = NoctenState.echo();
+		focus = Math.clamp(focus, 0, Math.max(0, list.size() - 1));
+		float contentH = layoutList(list);
+		sheet.layout(W, H, margin(), 480, Math.max(84, contentH + 6), true);
+		float hp = enterGroup(g, GROUP_HEADER);
+		sheet.draw(g, "Echo");
+		if (!countLabel.isEmpty()) sheet.headerRight(g, countLabel);
+		sheet.headerRule(g);
 		leave(g, hp);
-		float np = enterGroup(g, GROUP_NAV);
-		Ui.rect(g, left, AXIS - Ui.hair(g, 0.5f) / 2, width, Ui.hair(g, 0.5f), HudExtras.threadInk(Ui.link()));
-		// Reserve a node diameter for near-simultaneous joins, keeping the newest at its true time.
-		float step = Math.min(13, width / SHOWN);
-		for (int i = 0; i < n; i++) {
-			var e = list.get(i);
-			longest = Math.max(longest, e.durationMs());
-			float x0 = left + width * ((start(e) - from) / (float) span);
-			nodes[i] = Math.clamp(x0, left + step * (n - i - 1), i == 0 ? right : nodes[i - 1] - step);
-			Ui.timelineNode(g, nodes[i], AXIS, i == focus);
-		}
-		for (int i = n; i < all; i++) longest = Math.max(longest, list.get(i).durationMs());
-		Ui.text(g, (span < 86400000L ? WHEN : DAY).format(Instant.ofEpochMilli(from)), left, 89, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.textRight(g, "Now", right, 89, Ui.BODY, Ui.dim(), Ui.STRONG);
-		if (n == 0) Ui.paragraph(g, "Sessions appear here after you leave a world or server.", left, 118, 1, width, 12, Ui.WHITE, Ui.STRONG);
-		boolean wide = width >= 360;
-		leave(g, np);
 		float cp = enterGroup(g, GROUP_CONTENT);
-		if (n > 0) {
-			var entry = list.get(focus);
-			Ui.card(g, left - 4, 102, width + 8, 30, false);
-			// quiet chips (facts, not buttons), right-aligned on the card by their real widths
-			if (local(entry)) {
-				localIcon(g, left + 4, 107, 20, true);
-				Ui.section(g, "Local world", left + 30, 112);
-				float sw = Ui.chipWidth("Singleplayer", 82, "world");
-				Ui.chip(g, "Singleplayer", right - sw, 117, 82, false, "world");
-			} else {
-				ServerCards cards = serverCards();
-				String address = cards.address(entry);
-				String profile = entry.profile() == null ? cards.profile(address) : SettingsScreen.cap(entry.profile());
-				float pw = Ui.chipWidth(profile, 84, "shift"), lw = wide ? Ui.chipWidth(cards.last(address), 124, "clock") : 0;
-				cards.identity(g, address, left + 4, 107, width - pw - (wide ? lw + 6 : 0) - 8);
-				if (wide) Ui.chip(g, cards.last(address), right - pw - 6 - lw, 117, 124, false, "clock");
-				Ui.chip(g, profile, right - pw, 117, 84, false, "shift");
-			}
-		}
-		float bar = wide ? Math.min(86, width * 0.16f) : 0;
-		float durationEnd = right - (wide ? bar + 12 : 0);
-		float dateEnd = durationEnd - 72;
-		float footer = bottom - 22, listTop = 137, listH = Math.max(ROW, footer - 8 - listTop);
-		Scroll sc = scrollArea("sessions");
-		if (keyboard) sc.reveal(focus * ROW, (focus + 1) * ROW);
-		float off = sc.begin(this, g, left - 5, listTop, width + 10, listH, all * ROW, ROW);
+		float left = sheet.left, right = sheet.right, top = sheet.bodyTop, h = sheet.bodyHeight() - 2;
 		rows.clear();
-		for (int i = 0; i < all; i++) {
-			var e = list.get(i);
-			float cy = listTop + ROW / 2 + i * ROW - off;
-			if (cy < listTop - ROW || cy > listTop + listH + ROW) { rows.add(null); continue; }
-			boolean on = i == focus;
-			Ui.Rect rr = new Ui.Rect(left - 5, cy - 7.5f, width + 10, 15);
-			rows.add(rr);
-			// the focused session: the thread bar and ink; hover: the faint fill
-			boolean hot = rr.hit(mx, my) && sc.visible(mx, my);
-			Ui.hoverFill(g, left - 4, cy - 7, width + 8, 14, on && keyboard ? 1 : hot ? 1 : 0);
-			if (on) Ui.selectBar(g, left - 4, cy, 1);
-			boolean local = local(e);
-			float nameEnd = dateEnd - (wide ? 137 : 73);
-			String name = local ? "Local world" : serverCards().names.getOrDefault(serverCards().address(e), e.label());
-			if (local) localIcon(g, left + 1, cy - 5, 10, on);
-			else serverCards().icon(g, serverCards().address(e), left + 1, cy - 5, 10);
-			Ui.text(g, Ui.fitLabel(name, Ui.STRONG, Ui.BODY, nameEnd - left - 16),
-					left + 16, cy - 4, Ui.BODY, on ? Ui.ink() : Ui.dim(), Ui.STRONG);
-			if (wide) {
-				String badge = local ? "Singleplayer" : e.profile() == null ? "Server" : SettingsScreen.cap(e.profile());
-				Ui.text(g, Ui.fitLabel(badge, Ui.STRONG, Ui.SMALL, 66), nameEnd + 5, cy - 3.6f, Ui.SMALL, Ui.dim(), Ui.STRONG);
-				Ui.rect(g, right - bar, cy - 1, bar, 2, Ui.alpha(42, Ui.thread()));
-				Ui.rect(g, right - bar, cy - 1, Math.max(1, bar * e.durationMs() / longest), 2, on ? Ui.ink() : Ui.link());
+		rejoinBox = null;
+		if (list.isEmpty()) {
+			Ui.text(g, "Your next session will appear here.", left, Ui.capTop(top + 10, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.ink(), Ui.STRONG);
+			Ui.text(g, "Echo records each world or server you play, on this computer only.", left, Ui.capTop(top + 24, Ui.CAPTION), Ui.CAPTION, Ui.dim(), Ui.STRONG);
+		}
+		Scroll sc = scrollArea("sessions");
+		if (keyboard) {
+			float fy = 0;
+			for (int[] e : entries) { if (e[0] == focus) { sc.reveal(fy, fy + OPEN); break; } fy += e[0] < 0 ? HEAD : ROW; }
+		}
+		float off = sc.begin(this, g, left - 4, top, right - left + 8, h, contentH, ROW);
+		boolean wide = right - left >= 360;
+		float durEnd = right - 2, timeEnd = durEnd - 52, kindX = timeEnd - 118;
+		float y = top - off;
+		for (int[] e : entries) {
+			if (e[0] < 0) {
+				if (y > top - HEAD && y < top + h) Ui.text(g, headings.get(e[1]), left, Ui.capTop(y + HEAD / 2 + 1, Ui.CAPTION), Ui.CAPTION, Ui.dim(), Ui.STRONG);
+				y += HEAD;
+				continue;
 			}
-			Ui.textRight(g, WHEN.format(Instant.ofEpochMilli(start(e))), dateEnd, cy - 4, Ui.BODY, Ui.dim(), Ui.STRONG);
-			Ui.textRight(g, duration(e), durationEnd, cy - 4, Ui.BODY, on ? Ui.link() : Ui.ink(), Ui.STRONG);
+			int i = e[0];
+			boolean on = i == focus;
+			float rh = on ? OPEN : ROW;
+			Ui.Rect rr = new Ui.Rect(left - 4, y + 1, right - left + 8, rh - 2);
+			while (rows.size() <= i) rows.add(null);
+			rows.set(i, rr);
+			if (y + rh < top - 4 || y > top + h + 4) { y += rh; continue; }
+			var s = list.get(i);
+			boolean hot = rr.hit(mx, my) && sc.visible(mx, my);
+			Ui.hoverFill(g, rr.x(), rr.y(), rr.w(), rr.h(), pressed(rr) ? 1.6f : hot || on && keyboard ? 1 : 0);
+			if (on) Ui.selectBar(g, left - 3, y + ROW / 2, 1);
+			ring(g, "row", rr, on);
+			float cy = y + ROW / 2;
+			boolean isLocal = local(s);
+			String address = isLocal ? null : serverCards().address(s);
+			String name = isLocal ? "Local world" : serverCards().names.getOrDefault(address, s.label());
+			if (isLocal) Ui.glyph(g, "world", left + 1, cy, 9, on ? 1 : 0, true);
+			else serverCards().icon(g, address, left + 1, cy - 4.5f, 9);
+			float nameEnd = wide ? kindX - 8 : timeEnd - 8;
+			Ui.text(g, Ui.fitLabel(name, Ui.TITLE, Ui.TEXT_BODY, nameEnd - left - 16), left + 16, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, on ? Ui.ink() : Ui.dim(), Ui.TITLE);
+			if (wide) Ui.text(g, isLocal ? "Singleplayer" : "Server", kindX, Ui.capTop(cy, Ui.CAPTION), Ui.CAPTION, Ui.dim(), Ui.STRONG);
+			Ui.textRight(g, TIME.format(Instant.ofEpochMilli(s.startedAt())), timeEnd, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.dim(), Ui.STRONG);
+			Ui.textRight(g, duration(s.durationMs()), durEnd, Ui.capTop(cy, Ui.TEXT_BODY), Ui.TEXT_BODY, Ui.ink(), Ui.STRONG);
+			if (on) { // the unfolded line: where, with which profile, and for exactly how long
+				float dy = y + ROW + 4;
+				StringBuilder d = new StringBuilder();
+				if (!isLocal) { if (serverCards().names.containsKey(address) && !address.equals(name)) d.append(address); else d.append("Server"); }
+				else d.append("Singleplayer");
+				if (s.profile() != null) d.append(" · ").append(SettingsScreen.cap(s.profile()));
+				d.append(" · ").append(TIME.format(Instant.ofEpochMilli(s.startedAt()))).append(" to ").append(TIME.format(Instant.ofEpochMilli(s.endedAt())))
+					.append(" · ").append(exact(s.durationMs()));
+				float dw = right - left - 16;
+				if (!isLocal && canRejoin(address)) {
+					float rw = Ui.width("Rejoin", Ui.STRONG, Ui.CAPTION);
+					rejoinBox = new Ui.Rect(durEnd - rw - 3, dy - 6, rw + 6, 12);
+					boolean rh2 = rejoinBox.hit(mx, my) && sc.visible(mx, my);
+					Ui.quietFill(g, rejoinBox, rh2, pressed(rejoinBox));
+					Ui.textRight(g, "Rejoin", durEnd, Ui.capTop(dy, Ui.CAPTION), Ui.CAPTION, rh2 ? Ui.ink() : Ui.link(), Ui.STRONG);
+					dw -= rw + 12;
+				}
+				Ui.text(g, Ui.fitLabel(d.toString(), Ui.STRONG, Ui.CAPTION, dw), left + 16, Ui.capTop(dy, Ui.CAPTION), Ui.CAPTION, Ui.dim(), Ui.STRONG);
+				narrateFocus(name + ", " + duration(s.durationMs()));
+			}
+			y += rh;
 		}
 		sc.end(g, Ui.surface());
-		backBox = Ui.backLink(g, left, footer, mx, my);
+		sheet.footerRule(g);
+		backBox = sheet.back(g, mx, my);
+		ring(g, "back", backBox, false);
+		clearBox = list.isEmpty() ? null : sheet.button(g, "Clear history", right, false, true, mx, my, clearBox != null && pressed(clearBox));
 		leave(g, cp);
 	}
 
-	/** A local world's icon in the same glass frame as a server's favicon, the globe line icon inside. */
-	private static void localIcon(GuiGraphicsExtractor g, float x, float y, int size, boolean lit) {
-		Ui.glassShape(g, x - 1, y - 1, size + 2, size + 2, Ui.solid(Ui.glassFill()), Ui.separator());
-		float inner = size * 0.8f;
-		Ui.glyph(g, "world", x + (size - inner) / 2, y + size / 2f, inner, lit ? 1 : 0, true);
+	/** A server session can be rejoined from outside a world, when its address is a valid one. */
+	private static boolean canRejoin(String address) {
+		return address != null && Minecraft.getInstance().level == null && net.minecraft.client.multiplayer.resolver.ServerAddress.isValidAddress(address);
+	}
+
+	/** Minecraft's normal connection flow (its connecting screen, its errors), returning here on failure. */
+	private void rejoin(EchoSessions.Session s) {
+		String address = serverCards().address(s);
+		if (!canRejoin(address)) return;
+		Minecraft mc = Minecraft.getInstance();
+		var data = new net.minecraft.client.multiplayer.ServerData(serverCards().names.getOrDefault(address, s.label()), address,
+			net.minecraft.client.multiplayer.ServerData.Type.OTHER);
+		Fx.sound(Fx.Sound.CLICK);
+		net.minecraft.client.gui.screens.ConnectScreen.startConnecting(this, mc, net.minecraft.client.multiplayer.resolver.ServerAddress.parseString(address), data, false, null);
 	}
 
 	@Override
 	protected boolean key(int key, int mods) {
-		int n = NoctenState.echo().size();
-		if (scrollArea("sessions").key(key, Fx.millis())) return true;
+		var list = NoctenState.echo();
+		int n = list.size();
+		if (ctrl(mods) && key == 'Z') { undoToast(); return true; }
 		switch (key) {
-			case 67 -> clear();
-			case 90 -> { if (ctrl(mods)) undoToast(); else return false; }
-			case 263, 264 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
-			case 262, 265 -> focus = Math.max(0, focus - 1);
-			default -> { return false; }
+			case 'C' -> clear();
+			case 265 -> focus = Math.max(0, focus - 1);
+			case 264 -> focus = Math.min(Math.max(0, n - 1), focus + 1);
+			case 268 -> focus = 0;
+			case 269 -> focus = Math.max(0, n - 1);
+			case 257, 335 -> { if (focus < n && !local(list.get(focus))) rejoin(list.get(focus)); }
+			default -> { return scrollArea("sessions").key(key, Fx.millis()); }
 		}
+		keyboard = true;
 		return true;
 	}
 
 	@Override
 	protected boolean click(double x, double y, int button) {
-		int n = NoctenState.echo().size();
+		if (button != LEFT) return false;
+		var list = NoctenState.echo();
 		if (clearBox != null && clearBox.hit(x, y)) { clear(); return true; }
 		if (backBox != null && backBox.hit(x, y)) { onClose(); return true; }
 		Scroll sc = scrollArea("sessions");
-		for (int i = 0; i < n; i++) {
-			Ui.Rect r = i < rows.size() ? rows.get(i) : null;
-			boolean row = r != null && r.hit(x, y) && sc.visible(x, y);
-			if (row || i < SHOWN && Math.abs(y - AXIS) <= 7 && Math.abs(x - nodes[i]) <= 6) {
-				focus = i;
-				return true;
-			}
+		if (rejoinBox != null && rejoinBox.hit(x, y) && sc.visible(x, y) && focus < list.size()) { rejoin(list.get(focus)); return true; }
+		for (int i = 0; i < Math.min(rows.size(), list.size()); i++) {
+			Ui.Rect r = rows.get(i);
+			if (r != null && r.hit(x, y) && sc.visible(x, y)) { focus = i; Fx.sound(Fx.Sound.CLICK); return true; }
 		}
 		return false;
 	}

@@ -555,7 +555,10 @@ public final class HubScreen extends Canvas {
 	 */
 	private void rail(GuiGraphicsExtractor g, float reveal) {
 		var c = Ui.colors();
-		int line = Ui.alpha(0xD8, Ui.thread()), under = Ui.alpha(Ui.light() ? 0x18 : 0x50, c.shadow());
+		// Paper (audit #38): the thread in the theme's deep brown at full strength with a pale halo, so it holds over a bright world
+		boolean paper = Ui.light();
+		int line = paper ? Ui.solid(Ui.accent()) : Ui.alpha(0xD8, Ui.thread()), under = paper ? Ui.alpha(0x90, Ui.lightPalette().card()) : Ui.alpha(0x50, c.shadow());
+		float lw = paper ? 1.3f : 1f;
 		// the rail bends into the hotbar thread, which the HUD draws in its own units: meet it where the HUD puts it
 		float bottom = H - MenuSpace.fromHud(12), r = 15, x0 = RAIL_X;
 		boolean travel = Fx.travel();
@@ -564,7 +567,7 @@ public final class HubScreen extends Canvas {
 		float vlen = (bottom - r) * Math.min(1, drawn / 0.75f);
 		if (exiting && travel) vlen *= 1 - (float) Ease.inCubic(exitP) * 0.7f;
 		Ui.rect(g, x0 - 0.7f, 0, 2.4f, vlen, under);
-		Ui.rect(g, x0, 0, 1, vlen, line);
+		Ui.rect(g, x0, 0, lw, vlen, line);
 		if (drawn < 0.75f || (exiting && travel && exitP > 0.05f)) { Fx.restore(prevA); return; }
 		float rest = travel ? (drawn - 0.75f) / 0.25f : 1;
 		// The bend as rotated strokes (audit #13), not 1-gu steps.
@@ -576,7 +579,7 @@ public final class HubScreen extends Canvas {
 			by[i] = (float) (bottom - r + r * Math.sin(a) + 0.5f);
 		}
 		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 2.4f, under);
-		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], 1f, line);
+		for (int i = 1; i <= n; i++) Ui.line(g, bx[i - 1], by[i - 1], bx[i], by[i], lw, line);
 		// Along the bottom, then ease up into the hotbar thread where it is already clearly drawn (x = -110 gu).
 		var lay = NoctenHud.layout(360, MenuSpace.toHud(W), NoctenState.settings().active()); // the hotbar's own spacing, in HUD gu
 		float jx = (float) (-110 * lay.scale()), cx = W / 2f, join = cx + MenuSpace.fromHud(jx), ease = 50;
@@ -592,8 +595,8 @@ public final class HubScreen extends Canvas {
 			float y = bottom + (target - bottom) * t + 0.5f;
 			float fade = !world && xx > join ? 1 - (xx - join) / 30f : 1;
 			if (px >= 0) {
-				Ui.line(g, px, py, xx, y, 2.4f, Ui.alpha(0x50 * fade / 255f, c.shadow()));
-				Ui.line(g, px, py, xx, y, 1f, Ui.alpha((0xD8 / 255f) * fade, c.structure()));
+				Ui.line(g, px, py, xx, y, 2.4f, Ui.alpha(((under >>> 24) / 255f) * fade, under));
+				Ui.line(g, px, py, xx, y, lw, Ui.alpha(((line >>> 24) / 255f) * fade, line));
 			}
 			px = xx;
 			py = y;

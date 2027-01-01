@@ -9,6 +9,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ThemeStyleTest {
+    @Test void contrastVerdictsAndMaterialOffsets() {
+        assertEquals("Clear", new ThemeStyle.Check("Text", 7.0).verdict());
+        assertEquals("Readable", new ThemeStyle.Check("Text", 6.99).verdict());
+        assertEquals("Readable", new ThemeStyle.Check("Text", 4.5).verdict());
+        assertEquals("Hard to read", new ThemeStyle.Check("Text", 4.49).verdict());
+        assertEquals("+60%", ThemeStyle.offset(160));
+        assertEquals("0%", ThemeStyle.offset(100));
+        assertEquals("\u221220%", ThemeStyle.offset(80));
+    }
+
     @Test void untouchedPresetKeepsExactColours() {
         for (Themes t : Themes.values()) {
             ThemeStyle s = ThemeStyle.of(t);

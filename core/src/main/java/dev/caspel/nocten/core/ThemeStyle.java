@@ -207,8 +207,20 @@ public record ThemeStyle(Themes base, List<ThemeStyle.Hsl> roles, Material mater
 
     /** One text role's measured contrast on a scene. */
     public record Check(String role, double ratio) {
-        public static final double AA_TEXT = 4.5;
+        public static final double AA_TEXT = 4.5, CLEAR = 7;
         public boolean passes() { return ratio >= AA_TEXT; }
+
+        /** The player-facing verdict (spec 6.3): Clear at 7:1 and above, Readable at 4.5:1, Hard to read below. */
+        public String verdict() { return ratio >= CLEAR ? "Clear" : ratio >= AA_TEXT ? "Readable" : "Hard to read"; }
+    }
+
+    /**
+     * A material multiplier (100 = the preset) as an offset from the preset (spec 6.3): 160 reads {@code +60%}, 100
+     * {@code 0%}, 80 {@code −20%} (a real minus sign).
+     */
+    public static String offset(int percent) {
+        int d = percent - 100;
+        return d == 0 ? "0%" : (d > 0 ? "+" : "\u2212") + Math.abs(d) + "%";
     }
 
     /**

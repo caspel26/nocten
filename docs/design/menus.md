@@ -270,3 +270,67 @@ the mode without leaving the rail, and Esc on the rail returns to the game.
   scope and for Prism's presets; the fact table (`fact`) and inline help are reusable for Theme's inspector.
 - The Paper rail thread is still faint over bright worlds (audit #38); Theme's and Studio's footers should use the same
   `← Back [Esc]` left and primary right as Settings.
+
+## Phase C: the editors, the reading screens, Nexus and the introduction
+
+Phase C recomposes Theme, Prism, HUD Studio, Nexus, Pulse, Echo, Waypoints and onboarding on the phase A kit and the
+phase B surface.
+
+### 1. One surface: `Sheet`
+
+`Sheet` is the Settings surface as a helper: a content-sized panel (`layout(W, H, margin, maxW, bodyH, aboveHud)` or
+`at(x, y, w, h)`), the frame thread from the title's node to the footer, the title at `TITLE_K`, a header hairline, a
+footer hairline, `back(...)` (`← Back [Esc]`), `button(...)` (one primary, or quiet / danger), `footerNote`, `meta`,
+`headerRight` and `heading`. Pulse, Echo, Waypoints, Prism, Theme's editor and Studio's inspector use it, so every screen
+has the same title, thread, rules and footer as Settings.
+
+### 2. Screens
+
+- **Theme**: editor sheet (Preset and Editing dropdowns whose items carry a note; Reset to the preset inside the
+  draft, with Undo; tabs Material / Shape & motion / Type as a segmented choice; material as offsets, core
+  `ThemeStyle.offset`; Shape & motion ends with a `Reduced motion · Accessibility →` link: with a dirty draft the
+  shared modal settles it first, and on return the draft restarts from the saved settings). The roles hang on the
+  thread over one inspector (hex with a tooltip for Ctrl+C / Ctrl+V, the picker folded into the same surface, Before /
+  Now / Recent as diamonds, Match other hues, Reset role, the safe-range note inline). Scenes column "How your lore
+  reads": real-HUD thumbnails with Clear / Readable / Hard to read (core `ThemeStyle.Check.verdict`), the ratio on
+  hover, click to enlarge. Narrow windows: the verdict line in the editor opens the scenes as an opaque drawer. The
+  sample pennant hides when the picker is open or an editor reaches it.
+- **Prism**: see docs/status.md. The wheel scrolls the matrix (eased like `Scroll`), it never moves the focus; the
+  drawer is opaque (`modalSurface`) over a 35% dim and uses a `Scroll` area; the failure line replaces the draft line
+  and stays until Retry / Restore previous; on short windows the rows shrink to 14 u and the toolbar joins the title row.
+- **HUD Studio**: inspector (174 u, menu units inside the HUD-space pose) placed first where it covers no widget, else
+  clear of the edited one; name tabs attached to a corner of their box (top left, top right, below, inside), hidden
+  widgets dashed (`Ui.dashed`) with the name inside. Draft: `WidgetOffsets.snapshot/differs/restore` plus every
+  profile's `Features`; Done (or Enter) keeps; Back/Esc asks once. `Canvas.chromeScale()` draws Studio's toast and
+  modal at menu size.
+- **Nexus**: see docs/status.md. Value commands (Item lore, Shift) step in place.
+- **Pulse / Echo / Waypoints**: see docs/status.md. The changelog format gained `### Group` headings and `→ Place` links.
+- **Onboarding**: four steps (theme, layout, motion and contrast, try it); Skip intro restores High contrast too.
+- **Paper rail thread**: on Paper the rail draws in the theme's deep brown at full strength, 1.3 u, over a pale halo
+  (the bottom run used the beige structure colour before).
+- **Copy**: Guard's part names follow the current labels (biome title, FPS and ping, low-health border, inventory
+  layout); Nexus help sentences say what Enter does; ServerCards' fallback favicon is the server line icon.
+
+### 3. Evidence
+
+`nocten-phasec-only` runs `phaseC`: `c-*` captures of every new state at 1920 x 1080 Medium (Theme each tab, presets,
+picker, edited, modal; Prism, pending, drawer, failure; Studio, Equipment inspector, moved, modal; Nexus, steps,
+stepped; Pulse; Echo empty, with data, cleared; Waypoints empty, list, hover, delete-undo; onboarding each step and
+"You're set"), each screen at 854 x 480 (Medium and Large), Paper for Theme, Pulse and Waypoints, High contrast for
+Prism, Studio and Echo. It asserts the modal order in Theme and Studio, Discard restoring the entry state (Theme tint,
+Studio compass), the motion link round trip, Prism's pending change, drawer and failure recovery, Nexus value commands
+staying open and stepping, Pulse groups, Echo day groups and Clear with Undo, Waypoints Delete with Undo. Existing
+tests changed through hooks only: `ThemeScreen.sliderAt` replaces the static `sliderPoint`; the Motion capture shows
+Shape & motion; the stale-hover check moved to Shape & motion's fifth row; onboarding has one more Enter.
+
+## Deviations from the spec (phase C)
+
+- **Onboarding order** follows the brief (theme, layout, motion and contrast, try it) rather than spec 6.10's three
+  steps; Try it stays (the audit calls it the moment players learn the keys) and Finish sits on it.
+- **Nexus value commands stay open** when run (spec 6.9 says preserve activation): a toggle that closes Nexus hides
+  its own effect. Tab opens the arrangement; there is no in-overlay drag to reorder (the overlay has no cursor).
+- **Theme's contrast ratio** is only in the hover tooltip and the enlarged scene; the column shows the verdict.
+- **Waypoints** has no search (the list is short; Settings search finds the screen); dimension is shown, not edited.
+- **Prism's "Server / None" placeholder column** is gone: the right column is "In view"; a real server pack is a
+  column with its favicon.
+- **Echo's Rejoin** shows only outside a world (it would otherwise need a disconnect first).

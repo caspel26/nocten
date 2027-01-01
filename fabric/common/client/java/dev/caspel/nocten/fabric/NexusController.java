@@ -29,15 +29,21 @@ final class NexusController {
 	 */
 	private static final String[] ICONS = {"settings", "item_lore", "studio", "theme", "menu", "shift", "prism", "echo", "waypoints"};
 	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Shift", "Prism", "Echo", "Waypoints"};
+	/** Measured short names for the one row of labels over the slots (spec 6.9). */
+	private static final String[] SHORT = {"Settings", "Lore", "Studio", "Theme", "Menu", "Shift", "Prism", "Echo", "Waypoints"};
 	private static final String[] HELP = {
-		"Every Nocten setting", "Cycles Compact, Expanded, Original, Structured, Off", "Move HUD widgets on the world",
-		"Colours and material, previewed on your HUD", "The Nocten menu", "Automatic, then Exploration or Combat kept", "Which pack wins for blocks, items, sounds",
-		"Your recent sessions, kept on this computer", "Places you marked in this world"};
+		"Opens Settings.", "Enter steps to the next lore style; Nexus stays open.", "Move, show and hide HUD widgets on the world.",
+		"Edit colours and material, previewed on your HUD.", "Opens the Nocten menu.", "Enter steps through Automatic and each profile kept; Nexus stays open.",
+		"Choose a resource pack for each kind of asset.", "Your recent sessions on this computer.", "The places you marked in this world."};
+	/** Commands that change a value in place: they step and keep Nexus open, so the change is seen (no hidden toggles). */
+	private static boolean stepsInPlace(int command) { return command == 1 || command == 5; }
 	@SuppressWarnings("unchecked")
 	private static final Supplier<String>[] VALUES = new Supplier[9];
 	private static int restore = -1, cursor = 4;
 	private static final boolean[] down = new boolean[9];
-	private static boolean enterDown, leftDown, rightDown;
+	private static boolean enterDown, leftDown, rightDown, tabDown;
+	/** The shortcut hint: for the first five opens (spec 6.9). */
+	private static boolean hint;
 	/** Names over the icons this time (first uses, or always). */
 	private static boolean labels;
 
@@ -95,10 +101,11 @@ final class NexusController {
 		restore = NEXUS.isOpen() && mc.player != null ? mc.player.getInventory().getSelectedSlot() : -1;
 		cursor = restore >= 0 ? restore : 4;
 		java.util.Arrays.fill(down, true); // ignore keys held while opening
-		enterDown = leftDown = rightDown = true;
+		enterDown = leftDown = rightDown = tabDown = true;
 		if (NEXUS.isOpen()) {
 			int mode = ClientPrefs.nexusLabels();
-			labels = mode == 1 || (mode == 0 && ClientPrefs.nexusUses() < 5);
+			hint = ClientPrefs.nexusUses() < 5;
+			labels = mode == 1 || (mode == 0 && hint);
 			ClientPrefs.countNexusUse();
 		}
 	}
@@ -107,8 +114,16 @@ final class NexusController {
 	static void runCommand(int command) { ACTIONS[Math.clamp(command, 0, 8)].run(); }
 
 	private static void run(int slot) {
+		int command = cmd(slot);
+		if (stepsInPlace(command)) { cursor = slot; ACTIONS[command].run(); Fx.sound(Fx.Sound.TICK); return; }
 		close();
-		ACTIONS[cmd(slot)].run();
+		ACTIONS[command].run();
+	}
+
+	/** Tab: Settings › Keys › Nexus commands, where the slots are arranged (and the default order restored, with Undo). */
+	private static void arrange() {
+		close();
+		HudBridge.show(Minecraft.getInstance(), new SettingsScreen(null).category("Nexus commands"));
 	}
 
 	/** Called every client tick. The slot keys and the wheel move the cursor; the real slot is put back. */
@@ -135,6 +150,9 @@ final class NexusController {
 		boolean enter = InputConstants.isKeyDown(InputConstants.KEY_RETURN) || InputConstants.isKeyDown(InputConstants.KEY_NUMPADENTER);
 		if (enter && !enterDown) { enterDown = true; run(cursor); return; }
 		if (!enter) enterDown = false;
+		boolean tab = InputConstants.isKeyDown(InputConstants.KEY_TAB);
+		if (tab && !tabDown) { tabDown = true; arrange(); return; }
+		tabDown = tab;
 		if (InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) close();
 	}
 
@@ -172,41 +190,82 @@ final class NexusController {
 		g.pose().popMatrix();
 	}
 
+	/** The values a command steps through, for the commands that step in place (null otherwise). */
+	private static String[] steps(int command) {
+		if (command == 1) return LORE_STEPS;
+		if (command == 5) {
+			var ids = ShiftController.profiles();
+			if (shiftSteps == null || shiftSteps.length != ids.size() + 1) {
+				shiftSteps = new String[ids.size() + 1];
+				shiftSteps[0] = "Automatic";
+				for (int i = 0; i < ids.size(); i++) shiftSteps[i + 1] = SettingsScreen.cap(ids.get(i));
+			}
+			return shiftSteps;
+		}
+		return null;
+	}
+
+	private static final String[] LORE_STEPS = {"Compact", "Expanded", "Original", "Structured", "Off"};
+	private static String[] shiftSteps;
+
+	private static int stepIndex(int command) {
+		if (command == 1) return NoctenState.settings().active().loreMode().ordinal();
+		return ShiftController.mode();
+	}
+
 	static void draw(GuiGraphicsExtractor g, Minecraft mc, HotbarLayout lay, Themes.Colors c, int cx, double u) {
 		if (!NEXUS.isOpen()) return;
 		int command = cmd(cursor);
 		g.pose().pushMatrix();
 		g.pose().scale((float) u, (float) u);
 		float w = 231 + 2 * (float) lay.spread(), inner = w - 2 * Ui.PAD;
-		String keys = slotKeys() + " · ← → · " + keyName(NoctenClient.openNexus) + " close";
-		// Grow upward when help and the player's bindings need separate lines. Keep slot labels anchored.
-		var help = Ui.wrap(HELP[command], Ui.STRONG, Ui.BODY, inner);
-		boolean stack = help.size() > 1 || Ui.width(HELP[command], Ui.STRONG, Ui.BODY)
-			+ Ui.PAD + Ui.width(keys, Ui.STRONG, Ui.SMALL) > inner;
-		float extra = (help.size() - 1 + (stack ? 1 : 0)) * Ui.GUTTER;
-		float h = (labels ? 56 : 38) + extra, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
-		Ui.panel(g, x, y, w, h);
-		if (labels) { // every command's name, over its own slot (first uses, or always: Settings > Keys)
-			float cxg = (float) (cx / u);
-			Ui.hairline(g, x + Ui.PAD, y + extra + 35, inner);
-			for (int s = 1; s <= 9; s++) {
-				int cs = cmd(s - 1);
-				boolean on = s - 1 == cursor;
-				float lx = cxg + (float) lay.slotX(s), ly = y + extra + 38.5f + (s % 2 == 0 ? 8 : 0);
-				Ui.textCenter(g, NAMES[cs], lx, ly, 0.62f, on ? Ui.WHITE : Ui.dim(), Ui.STRONG);
-			}
+		float k = Ui.CAPTION;
+		String[] steps = steps(command);
+		// the names: one aligned row of short names over the slots, or the focused name alone when they do not fit
+		boolean row = labels;
+		if (row) for (int s = 1; s < 9 && row; s++) {
+			float pitch = (float) (lay.slotX(s + 1) - lay.slotX(s));
+			if (Ui.width(SHORT[cmd(s - 1)], Ui.STRONG, k) > pitch - 3 || Ui.width(SHORT[cmd(s)], Ui.STRONG, k) > pitch - 3) row = false;
 		}
+		float names = labels ? 14 : 0, hintH = hint ? 11 : 0, stepH = steps != null ? 12 : 0;
+		float h = 34 + stepH + hintH + names, x = (float) (cx / u) - w / 2, y = (float) (lay.base(0) - 46 - 5) - h;
+		Ui.panel(g, x, y, w, h);
 		String label = NAMES[command], value = VALUES[command].get();
 		Ui.diamond(g, x + 12, y + 11.5f, 8, Ui.solid(c.structure()));
 		Ui.diamond(g, x + 12, y + 11.5f, 5.4f, Ui.solid(Ui.mix(c.deep(), c.background(), 0.4f)));
 		Ui.diamond(g, x + 12, y + 11.5f, 2.6f, Ui.solid(c.structure()));
 		float tw = Ui.section(g, label, x + 22, y + 5.8f);
-		if (value != null) Ui.text(g, value, x + 22 + tw + 5, y + 7.2f, Ui.BODY, Ui.link(), Ui.STRONG);
-		float kw = Ui.keycapsWidth("Enter", "open");
-		Ui.keycap(g, x + w - 8 - kw, y + 7.2f, "Enter", "open");
-		for (int i = 0; i < help.size(); i++)
-			Ui.text(g, help.get(i), x + Ui.PAD, y + 23.5f + i * Ui.GUTTER, Ui.BODY, Ui.dim(), Ui.STRONG);
-		Ui.textRight(g, keys, x + w - Ui.PAD, y + 23.5f + extra, Ui.SMALL, Ui.dim(), Ui.STRONG);
+		if (value != null && steps == null) Ui.text(g, value, x + 22 + tw + 6, y + 7.2f, Ui.BODY, Ui.link(), Ui.STRONG);
+		float kw = Ui.keycapsWidth("Enter", stepsInPlace(command) ? "step" : "open");
+		Ui.keycap(g, x + w - 8 - kw, y + 7.2f, "Enter", stepsInPlace(command) ? "step" : "open");
+		Ui.text(g, Ui.fitLabel(HELP[command], Ui.STRONG, Ui.BODY, inner), x + Ui.PAD, y + 21, Ui.BODY, Ui.dim(), Ui.STRONG);
+		float ly = y + 34;
+		if (steps != null) { // the value in place: every step, the current one underlined
+			float sx = x + Ui.PAD;
+			int cur = stepIndex(command);
+			for (int i = 0; i < steps.length; i++) {
+				float sw = Ui.width(steps[i], Ui.STRONG, Ui.SMALL);
+				Ui.text(g, steps[i], sx, ly, Ui.SMALL, i == cur ? Ui.ink() : Ui.dim(), Ui.STRONG);
+				if (i == cur) Ui.underline(g, sx, ly + 9, sw, 1);
+				sx += sw + 9;
+			}
+			ly += stepH;
+		}
+		if (hint) { // the keys, for the first five opens: the player's own bindings
+			String keys = slotKeys() + " run · ← → move · " + keyName(NoctenClient.openNexus) + " close · Tab arrange";
+			Ui.text(g, Ui.fitLabel(keys, Ui.STRONG, Ui.SMALL, inner), x + Ui.PAD, ly, Ui.SMALL, Ui.dim(), Ui.STRONG);
+			ly += hintH;
+		}
+		if (labels) {
+			Ui.hairline(g, x + Ui.PAD, ly + 1, inner);
+			float cxg = (float) (cx / u), ny = ly + 4;
+			for (int s = 1; s <= 9; s++) {
+				boolean on = s - 1 == cursor;
+				if (!row && !on) continue;
+				String n = row ? SHORT[cmd(s - 1)] : NAMES[cmd(s - 1)];
+				Ui.textCenter(g, n, cxg + (float) lay.slotX(s), ny, k, on ? Ui.ink() : Ui.dim(), Ui.STRONG);
+			}
+		}
 		// the stem points at the command under the cursor, like the pennant's stem over its slot
 		Ui.rect(g, (float) (cx / u + lay.slotX(cursor + 1)) - 6.5f, y + h - 1.3f, 13, 1.3f, Ui.solid(c.structure()));
 		g.pose().popMatrix();

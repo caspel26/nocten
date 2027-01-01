@@ -557,6 +557,13 @@ final class Ui {
 	/** Horizontal fade: argb at the left edge, transparent at the right. */
 	static void fadeRight(GuiGraphicsExtractor g, float x, float y, float w, float h, int argb) { spriteF(g, "fade_h", x, y, w, h, argb); }
 
+	/** A dashed rectangle outline (3-u dashes, 2-u gaps): a thing that is there but hidden (HUD Studio's hidden widgets). */
+	static void dashed(GuiGraphicsExtractor g, float x, float y, float w, float h, float th, int argb) {
+		float dash = 3, step = 5;
+		for (float t = 0; t < w; t += step) { float l = Math.min(dash, w - t); rect(g, x + t, y, l, th, argb); rect(g, x + t, y + h - th, l, th, argb); }
+		for (float t = 0; t < h; t += step) { float l = Math.min(dash, h - t); rect(g, x, y + t, th, l, argb); rect(g, x + w - th, y + t, th, l, argb); }
+	}
+
 	static void hairline(GuiGraphicsExtractor g, float x, float y, float w) { rect(g, x, y, w, hair(g, highContrast() ? 1f : 0.67f), separator()); }
 
 	/** Frosted glass panel: the blurred world shows through a deep tint, with a faint light edge. */

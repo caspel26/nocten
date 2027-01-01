@@ -42,6 +42,24 @@ public final class WidgetOffsets {
 
     public boolean reset(String id) { return set(id, 0, 0, 0); }
 
+    /** A copy of every offset, for an editor's draft (HUD Studio keeps the state it opened with). */
+    public Map<String, Offset> snapshot() { return Map.copyOf(offsets); }
+
+    /** Whether the offsets differ from a {@link #snapshot}. */
+    public boolean differs(Map<String, Offset> snapshot) { return !offsets.equals(snapshot); }
+
+    /**
+     * Puts a {@link #snapshot} back (Discard): the offsets become exactly that state and the history is dropped, since
+     * the edits it recorded are gone. An open group is dropped too.
+     */
+    public void restore(Map<String, Offset> snapshot) {
+        group = null;
+        offsets.clear();
+        for (var e : snapshot.entrySet()) if (!e.getValue().equals(Offset.ZERO)) offsets.put(e.getKey(), e.getValue());
+        undo.clear();
+        redo.clear();
+    }
+
     public void resetAll() {
         if (offsets.isEmpty()) return;
         push();

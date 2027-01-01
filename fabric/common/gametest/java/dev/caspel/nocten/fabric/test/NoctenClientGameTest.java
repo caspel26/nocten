@@ -181,18 +181,18 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(3);
 		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) != null, "Esc in Waypoints returns to Settings, got " + screenName(context));
 		context.setScreen(() -> null);
-		// Theme: hover a row of a longer tab, then Tab to Motion (two rows): the stale row must not take the focus.
-		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen().tab(2));
+		// Theme: hover a row of a longer tab, then switch tab: the stale row must not take the focus.
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen().tab(1));
 		context.waitTicks(4);
 		var ts = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
-		float[] row3 = context.computeOnClient(c -> ts.rowPoint(3));
-		point(context, row3);
-		check(context.computeOnClient(c -> ts.focus()) == 3, "hover focuses the fourth Type row");
-		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // next tab (Tab now moves between areas)
-		context.getInput().setCursorPos(row3[0] * k(context) + 2, row3[1] * k(context));
+		float[] row4 = context.computeOnClient(c -> ts.rowPoint(4));
+		point(context, row4);
+		check(context.computeOnClient(c -> ts.focus()) == 4, "hover focuses the fifth Shape & motion row");
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN); // next tab, Type: four rows (Tab moves between areas)
+		context.getInput().setCursorPos(row4[0] * k(context) + 2, row4[1] * k(context));
 		context.waitTicks(4);
 		int f = context.computeOnClient(c -> ts.focus());
-		check(f == 0, "after Tab to Motion the stale row does not take the focus, got " + f);
+		check(f == 0, "after a tab switch the stale row does not take the focus, got " + f);
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(3);
 	}
@@ -288,7 +288,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().features().compass()) == compass, "and back");
 		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
 		context.waitTicks(4);
-		click(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.ThemeScreen) c.gui.screen()).sliderAt(0, 0.8)));
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 160, "a left click on the Tint slider sets 160%");
 		context.takeScreenshot("mouse-theme-slider");
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
@@ -306,9 +306,11 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	private static void theme(ClientGameTestContext context) {
 		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4)); // the enchanted diamond sword
 		context.waitTicks(4);
+		// Motion merged into Shape & motion (spec 6.3): the "theme-motion" capture shows that tab
 		String[] tabs = {"theme", "theme-shape", "theme-type", "theme-motion"};
+		int[] tabOf = {0, 1, 2, 1};
 		for (int i = 0; i < tabs.length; i++) {
-			int t = i;
+			int t = tabOf[i];
 			context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen().tab(t));
 			context.waitTicks(5);
 			context.takeScreenshot(tabs[i]);
@@ -566,9 +568,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		click(context, context.computeOnClient(c -> ts.squarePoint(0.35, 0.8)));
 		context.takeScreenshot("theme-picker");
 		check(!context.computeOnClient(c -> ts.roleHex()).equals(typed), "a click in the square sets the colour");
-		click(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.ThemeScreen) c.gui.screen()).sliderAt(0, 0.8)));
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 160, "Tint at 160%");
-		dblClick(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		dblClick(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.ThemeScreen) c.gui.screen()).sliderAt(0, 0.8)));
 		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 100,
 			"a double click restores the default Tint, got " + context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()));
 		for (int i = 0; i < 2; i++) context.getInput().pressKey(InputConstants.KEY_TAB);
@@ -767,7 +769,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudAllocProbe(null));
 	}
 
-	/** The three interactive steps with real keys and clicks (theme cards, layout and spacing, try it), then Skip (nothing changes). */
+	/** The four steps with real keys and clicks (theme cards, layout and spacing, motion and contrast, try it), then Skip (nothing changes). */
 	private static void onboarding(ClientGameTestContext context) {
 		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme());
 		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
@@ -808,6 +810,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("onboarding-layout");
 		click(context, context.computeOnClient(c -> ob.nextPoint()));
 		check(context.computeOnClient(c -> ob.step()) == 2, "Next by mouse");
+		context.takeScreenshot("onboarding-comfort"); // step 3: Reduced motion and High contrast, the rest named
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ob.step()) == 3, "Enter goes on to Try it");
 		context.getInput().pressKey(c -> c.keyHotbarSlots[2]);
 		context.waitTicks(3);
 		context.getInput().pressKey(c -> c.keyHotbarSlots[4]);
@@ -835,12 +841,11 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
 		context.waitTicks(40);
 		var ob2 = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
-		context.getInput().pressKey(InputConstants.KEY_RETURN);
-		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		for (int i = 0; i < 3; i++) context.getInput().pressKey(InputConstants.KEY_RETURN);
 		context.waitTicks(4);
-		check(context.computeOnClient(c -> ob2.step()) == 2, "two Enters reach the last step");
+		check(context.computeOnClient(c -> ob2.step()) == 3, "three Enters reach the last step");
 		context.getInput().pressKey(InputConstants.KEY_RETURN); // Finish
-		context.waitTicks(14);
+		context.waitTicks(6); // "You're set" lasts 600 ms (spec 6.10): capture it at about 300 ms
 		context.takeScreenshot("onboarding-ready");
 		check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.OnboardingScreen), "the card leaves, the screen stays for the moment");
 		context.waitTicks(40);
@@ -1314,7 +1319,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
 		context.waitTicks(6);
-		click(context, dev.caspel.nocten.fabric.ThemeScreen.sliderPoint(0, 0.8));
+		click(context, context.computeOnClient(c -> ((dev.caspel.nocten.fabric.ThemeScreen) c.gui.screen()).sliderAt(0, 0.8)));
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(6);
 		var tm = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
@@ -1377,6 +1382,276 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		prof(context, p -> p.withReducedMotion(false));
 		release(context);
 		context.setScreen(() -> null);
+		size(context, 1920, 1080, 3);
+	}
+
+	// ---- Phase C of the menu redesign (docs/design/menus.md): the editors, the reading screens, Nexus and the introduction ----
+	private static void phaseC(ClientGameTestContext context, TestSingleplayerContext sp) {
+		size(context, 1920, 1080, 3);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Widgets"));
+		context.waitTicks(8);
+		context.takeScreenshot("c-ref-settings");
+		cTheme(context);
+		cPrism(context);
+		cStudio(context);
+		cNexus(context);
+		cReading(context);
+		cOnboarding(context);
+		size(context, 1920, 1080, 3);
+		context.setScreen(() -> null);
+	}
+
+	/** The three looks every screen is checked in besides the default: 854 x 480, Paper, High contrast. */
+	private static void cVariants(ClientGameTestContext context, String name, java.util.function.Supplier<net.minecraft.client.gui.screens.Screen> open, boolean paper, boolean hc) {
+		size(context, 854, 480, 2);
+		context.setScreen(open::get);
+		context.waitTicks(10);
+		context.takeScreenshot("c-" + name + "-854x480");
+		menuSize(context, 2);
+		context.setScreen(open::get);
+		context.waitTicks(10);
+		context.takeScreenshot("c-" + name + "-854x480-large");
+		menuSize(context, 1);
+		size(context, 1920, 1080, 3);
+		if (paper) {
+			prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+			context.setScreen(open::get);
+			context.waitTicks(10);
+			context.takeScreenshot("c-" + name + "-paper");
+			prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.LILAC_NIGHTS));
+		}
+		if (hc) {
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+			context.setScreen(open::get);
+			context.waitTicks(10);
+			context.takeScreenshot("c-" + name + "-hc");
+			context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		}
+		context.setScreen(() -> null);
+		context.waitTicks(2);
+	}
+
+	private static void cTheme(ClientGameTestContext context) {
+		String[] names = {"material", "shape", "type"};
+		for (int t = 0; t < 3; t++) {
+			int tab = t;
+			context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen().tab(tab));
+			context.waitTicks(8);
+			context.takeScreenshot("c-theme-" + names[t]);
+		}
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen());
+		context.waitTicks(6);
+		var ts = screen(context, dev.caspel.nocten.fabric.ThemeScreen.class);
+		check(context.computeOnClient(c -> ts.verdicts().size()) == 4, "four scene verdicts");
+		click(context, context.computeOnClient(c -> ts.presetsPoint()));
+		context.takeScreenshot("c-theme-presets");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		click(context, context.computeOnClient(c -> ts.swatchPoint()));
+		check(context.computeOnClient(c -> ts.pickerOpen()), "the swatch folds the picker into the inspector");
+		context.takeScreenshot("c-theme-picker");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		// Reduced motion lives in Accessibility: the Shape & motion link opens it (a clean draft leaves at once) and Esc comes back
+		context.runOnClient(c -> ts.tab(1));
+		context.waitTicks(3);
+		click(context, context.computeOnClient(c -> ts.motionPoint()));
+		context.waitTicks(3);
+		check(screen(context, dev.caspel.nocten.fabric.SettingsScreen.class) != null, "the motion link opens Settings, got " + screenName(context));
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		check(screen(context, dev.caspel.nocten.fabric.ThemeScreen.class) == ts, "Esc returns to Theme, got " + screenName(context));
+		// a change, then Back: one modal, Continue editing first
+		context.runOnClient(c -> ts.tab(0));
+		context.waitTicks(3);
+		click(context, context.computeOnClient(c -> ts.sliderAt(0, 0.8)));
+		check(context.computeOnClient(c -> ts.edited()), "a slider makes the draft edited");
+		context.takeScreenshot("c-theme-edited");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		check(java.util.List.of("Continue editing", "Discard", "Save").equals(context.computeOnClient(c -> ts.modalButtons())), "Theme's modal order");
+		context.takeScreenshot("c-theme-modal");
+		click(context, context.computeOnClient(c -> ts.modalPoint(1)));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.style().material().tint()) == 100, "Discard restores the entry state");
+		cVariants(context, "theme", () -> new dev.caspel.nocten.fabric.ThemeScreen(), true, false);
+	}
+
+	private static void cPrism(ClientGameTestContext context) {
+		java.util.List<String> before = context.computeOnClient(c -> {
+			try { TestPacks.write(c.getResourcePackDirectory()); } catch (java.io.IOException e) { throw new RuntimeException(e); }
+			var repo = c.getResourcePackRepository();
+			java.util.List<String> was = new java.util.ArrayList<>(repo.getSelectedIds());
+			repo.reload();
+			java.util.List<String> ids = new java.util.ArrayList<>(was);
+			for (String p : new String[] {"file/Ember", "file/Meadow", "file/Quiet Rain", "file/Softline"}) if (repo.isAvailable(p) && !ids.contains(p)) ids.add(p);
+			repo.setSelected(ids);
+			return was;
+		});
+		reloadPacks(context);
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PrismScreen());
+		waitReload(context);
+		var ps = screen(context, dev.caspel.nocten.fabric.PrismScreen.class);
+		context.getInput().setCursorPos(5, 5);
+		context.waitTicks(3);
+		context.takeScreenshot("c-prism");
+		point(context, context.computeOnClient(c -> ps.cell(0, "Default")));
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+		context.getInput().setCursorPos(5, 5);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> ps.changes()) == 1, "a click is one pending change");
+		context.takeScreenshot("c-prism-pending");
+		context.getInput().pressKey(InputConstants.KEY_I);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> ps.drawerOpen()), "I opens the drawer");
+		context.takeScreenshot("c-prism-drawer");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.PrismRuntime.failNextReload = true);
+		context.getInput().pressKey(InputConstants.KEY_R);
+		context.waitTicks(6);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.reloadError()) != null, "the failure stays on screen");
+		context.takeScreenshot("c-prism-failure");
+		click(context, context.computeOnClient(c -> ps.restorePoint()));
+		waitReload(context);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.PrismScreen.reloadError()) == null, "Restore previous clears the failure");
+		cVariants(context, "prism", () -> new dev.caspel.nocten.fabric.PrismScreen(), false, true);
+		context.runOnClient(c -> {
+			dev.caspel.nocten.fabric.PrismRuntime.reset();
+			c.getResourcePackRepository().setSelected(before);
+		});
+		reloadPacks(context);
+	}
+
+	private static void cStudio(ClientGameTestContext context) {
+		context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());
+		context.waitTicks(8);
+		var st = screen(context, dev.caspel.nocten.fabric.StudioScreen.class);
+		context.getInput().setCursorPos(5, 5);
+		context.takeScreenshot("c-studio");
+		context.runOnClient(c -> st.select("equipment"));
+		context.waitTicks(3);
+		context.takeScreenshot("c-studio-equipment");
+		context.runOnClient(c -> st.select("compass"));
+		var start = compass(context);
+		for (int i = 0; i < 6; i++) context.getInput().pressKey(InputConstants.KEY_RIGHT);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> st.dirty()), "nudges make the draft dirty");
+		context.takeScreenshot("c-studio-inspector-moved");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(4);
+		check(java.util.List.of("Continue editing", "Discard", "Save").equals(context.computeOnClient(c -> st.modalButtons())), "Studio asks once with the shared modal");
+		context.takeScreenshot("c-studio-modal");
+		click(context, context.computeOnClient(c -> st.modalPoint(1)));
+		check(compass(context).equals(start), "Discard puts the compass back, got " + compass(context));
+		check(screen(context, dev.caspel.nocten.fabric.StudioScreen.class) == null, "and leaves");
+		cVariants(context, "studio", () -> new dev.caspel.nocten.fabric.StudioScreen(), false, true);
+	}
+
+	private static void cNexus(ClientGameTestContext context) {
+		context.setScreen(() -> null);
+		context.waitTicks(3);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusLabels(1));
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+		context.waitTicks(5);
+		context.takeScreenshot("c-nexus");
+		// Item lore steps in place: the value changes on screen and Nexus stays open
+		var mode = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().loreMode());
+		int cur = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusCursor());
+		for (int i = 0; i < Math.floorMod(1 - cur, 9); i++) { context.getInput().holdKeyFor(InputConstants.KEY_RIGHT, 2); context.waitTicks(2); }
+		context.waitTicks(3);
+		context.takeScreenshot("c-nexus-steps");
+		context.getInput().holdKeyFor(InputConstants.KEY_RETURN, 2);
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusOpen()), "a value command keeps Nexus open");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().loreMode()) != mode, "and steps the lore style");
+		context.takeScreenshot("c-nexus-stepped");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.update(null, p -> p.withLoreMode(mode)));
+		size(context, 854, 480, 2);
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+		context.waitTicks(5);
+		context.takeScreenshot("c-nexus-854x480");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		size(context, 1920, 1080, 3);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusLabels(0));
+	}
+
+	private static void cReading(ClientGameTestContext context) {
+		context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
+		context.waitTicks(8);
+		var pulse = screen(context, dev.caspel.nocten.fabric.PulseScreen.class);
+		check(context.computeOnClient(c -> pulse.lines().contains("New")), "Pulse groups changes under New");
+		context.takeScreenshot("c-pulse");
+		cVariants(context, "pulse", () -> new dev.caspel.nocten.fabric.PulseScreen(null), true, false);
+		// Echo: empty, with real sessions, Clear history with Undo
+		var saved = context.computeOnClient(c -> java.util.List.copyOf(dev.caspel.nocten.fabric.NoctenState.echo()));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.echoClear());
+		context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
+		context.waitTicks(8);
+		context.takeScreenshot("c-echo-empty");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.echoRestore(saved));
+		context.runOnClient(c -> {
+			dev.caspel.nocten.fabric.NoctenState.echoStart("Singleplayer");
+			dev.caspel.nocten.fabric.NoctenState.echoEnd();
+			dev.caspel.nocten.fabric.NoctenState.echoStart("play.example.net");
+			dev.caspel.nocten.fabric.NoctenState.echoEnd();
+		});
+		context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
+		context.waitTicks(8);
+		var echo = screen(context, dev.caspel.nocten.fabric.EchoScreen.class);
+		check(context.computeOnClient(c -> echo.days().contains("Today")), "Echo groups sessions by day");
+		context.takeScreenshot("c-echo");
+		int n = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.echo().size());
+		click(context, context.computeOnClient(c -> echo.clearPoint()));
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.echo().isEmpty() && echo.toastHasUndo()), "Clear history offers Undo");
+		context.takeScreenshot("c-echo-cleared");
+		ctrl(context, InputConstants.KEY_Z);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.echo().size()) == n, "Undo brings the history back");
+		cVariants(context, "echo", () -> new dev.caspel.nocten.fabric.EchoScreen(), false, true);
+		// Waypoints: empty (teaches the key), a list, hover actions, Delete with Undo
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.clearWorldForTest());
+		context.setScreen(() -> new dev.caspel.nocten.fabric.WaypointsScreen(null));
+		context.waitTicks(8);
+		context.takeScreenshot("c-waypoints-empty");
+		context.runOnClient(c -> {
+			for (int i = 0; i < 5; i++) dev.caspel.nocten.fabric.Waypoints.addForTest("Spot " + (i + 1), 30 * i, 64, -20 * i, i == 4 ? "minecraft:the_nether" : "minecraft:overworld", i % 6);
+		});
+		context.setScreen(() -> new dev.caspel.nocten.fabric.WaypointsScreen(null));
+		context.waitTicks(8);
+		var wp = screen(context, dev.caspel.nocten.fabric.WaypointsScreen.class);
+		context.takeScreenshot("c-waypoints");
+		point(context, context.computeOnClient(c -> wp.rowPoint(2)));
+		context.takeScreenshot("c-waypoints-hover");
+		int count = context.computeOnClient(c -> wp.size());
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> wp.size()) == count - 1 && context.computeOnClient(c -> wp.toastHasUndo()), "Delete removes with an Undo toast");
+		context.takeScreenshot("c-waypoints-delete-undo");
+		ctrl(context, InputConstants.KEY_Z);
+		check(context.computeOnClient(c -> wp.size()) == count, "Undo brings the waypoint back");
+		cVariants(context, "waypoints", () -> new dev.caspel.nocten.fabric.WaypointsScreen(null), true, false);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Waypoints.clearWorldForTest());
+	}
+
+	private static void cOnboarding(ClientGameTestContext context) {
+		for (int[] r : new int[][] {{1920, 1080, 3}, {854, 480, 2}}) {
+			size(context, r[0], r[1], r[2]);
+			String tag = r[0] == 854 ? "-854x480" : "";
+			context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+			context.waitTicks(30);
+			for (int step = 0; step < 4; step++) {
+				context.takeScreenshot("c-onboarding-" + step + tag);
+				context.getInput().pressKey(InputConstants.KEY_RETURN);
+				context.waitTicks(8);
+			}
+			if (r[0] == 1920) { context.waitTicks(2); context.takeScreenshot("c-onboarding-ready"); }
+			context.waitTicks(30);
+			context.setScreen(() -> null);
+		}
 		size(context, 1920, 1080, 3);
 	}
 
@@ -3935,6 +4210,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				railVanilla(context);
 				settingsMore(context);
 				settingsPages(context);
+				return;
+			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-phasec-only"))) { // phase C: Theme, Prism, Studio, Nexus, Pulse, Echo, Waypoints, onboarding
+				phaseC(context, sp);
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-menukit-only"))) { // the menu kit (docs/design/menus.md)

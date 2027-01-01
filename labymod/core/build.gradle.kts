@@ -13,7 +13,7 @@ val syncNoctenCore = tasks.register<Sync>("syncNoctenCore") {
 val syncNoctenAssets = tasks.register<Sync>("syncNoctenAssets") {
     description = "Syncs the Nocten brand assets (fonts, sprites, lang) from ../../fabric/common/resources."
     from(rootProject.layout.projectDirectory.dir("../fabric/common/resources")) {
-        include("assets/nocten/font/**", "assets/nocten/textures/gui/**", "assets/nocten/lang/**", "licenses/**")
+        include("assets/nocten/font/**", "assets/nocten/textures/gui/**", "assets/nocten/lang/**", "assets/nocten/pulse/**", "licenses/**")
     }
     into(layout.buildDirectory.dir("generated/resources/noctenAssets"))
 }

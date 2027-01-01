@@ -335,10 +335,29 @@ abstract class Canvas extends NoctenScreen {
 	/** Where the toast is centred, in units: {cx, bottom}. By default above the HUD's status rows (24 u over the hotbar thread's band). */
 	protected float[] toastAnchor() { return new float[] {W / 2, H - MenuSpace.fromHud(66) - 8}; }
 
+	/**
+	 * Menu units per unit of this screen for the shared chrome (toast, modal). 1 for menus; HUD Studio, which works in
+	 * the HUD's space, returns its menu scale so its toast and modal are the same size as everywhere else.
+	 */
+	protected float chromeScale() { return 1; }
+
 	private void paintToast(GuiGraphicsExtractor g) {
 		toastUndoBox = null;
 		toastBox = null;
 		if (toastText == null) return;
+		float cs = chromeScale();
+		if (cs != 1) {
+			g.pose().pushMatrix();
+			g.pose().scale(cs, cs);
+			float w0 = W, h0 = H; double mx0 = mx, my0 = my;
+			W /= cs; H /= cs; mx /= cs; my /= cs;
+			try { drawToast(g); } finally { W = w0; H = h0; mx = mx0; my = my0; g.pose().popMatrix(); }
+			return;
+		}
+		drawToast(g);
+	}
+
+	private void drawToast(GuiGraphicsExtractor g) {
 		long now = Fx.millis();
 		// hovering the toast (or its Undo) holds it
 		if (toastBox != null || lastToastBox != null && lastToastBox.hit(mx, my)) { if (toastPausedAt < 0) toastPausedAt = now; }
@@ -374,7 +393,7 @@ abstract class Canvas extends NoctenScreen {
 	/** Test hooks: the toast on screen (null when none), whether it offers Undo, and the centre of its Undo. */
 	public String toastText() { return visibleToast() ? toastText : null; }
 	public boolean toastHasUndo() { return visibleToast() && toastUndo != null; }
-	public float[] toastUndoPoint() { return toastUndoBox == null ? null : new float[] {toastUndoBox.x() + toastUndoBox.w() / 2, toastUndoBox.y() + toastUndoBox.h() / 2}; }
+	public float[] toastUndoPoint() { float cs = chromeScale(); return toastUndoBox == null ? null : new float[] {(toastUndoBox.x() + toastUndoBox.w() / 2) * cs, (toastUndoBox.y() + toastUndoBox.h() / 2) * cs}; }
 
 	/** Runs the toast's Undo (Ctrl+Z or a click). Returns false when there is nothing to undo. */
 	protected boolean undoToast() {
@@ -424,7 +443,8 @@ abstract class Canvas extends NoctenScreen {
 	public float[] modalPoint(int i) {
 		if (i >= modalBoxes.size()) return null;
 		Ui.Rect b = modalBoxes.get(i);
-		return new float[] {b.x() + b.w() / 2, b.y() + b.h() / 2};
+		float cs = chromeScale();
+		return new float[] {(b.x() + b.w() / 2) * cs, (b.y() + b.h() / 2) * cs};
 	}
 
 	public boolean modalShown() { return modalOpen(); }
@@ -435,6 +455,19 @@ abstract class Canvas extends NoctenScreen {
 	private void paintModal(GuiGraphicsExtractor g) {
 		modalBoxes.clear();
 		if (modalButtons == null) return;
+		float cs = chromeScale();
+		if (cs != 1) {
+			g.pose().pushMatrix();
+			g.pose().scale(cs, cs);
+			float w0 = W, h0 = H; double mx0 = mx, my0 = my;
+			W /= cs; H /= cs; mx /= cs; my /= cs;
+			try { drawModal(g); } finally { W = w0; H = h0; mx = mx0; my = my0; g.pose().popMatrix(); }
+			return;
+		}
+		drawModal(g);
+	}
+
+	private void drawModal(GuiGraphicsExtractor g) {
 		boolean reduced = !Fx.travel();
 		double t = Fx.millis() - modalAt;
 		float scrim = (float) (reduced ? Ease.progress(t, 0, MenuMotion.MODAL_REDUCED) : Ease.outCubic(Ease.progress(t, 0, MenuMotion.MODAL_SCRIM)));
@@ -593,10 +626,11 @@ abstract class Canvas extends NoctenScreen {
 		keyboard = false;
 		if (button(e.button()) == LEFT) { mouseDown = true; downX = x; downY = y; }
 		if (modalButtons != null) {
-			for (int i = 0; i < modalBoxes.size(); i++) if (modalBoxes.get(i).hit(x, y)) { pickModal(i); return true; }
+			float cs = chromeScale();
+			for (int i = 0; i < modalBoxes.size(); i++) if (modalBoxes.get(i).hit(x / cs, y / cs)) { pickModal(i); return true; }
 			return true; // a modal keeps the clicks
 		}
-		if (toastUndoBox != null && toastUndoBox.hit(x, y) && button(e.button()) == LEFT) { undoToast(); return true; }
+		if (toastUndoBox != null && toastUndoBox.hit(x / chromeScale(), y / chromeScale()) && button(e.button()) == LEFT) { undoToast(); return true; }
 		if (button(e.button()) == LEFT && !popoverOpen())
 			for (Scroll sc : activeScrolls) if (sc.click(x, y, Fx.millis())) { if (sc.dragging()) dragScroll = sc; return true; }
 		doubleClicked = doubleClick;

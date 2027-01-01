@@ -24,8 +24,8 @@ public final class Guard {
 		CLOCK = 8, BIOME = 9, PERFORMANCE = 10, MARKERS = 11, BORDERS = 12, TICK = 13, CONTAINER = 14, INVENTORY = 15,
 		CHAT = 16, DEATH = 17, BACKDROP = 18, SHIFT = 19, SIGNALS = 20;
 	private static final String[] NAMES = {"hotbar", "item lore", "Nexus", "equipment", "status rows", "status effects",
-		"minimap", "compass", "clock", "world entry title", "performance", "waypoint markers", "screen edges", "client tick",
-		"container skin", "Nocten inventory", "chat style", "death screen", "backdrop", "Shift", "HUD signals"};
+		"minimap", "compass", "clock", "biome title", "FPS and ping", "waypoint markers", "low-health border", "client tick",
+		"container skin", "inventory layout", "chat style", "death screen", "backdrop", "Shift", "HUD signals"};
 	static final int PARTS = NAMES.length;
 	/** Failures within {@link #WINDOW_MS} that turn a part off for the session. */
 	static final int LIMIT = 3;

@@ -1,11 +1,17 @@
-Nocten changelog, shown by Pulse in game. One "## version" heading per release, newest first, "- " for each line.
+Nocten changelog, shown by Pulse in game. One "## version" heading per release, newest first; "### New", "### Improved"
+or "### Fixed" groups under it (empty groups are left out); "- " for each change, one factual sentence. A change may end
+with " → Place": Pulse links it to that Settings category (Hotbar, Widgets, Screens, Map, Item lore, Profiles, Keys,
+Accessibility) or screen (Theme, Prism, HUD Studio, Waypoints, Echo).
 
 ## 0.1.0
-- A thread hotbar whose diamond glides to your slot, crisp at any window size, with the spacing you like.
-- Hearts, absorption and food drawn by Nocten, with clear warnings at low health, a damage flash and a marker where you died.
-- Item lore on a small pennant above the slot: short at a glance, in full when you hold a key.
-- Shift turns to Combat while you fight and back 8 s later, or keeps the profile you pick.
-- Five themes and a live theme editor that checks contrast on real scenes.
-- Prism mixes resource packs by kind, and a minimap with waypoints shows only what your game has loaded.
-- A Nocten inventory that keeps every vanilla click, and quiet interface sounds you can switch off in Settings.
-- The pause rail keeps every vanilla button in reach. Nothing leaves your computer.
+### New
+- A curved thread hotbar with adjustable size, curve and slot spacing. → Hotbar
+- Hearts, absorption and food, with a low-health border and a marker where you died. → Accessibility
+- Item details on a pennant above the selected slot, in full while you hold a key. → Item lore
+- Shift switches to the Combat profile while you fight and back after the return delay. → Profiles
+- Five themes and a theme editor that checks lore contrast on four scenes. → Theme
+- Prism picks a resource pack for each kind of asset without changing your pack list. → Prism
+- A minimap and waypoints, limited to the chunks your game has loaded. → Map
+- HUD Studio moves, hides and resets HUD widgets on the live world. → HUD Studio
+- Nocten layouts for the inventory, chests and crafting screens. → Screens
+- Nexus: nine commands on the hotbar, opened with one key. → Keys

@@ -108,12 +108,9 @@ final class ServerCards {
 			g.pose().translate(x, y);
 			HudBridge.favicon(g, texture.textureLocation(), size, Fx.apply(Ui.WHITE));
 			g.pose().popMatrix();
-		} else {
-			float u = size / 16f;
-			for (int row = 3; row <= 9; row += 6) {
-				Ui.rect(g, x + 2 * u, y + row * u, 12 * u, 4 * u, Ui.link());
-				Ui.diamond(g, x + 5 * u, y + (row + 2) * u, 3 * u, Ui.solid(Ui.glassFill()));
-			}
+		} else { // no favicon: the server line icon, in the same stroke as every other menu icon (audit #37)
+			float inner = size * 0.8f;
+			Ui.icon2(g, "server", x + (size - inner) / 2, y + (size - inner) / 2, inner, Ui.alpha(0.8f, Ui.fg()));
 		}
 	}
 

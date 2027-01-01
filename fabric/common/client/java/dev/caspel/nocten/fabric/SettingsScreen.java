@@ -1632,6 +1632,12 @@ public final class SettingsScreen extends Canvas {
 	/** Opens Settings on a category (tests and the hub use it). */
 	public SettingsScreen category(int i) { cat = Math.floorMod(i, CATS); sub = -1; selected = 0; refresh(); return this; }
 
+	/** Whether {@code name} is a category or subview (Pulse links to them by name). */
+	static boolean hasPage(String name) {
+		for (String p : PAGES) if (p.equals(name)) return true;
+		return false;
+	}
+
 	public SettingsScreen category(String name) {
 		for (int i = 0; i < PAGES.length; i++) if (PAGES[i].equals(name)) {
 			if (i < CATS) return category(i);
