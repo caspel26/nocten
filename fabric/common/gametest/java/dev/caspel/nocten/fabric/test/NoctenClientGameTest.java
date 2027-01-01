@@ -3048,6 +3048,160 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.waitTicks(6);
 	}
 
+	/** Guard part id by name. */
+	private static int part(String name) { return dev.caspel.nocten.fabric.Guard.part(name); }
+
+	private static boolean guardOn(ClientGameTestContext context, String name) {
+		return context.computeOnClient(c -> dev.caspel.nocten.fabric.Guard.on(part(name)));
+	}
+
+	/**
+	 * Robustness (marker nocten-robust-only, also in the full run): an item whose tooltip a server hid, the crash guard
+	 * (failures injected into a container, a widget, the hotbar, the tick and the chat: each part turns off alone and the
+	 * game's own drawing comes back), Nexus's Shift command, player-wide Reduced motion across a profile switch, Combat
+	 * kept by hand keeping the navigation, the spectator menu, reducedDebugInfo, a ridden horse's jump bar, the
+	 * damaged-file notice.
+	 */
+	private static void robustness(ClientGameTestContext context, TestSingleplayerContext sp) {
+		cmd(sp, "gamemode survival @p");
+		context.setScreen(() -> null);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.reset());
+		// ---- 1. hide_tooltip: vanilla returns no tooltip lines; the pennant model used to call get(0) on them ----
+		give(sp, 2, "minecraft:compass[tooltip_display={hide_tooltip:true}]");
+		give(sp, 3, "minecraft:gray_stained_glass_pane[tooltip_display={hide_tooltip:true},custom_name={text:\"Filler\"}]");
+		context.waitTicks(3);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(2));
+		context.waitTicks(20);
+		check(guardOn(context, "hotbar") && guardOn(context, "item lore"), "a hidden-tooltip item in the hotbar breaks nothing");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Guard.failures(part("hotbar")) + dev.caspel.nocten.fabric.Guard.failures(part("item lore"))) == 0,
+			"no failure was even caught: the hidden tooltip is handled, not survived");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pennantShown()) == 0f, "no pennant for an item without a tooltip, as vanilla shows no name");
+		context.takeScreenshot("robust-hidden-tooltip");
+		context.setScreen(() -> new dev.caspel.nocten.fabric.ThemeScreen()); // Theme's preview builds the same model for the main hand
+		context.waitTicks(12);
+		context.setScreen(() -> null);
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(3));
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.Guard.failures(part("hotbar"))) == 0, "the Theme preview and the pane break nothing");
+		// in a skinned chest: no Nocten tooltip box over a filler pane (vanilla draws none either)
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.inventorySkin(true));
+		net.minecraft.core.BlockPos f = feet(context);
+		var chest = f.offset(-2, 0, 0);
+		cmd(sp, "fill " + at(f.offset(-3, 0, -1)) + " " + at(f.offset(-1, 2, 1)) + " minecraft:air");
+		cmd(sp, "setblock " + at(f.offset(-2, -1, 0)) + " minecraft:stone");
+		cmd(sp, "setblock " + at(chest) + " minecraft:chest[facing=east]");
+		cmd(sp, "item replace block " + at(chest) + " container.0 with minecraft:gray_stained_glass_pane[tooltip_display={hide_tooltip:true}]");
+		cmd(sp, "item replace block " + at(chest) + " container.1 with minecraft:diamond");
+		context.waitTicks(5);
+		use(context, chest);
+		check("CHEST".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the chest is skinned, got " + screenName(context));
+		hoverSlot(context, 0);
+		long before = context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.tooltipDraws());
+		context.waitTicks(4);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.tooltipDraws()) == before, "no Nocten tooltip over a hidden-tooltip pane");
+		context.takeScreenshot("robust-hidden-tooltip-chest");
+		hoverSlot(context, 1);
+		checkNoctenTooltip(context, "the diamond next to it"); // the fallback was not tripped by the pane
+		// ---- 2. the guard: a container skin that keeps failing gives the game's own screen back ----
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.inject(part("container skin"), 5));
+		context.waitTicks(6);
+		check(!guardOn(context, "container skin"), "the container skin turned off after repeated failures");
+		check("none".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.ContainerSkin.openKind())), "the chest is vanilla now");
+		check(context.computeOnClient(c -> c.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen), "and still open");
+		context.takeScreenshot("robust-guard-container");
+		context.setScreen(() -> null);
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.reset());
+		// a widget: only the minimap goes
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(0));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.inject(part("minimap"), 5));
+		context.waitTicks(6);
+		check(!guardOn(context, "minimap") && guardOn(context, "hotbar") && guardOn(context, "compass"), "a failing minimap turns off alone");
+		context.takeScreenshot("robust-guard-minimap");
+		// the whole hotbar: the game's own hotbar, hearts and effect icons come back
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.inject(part("hotbar"), 5));
+		context.waitTicks(6);
+		check(!guardOn(context, "hotbar"), "the hotbar turned off after repeated failures");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.VanillaHud.hotbar() && dev.caspel.nocten.fabric.VanillaHud.statusRows()
+			&& dev.caspel.nocten.fabric.VanillaHud.effects()), "the vanilla hotbar, rows and effect icons are back");
+		context.takeScreenshot("robust-guard-vanilla-hotbar");
+		// the client tick: keys stop, the game and Shift go on
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.inject(part("client tick"), 5));
+		context.waitTicks(6);
+		check(!guardOn(context, "client tick") && guardOn(context, "Shift"), "a failing key step turns off alone");
+		// the chat restyle: vanilla bars
+		cmd(sp, "say Nocten guard test");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.inject(part("chat style"), 5));
+		context.waitTicks(6);
+		check(!guardOn(context, "chat style"), "the chat restyle turned off after repeated failures");
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.ChatSkin.on()), "the chat is the game's own");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.reset());
+		context.waitTicks(3);
+		// ---- 3. Nexus > Shift: Automatic -> Exploration kept -> Combat kept -> Automatic, and it stays ----
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.shiftOverride(null));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(5));
+		context.waitTicks(30);
+		check("exploration".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.shiftOverride())), "Nexus Shift keeps Exploration");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(5));
+		context.waitTicks(30);
+		check("combat".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().activeProfile())), "Nexus Shift keeps Combat, still there 1.5 s later");
+		context.takeScreenshot("robust-combat-kept-navigation"); // no fight: the compass and minimap stay
+		// ---- 4. Reduced motion is the player's: set in Combat, still on in Exploration ----
+		boolean wasReduced = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().reducedMotion());
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(8)); // Nexus Motion, in Combat
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(5)); // back to Automatic: Exploration
+		context.waitTicks(10);
+		check("exploration".equals(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().activeProfile())), "Automatic again, in Exploration");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().reducedMotion()) != wasReduced,
+			"Reduced motion set in Combat holds in Exploration");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().profiles().values().stream()
+			.allMatch(pr -> pr.reducedMotion() != wasReduced)), "every profile has it");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusRun(8)); // put it back
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.shiftOverride()) == null, "Shift is Automatic again");
+		// ---- 5. spectator: no Nocten thread under the game's spectator menu, no Nexus ----
+		cmd(sp, "gamemode spectator @p");
+		context.waitTicks(10);
+		context.takeScreenshot("robust-spectator");
+		context.getInput().pressKey(dev.caspel.nocten.fabric.NoctenClient.openNexus);
+		context.waitTicks(3);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.nexusOpen()), "Nexus does not open for a spectator");
+		context.getInput().pressKey(InputConstants.KEY_1);
+		context.waitTicks(6);
+		context.takeScreenshot("robust-spectator-menu");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		context.setScreen(() -> null);
+		cmd(sp, "gamemode survival @p");
+		context.waitTicks(5);
+		// ---- 6. reducedDebugInfo: the compass hides the coordinates ----
+		cmd(sp, "gamerule reduced_debug_info true");
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> c.showOnlyReducedInfo()), "the game rule reached the client");
+		context.takeScreenshot("robust-reduced-debug-compass");
+		cmd(sp, "gamerule reduced_debug_info false");
+		// ---- 7. a ridden horse: the game's jump bar stays, lifted clear of the thread ----
+		cmd(sp, "summon minecraft:horse " + at(f.offset(0, 0, 2)) + " {Tame:1b,NoAI:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}");
+		context.waitTicks(3);
+		cmd(sp, "ride @p mount @e[type=minecraft:horse,limit=1,sort=nearest]");
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> c.player.jumpableVehicle() != null), "riding the horse");
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.VanillaHud.contextBar()), "the jump bar is the game's, kept");
+		context.takeScreenshot("robust-horse-jump-bar");
+		cmd(sp, "ride @p dismount");
+		cmd(sp, "kill @e[type=minecraft:horse]");
+		context.waitTicks(5);
+		check(!context.computeOnClient(c -> dev.caspel.nocten.fabric.VanillaHud.contextBar()), "off the horse, no vanilla bar");
+		// ---- 8. a damaged file's one-time notice, as the game's toast ----
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.testNotice("HUD Studio layout"));
+		context.waitTicks(3);
+		check(context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.pendingNotices()) == 0, "the notice was shown");
+		context.waitTicks(10);
+		context.takeScreenshot("robust-damaged-file-toast");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.Guard.reset());
+		cmd(sp, "setblock " + at(chest) + " minecraft:air");
+		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+		context.waitTicks(5);
+	}
+
 	private static void screens(ClientGameTestContext context, TestSingleplayerContext sp) {
 		size(context, 1920, 1080, 3);
 		context.setScreen(() -> null);
@@ -3302,6 +3456,10 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				screens(context, sp);
 				return;
 			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-robust-only"))) { // hidden tooltips, the crash guard, Shift, spectator, vehicles
+				robustness(context, sp);
+				return;
+			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-containers-only"))) { // quick iteration on the container skins
 				containers(context, sp);
 				return;
@@ -3513,6 +3671,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			inventoryInput(context, sp);
 			containers(context, sp);
 			screens(context, sp);
+			robustness(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

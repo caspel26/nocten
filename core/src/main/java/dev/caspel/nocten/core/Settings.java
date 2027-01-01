@@ -231,6 +231,91 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
     }
 
     public static Settings defaults() { return new Settings(EXPLORATION, Map.of()); }
+
+    // ---- preferences that belong to the player, not to a profile ----
+    /**
+     * Reduced motion, Red edges at low health, Death screen and Chat style are the player's, not a profile's: Shift
+     * switches profiles on its own in a fight, and an accessibility choice (or the look of the death screen you see when
+     * Combat is active) must never flip back with it. They are still stored in each profile (the file format is
+     * unchanged, so older Nocten builds read it), but every change to one of them is copied to every profile
+     * ({@link #shareGlobals}), and a file whose profiles disagree is unified when read ({@link #unifyGlobals}).
+     */
+    public static final String[] GLOBAL = {"reducedMotion", "criticalBorders", "deathScreen", "chatStyle"};
+    private static final Object[] GLOBAL_DEFAULT = {false, true, Skin.NOCTEN, Skin.NOCTEN};
+
+    private static Object global(Profile p, int i) {
+        return switch (i) {
+            case 0 -> p.reducedMotion();
+            case 1 -> p.features().criticalBorders();
+            case 2 -> p.features().deathScreen();
+            default -> p.features().chatStyle();
+        };
+    }
+
+    private static Profile withGlobal(Profile p, int i, Object v) {
+        return switch (i) {
+            case 0 -> p.withReducedMotion((Boolean) v);
+            case 1 -> p.withFeatures(p.features().withCriticalBorders((Boolean) v));
+            case 2 -> p.withFeatures(p.features().withDeathScreen((Skin) v));
+            default -> p.withFeatures(p.features().withChatStyle((Skin) v));
+        };
+    }
+
+    private Settings withEverywhere(int i, Object v) {
+        Map<String, Profile> next = new HashMap<>(profiles);
+        next.replaceAll((id, p) -> Objects.equals(global(p, i), v) ? p : withGlobal(p, i, v));
+        return new Settings(activeProfile, next);
+    }
+
+    /**
+     * {@code after} with every player-wide preference ({@link #GLOBAL}) that changed in any profile since {@code before}
+     * copied to every profile. The active profile's change wins when two profiles changed the same preference differently.
+     */
+    public static Settings shareGlobals(Settings before, Settings after) {
+        if (before == null || after == null) return after;
+        Settings out = after;
+        for (int i = 0; i < GLOBAL.length; i++) {
+            Object changed = null;
+            for (String id : ordered(after)) {
+                Profile was = before.profiles().get(id), now = after.profiles().get(id);
+                if (was == null || now == null) continue;
+                Object v = global(now, i);
+                if (!Objects.equals(global(was, i), v)) { changed = v; break; }
+            }
+            if (changed != null) out = out.withEverywhere(i, changed);
+        }
+        return out;
+    }
+
+    /**
+     * Migration for files written while these preferences were per profile: where the profiles disagree, the choice the
+     * player made (the value that is not the default) is kept for every profile, so no one loses Reduced motion, Vanilla
+     * screens or switched-off red edges they had set in one profile.
+     */
+    public static Settings unifyGlobals(Settings s) {
+        Settings out = s;
+        for (int i = 0; i < GLOBAL.length; i++) {
+            Object chosen = null;
+            boolean differ = false;
+            Object first = null;
+            for (String id : ordered(s)) {
+                Object v = global(s.profiles().get(id), i);
+                if (first == null) first = v; else if (!first.equals(v)) differ = true;
+                if (chosen == null && !GLOBAL_DEFAULT[i].equals(v)) chosen = v;
+            }
+            if (differ && chosen != null) out = out.withEverywhere(i, chosen);
+        }
+        return out;
+    }
+
+    /** The active profile first, then the others by id (a stable order for the rules above). */
+    private static java.util.List<String> ordered(Settings s) {
+        java.util.List<String> ids = new java.util.ArrayList<>(s.profiles().keySet());
+        java.util.Collections.sort(ids);
+        ids.remove(s.activeProfile());
+        ids.add(0, s.activeProfile());
+        return ids;
+    }
     public Profile active() { return profiles.get(activeProfile); }
 
     /** True when any profile keeps the seen list: Shift may have switched away from it before the list is saved. */
@@ -267,7 +352,7 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         for (String id : data.getProperty("profiles", EXPLORATION + "," + COMBAT).split(",")) {
             if (validId(id)) profiles.put(id, readProfile(data, id));
         }
-        return new Settings(data.getProperty("activeProfile"), profiles);
+        return unifyGlobals(new Settings(data.getProperty("activeProfile"), profiles));
     }
 
     /** The file was written by a newer Nocten: it is left alone and never overwritten. */
@@ -403,13 +488,15 @@ public record Settings(String activeProfile, Map<String, Settings.Profile> profi
         data.setProperty(p + "map.zoom", Integer.toString(m.zoom()));
         data.setProperty(p + "map.worldMarkers", Boolean.toString(m.worldMarkers()));
         data.setProperty(p + "map.radar", Boolean.toString(m.radar()));
+        data.setProperty(p + "map.caves", Boolean.toString(m.caves()));
         profile.style().write(data, p + "style.");
     }
 
     private static MapOptions readMap(Properties data, String p, MapOptions d) {
         return new MapOptions(bool(data, p + "shown", d.shown()), bool(data, p + "square", d.square()),
                 bool(data, p + "northUp", d.northUp()), integer(data, p + "zoom", d.zoom()),
-                bool(data, p + "worldMarkers", d.worldMarkers()), bool(data, p + "radar", d.radar()));
+                bool(data, p + "worldMarkers", d.worldMarkers()), bool(data, p + "radar", d.radar()),
+                bool(data, p + "caves", d.caves()));
     }
 
     private static final java.util.regex.Pattern VALID_ID = java.util.regex.Pattern.compile("[a-zA-Z0-9_-]{1,48}");

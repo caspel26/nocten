@@ -65,6 +65,7 @@ public final class DeathSkin {
 	private final Minecraft mc = Minecraft.getInstance();
 	private final Component cause;
 	private final boolean hardcore;
+	private final LocalPlayer player;
 	private final String title, scoreLabel, scoreValue;
 	private final String[] letters;
 	private float[] advance;
@@ -75,6 +76,7 @@ public final class DeathSkin {
 		this.host = host;
 		this.cause = cause;
 		this.hardcore = hardcore;
+		this.player = player;
 		this.title = host.screen().getTitle().getString().toUpperCase(Locale.ROOT);
 		letters = new String[title.length()];
 		for (int i = 0; i < letters.length; i++) letters[i] = title.substring(i, i + 1);
@@ -96,8 +98,9 @@ public final class DeathSkin {
 	// switch and swap
 	// =====================================================================================================
 
-	/** Settings > HUD > Death screen (Nocten by default). */
+	/** Settings > HUD > Death screen (Nocten by default), while Nocten is enabled and the skin has not kept failing (Guard). */
 	static boolean enabled() {
+		if (!ClientPrefs.skinsAllowed() || !Guard.on(Guard.DEATH)) return false;
 		try { return NoctenState.settings().active().features().deathScreen() == Settings.Skin.NOCTEN; }
 		catch (RuntimeException e) { return false; }
 	}
@@ -281,7 +284,30 @@ public final class DeathSkin {
 	private float ring;
 	private long lastNanos;
 
+	/**
+	 * Draws the screen, guarded: a failure is logged and counted (Guard); when the skin keeps failing it is off for the
+	 * session and this screen gives way to the game's own death screen (same cause, same Respawn).
+	 */
 	void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		if (swapped) return;
+		int depth = Guard.depth(g);
+		float op = Fx.opacity;
+		try { Guard.probe(Guard.DEATH); render0(g, mouseX, mouseY); }
+		catch (RuntimeException | LinkageError e) {
+			Guard.unwind(g, depth);
+			Fx.restore(op);
+			Guard.fail(Guard.DEATH, e);
+			if (!Guard.on(Guard.DEATH)) {
+				swapped = true;
+				Screen own = host.screen();
+				mc.execute(() -> { if (mc.gui.screen() == own) HudBridge.show(mc, new DeathScreen(cause, hardcore, player)); });
+			}
+		}
+	}
+
+	private boolean swapped;
+
+	private void render0(GuiGraphicsExtractor g, int mouseX, int mouseY) {
 		if (openedAt < 0) openedAt = Fx.millis();
 		long now = Fx.nanos();
 		double dt = lastNanos == 0 ? 0 : Math.clamp((now - lastNanos) / 1e9, 0, 0.1);

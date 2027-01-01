@@ -20,7 +20,17 @@ public final class NoctenLaby {
 		loaded = true;
 	}
 
-	public static void setEnabled(boolean on) { enabled = on; }
+	/**
+	 * LabyMod's "Enabled" switch. Off gives the whole game back: the vanilla hotbar and HUD, and the vanilla inventory,
+	 * containers, chat and death screen (the skins ask {@link #active()} through ClientPrefs.skinsAllowed). Turning it
+	 * off inside a world also ends the Echo session and saves the seen items, as leaving would.
+	 */
+	public static void setEnabled(boolean on) {
+		if (enabled == on) return;
+		enabled = on;
+		ClientPrefs.skinsAllowed(on);
+		if (!on && loaded && inWorld) { inWorld = false; leave(); }
+	}
 
 	/** True while Nocten replaces the vanilla hotbar. */
 	public static boolean active() { return loaded && enabled; }
@@ -30,9 +40,16 @@ public final class NoctenLaby {
 
 	public static void backdrop(GuiGraphicsExtractor g) { if (active()) Backdrop.hud(g); }
 
-	public static float statusLift(GuiGraphicsExtractor g) { return NoctenHud.statusLift(g.guiHeight()); }
+	public static float statusLift(GuiGraphicsExtractor g) { return VanillaHud.lift(g.guiHeight()); }
 
-	public static boolean effectsReplaced() { return active() && NoctenState.settings().active().features().effects(); }
+	/** The shared rules (VanillaHud) for which vanilla HUD parts stay: parts Nocten turned off after failures, the jump and locator bar. */
+	public static boolean vanillaHotbar() { return VanillaHud.hotbar(); }
+	public static boolean vanillaHeldItemName() { return VanillaHud.heldItemName(); }
+	public static boolean vanillaStatusRows() { return VanillaHud.statusRows(); }
+	public static boolean contextBar() { return VanillaHud.contextBar(); }
+	public static float contextLift(GuiGraphicsExtractor g) { return VanillaHud.contextLift(g.guiHeight()); }
+
+	public static boolean effectsReplaced() { return active() && !VanillaHud.effects(); }
 
 	/** The design shows no crosshair under menus (ui/02, ui/07, ui/08). */
 	public static boolean hideCrosshair() { return active() && Minecraft.getInstance().gui.screen() != null; }
@@ -50,26 +67,22 @@ public final class NoctenLaby {
 		boolean now = mc.level != null && mc.player != null;
 		if (now != inWorld) {
 			inWorld = now;
-			if (now) {
+			// the same join and leave steps as the Fabric build's connection events, each guarded
+			if (now) ClientLoop.safely(() -> {
+				NexusController.close(); // never carry Nexus (or its slot to restore) into another world
 				NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer",
 					mc.getCurrentServer() == null ? null : mc.getCurrentServer().ip);
 				ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 				if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
-			} else {
-				NoctenState.echoEnd();
-				NoctenState.saveSeen();
-				ShiftController.left();
-			}
+			});
+			else leave();
 		}
-		while (NoctenClient.openSettings.consumeClick()) if (mc.gui.screen() == null) HudBridge.show(mc, new HubScreen(null));
-		while (NoctenClient.openNexus.consumeClick()) if (mc.gui.screen() == null && mc.player != null) NexusController.toggle(mc);
-		while (NoctenClient.shiftProfile.consumeClick()) ShiftController.cycle();
-		while (NoctenClient.recordHud.consumeClick()) if (mc.gui.screen() == null) HudSignals.toggleRecording();
-		while (NoctenClient.addWaypoint.consumeClick()) Waypoints.create(mc);
-		while (NoctenClient.mapZoom.consumeClick()) if (mc.gui.screen() == null) Minimap.zoomKey();
-		HudSignals.tick(mc);
-		NexusController.tick(mc);
-		ShiftController.tick(mc);
+		ClientLoop.tick(mc);
+	}
+
+	/** Leaving a world (or turning Nocten off in one): the session ends in Echo, seen items are saved, the map lets go. */
+	private static void leave() {
+		ClientLoop.safely(() -> { NexusController.close(); NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); MapTerrain.release(); });
 	}
 
 	public static void shutdown() { if (loaded) NoctenState.saveSeen(); }

@@ -21,6 +21,8 @@ public final class NoctenState {
 	private static String settingsError, layoutError, seenError;
 	/** The settings file could not be read safely (newer version, or damaged and not backed up): never write over it. */
 	private static boolean settingsReadOnly;
+	/** Files that could not be read and could not be backed up either: never written over this session. */
+	private static boolean layoutReadOnly, echoReadOnly, seenReadOnly;
 	private static Path LAYOUT() { return NoctenClient.loader().getConfigDir().resolve("nocten-layout.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static Path ECHO() { return NoctenClient.loader().getConfigDir().resolve("nocten-echo.properties"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
 	private static Path ONBOARDED() { return NoctenClient.loader().getConfigDir().resolve("nocten-onboarded"); } // lazy: LabyMod's config dir needs Minecraft, which may not exist yet
@@ -38,8 +40,16 @@ public final class NoctenState {
 		settings = loaded.settings();
 		settingsReadOnly = loaded.readOnly();
 		settingsError = loaded.error();
+		if (loaded.backup() != null) notice("settings", loaded.backup(), true);
+		else if (loaded.readOnly()) notice("settings", null, false);
 		controller = null;
-		try { offsets = WidgetOffsets.load(LAYOUT()); } catch (IOException e) { offsets = new WidgetOffsets(); layoutError = "Could not read layout: " + e.getMessage(); }
+		layoutReadOnly = echoReadOnly = seenReadOnly = false;
+		try { offsets = WidgetOffsets.load(LAYOUT()); }
+		catch (IOException e) {
+			offsets = new WidgetOffsets();
+			layoutReadOnly = !damaged(LAYOUT(), "HUD Studio layout");
+			layoutError = "Could not read layout: " + e.getMessage() + (layoutReadOnly ? "; it is not saved over" : "");
+		}
 		loadEcho();
 		ClientPrefs.load();
 		if (!onboarded() && ClientPrefs.pulseSeen() == null) ClientPrefs.pulseSeen(Pulse.release());
@@ -51,7 +61,10 @@ public final class NoctenState {
 		if (seen == null || seen.capacity() != cap) {
 			SeenItems s = new SeenItems(cap);
 			try { s.restore(dev.caspel.nocten.core.SeenStore.load(SEEN(), cap)); }
-			catch (IOException e) { seenError = "Could not read seen items: " + e.getMessage(); }
+			catch (IOException e) {
+				if (seen == null) seenReadOnly = !damaged(SEEN(), "seen items list"); // once, not on every capacity change
+				seenError = "Could not read seen items: " + e.getMessage();
+			}
 			if (seen != null) s.restore(seen.snapshot());
 			seen = s;
 		}
@@ -65,7 +78,7 @@ public final class NoctenState {
 	 */
 	public static void saveSeen() {
 		flush();
-		if (seen == null || !settings.anyTracksSeen()) return; // Shift may have left Exploration before this
+		if (seen == null || !settings.anyTracksSeen() || seenReadOnly) return; // Shift may have left Exploration before this
 		try { dev.caspel.nocten.core.SeenStore.save(SEEN(), seen.snapshot(), seen.capacity()); seenError = null; }
 		catch (IOException e) { seenError = "Could not save seen items: " + e.getMessage(); }
 	}
@@ -82,6 +95,7 @@ public final class NoctenState {
 	public static WidgetOffsets offsets() { return offsets; }
 
 	public static void saveOffsets() {
+		if (layoutReadOnly) return; // the unreadable file (no copy could be made) stays as it is
 		try { offsets.save(LAYOUT()); layoutError = null; } catch (IOException e) { layoutError = "Could not save layout: " + e.getMessage(); }
 	}
 
@@ -121,10 +135,12 @@ public final class NoctenState {
 	/** Bad entries are dropped by core {@link EchoStore}; an unreadable file means an empty history. */
 	private static void loadEcho() {
 		echo.clear();
-		try { echo.addAll(EchoStore.load(ECHO())); } catch (IOException e) { /* history is a convenience */ }
+		try { echo.addAll(EchoStore.load(ECHO())); }
+		catch (IOException e) { echoReadOnly = !damaged(ECHO(), "Echo history"); } // history is a convenience, but never lost silently
 	}
 
 	private static void saveEcho() {
+		if (echoReadOnly) return;
 		try { EchoStore.save(ECHO(), echo); } catch (IOException ignored) { /* history is a convenience */ }
 	}
 
@@ -165,7 +181,7 @@ public final class NoctenState {
 		Settings before = settings;
 		var profiles = new java.util.HashMap<>(settings.profiles());
 		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
-		Settings next = new Settings(settings.activeProfile(), profiles);
+		Settings next = Settings.shareGlobals(before, new Settings(settings.activeProfile(), profiles));
 		if (next.equals(before)) return; // unchanged values are skipped
 		settings = next;
 		invalidate(before, next);
@@ -212,6 +228,7 @@ public final class NoctenState {
 	private static Settings draft;
 
 	static void draft(Settings s) {
+		s = Settings.shareGlobals(settings, s); // Reduced motion is the player's, whichever profile the editor previews
 		boolean rebuild = draft == null || s == null || !draft.active().loreDuration().equals(s.active().loreDuration())
 			|| draft.active().reducedMotion() != s.active().reducedMotion();
 		draft = s;
@@ -220,7 +237,7 @@ public final class NoctenState {
 
 	static void commitDraft() {
 		if (draft == null) return;
-		settings = new Settings(settings.activeProfile(), draft.profiles()); // the profile in use stays the one Shift chose
+		settings = Settings.shareGlobals(settings, new Settings(settings.activeProfile(), draft.profiles())); // the profile in use stays the one Shift chose
 		draft = null;
 		controller = null;
 		dirty = false;
@@ -320,10 +337,65 @@ public final class NoctenState {
 	public static boolean inventorySkin() { return ClientPrefs.inventory(); }
 	public static void inventorySkin(boolean on) { ClientPrefs.inventory(on); }
 
-	/** The first problem to show (settings, then layout, then seen items), or null. */
+	/** The first problem to show (settings, then layout, then client preferences, then seen items), or null. */
 	public static String lastError() {
-		return settingsError != null ? settingsError : layoutError != null ? layoutError : seenError;
+		return settingsError != null ? settingsError : layoutError != null ? layoutError
+			: ClientPrefs.error() != null ? ClientPrefs.error() : seenError;
 	}
+
+	// ---- damaged files: a copy is kept, the player is told once (a toast), nothing is lost silently ----
+	private static final java.util.ArrayDeque<String[]> notices = new java.util.ArrayDeque<>();
+
+	/**
+	 * A Nocten file could not be read: a timestamped copy ({@code <file>.bak-<time>}) is made before anything can be
+	 * saved over it, and a one-time notice is queued. Returns true when the copy exists (saving may go on, starting
+	 * fresh), false when it could not be made (the file is then left untouched for the session).
+	 */
+	static boolean damaged(Path file, String what) {
+		Path bak = dev.caspel.nocten.core.AtomicFiles.backupCopy(file);
+		notice(what, bak, bak != null);
+		return bak != null;
+	}
+
+	private static void notice(String what, Path backup, boolean copied) {
+		if (notices.size() >= 6) return;
+		notices.add(new String[] {"Nocten could not read its " + what,
+			copied ? "A copy was kept as " + backup.getFileName() + "; defaults are in use."
+				: "The file is left as it is and not saved over."});
+	}
+
+	/** Shows the queued notices as the game's own toasts, once each (the client tick calls it; no-op when none). */
+	static void showNotices(net.minecraft.client.Minecraft mc) {
+		if (notices.isEmpty() || mc.gui == null || mc.gui.toastManager() == null) return;
+		String[] n = notices.poll();
+		net.minecraft.client.gui.components.toasts.SystemToast.add(mc.gui.toastManager(),
+			net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+			net.minecraft.network.chat.Component.literal(n[0]), net.minecraft.network.chat.Component.literal(n[1]));
+	}
+
+	/** KeyDefaults moved Nocten keys off defaults another mod uses: said once, as a toast. */
+	static void keysMoved(String what) {
+		notices.add(new String[] {"Nocten moved a key another mod also uses", what.length() > 120 ? what.substring(0, 117) + "…" : what});
+		keysMovedNote = what;
+	}
+
+	private static String keysMovedNote;
+
+	/** What KeyDefaults moved this session (Settings > Keys says it), or null. */
+	static String keysMovedNote() { return keysMovedNote; }
+
+	/** Test hooks: Shift's profile kept by hand (null: Automatic), and the Shift cycle itself. */
+	public static String shiftOverride() { return ClientPrefs.shiftOverride(); }
+	public static void shiftOverride(String id) { ClientPrefs.shiftOverride(id); }
+	public static void shiftCycle() { ShiftController.cycle(); }
+	/** Test hook: runs a Nexus command (0..8) as Enter would. */
+	public static void nexusRun(int command) { NexusController.runCommand(command); }
+
+	/** Test hook: the notices still waiting to be shown. */
+	public static int pendingNotices() { return notices.size(); }
+
+	/** Test hook: queue the notice for a damaged file (as {@link #load} would), without touching any file. */
+	public static void testNotice(String what) { notice(what, null, false); }
 
 	private static void saveSettings() {
 		if (settingsReadOnly) return;
@@ -355,7 +427,7 @@ public final class NoctenState {
 		Settings before = settings;
 		var profiles = new java.util.HashMap<>(settings.profiles());
 		profiles.put(settings.activeProfile(), profile);
-		settings = new Settings(settings.activeProfile(), profiles);
+		settings = Settings.shareGlobals(before, new Settings(settings.activeProfile(), profiles)); // player-wide preferences reach every profile
 		invalidate(before, settings);
 		dirty = false;
 		saveSettings();
@@ -374,7 +446,7 @@ public final class NoctenState {
 		Settings before = settings;
 		var profiles = new java.util.HashMap<>(settings.profiles());
 		profiles.replaceAll((k, v) -> id == null || id.equals(k) ? change.apply(v) : v);
-		settings = new Settings(settings.activeProfile(), profiles);
+		settings = Settings.shareGlobals(before, new Settings(settings.activeProfile(), profiles));
 		invalidate(before, settings);
 		dirty = false;
 		saveSettings();

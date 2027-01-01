@@ -45,15 +45,23 @@ public final class PrismRuntime {
 
 	private PrismRuntime() {}
 
+	/** The presets file could not be read and no copy of it could be made: it is not saved over this session. */
+	private static boolean readOnly;
+
 	static PrismStore store() {
 		if (store == null) {
 			try { store = PrismStore.load(FILE()); }
-			catch (IOException e) { store = new PrismStore(); lastError = "Could not read Prism presets: " + e.getMessage(); }
+			catch (IOException e) {
+				store = new PrismStore();
+				readOnly = !NoctenState.damaged(FILE(), "Prism presets"); // a copy first: presets are the player's own work
+				lastError = "Could not read Prism presets: " + e.getMessage() + (readOnly ? "; they are not saved over" : "");
+			}
 		}
 		return store;
 	}
 
 	static void save() {
+		if (readOnly) return;
 		try { store().save(FILE()); lastError = null; } catch (IOException e) { lastError = "Could not save Prism presets: " + e.getMessage(); }
 	}
 

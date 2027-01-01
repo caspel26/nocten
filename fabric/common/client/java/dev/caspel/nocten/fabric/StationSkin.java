@@ -115,6 +115,9 @@ public final class StationSkin {
 		g.pose().scale(s, s);
 		try {
 			draw(g, k, c, x / s, y / s, w / s, h / s);
+		} catch (RuntimeException | LinkageError e) {
+			Guard.fail(Guard.CONTAINER, e); // the game's sprite instead, this time
+			return false;
 		} finally {
 			g.pose().popMatrix();
 		}
@@ -310,8 +313,13 @@ public final class StationSkin {
 		float kk = Math.clamp(0.95f / s, 0.6f, 1.1f); // about vanilla's text height on every window size
 		g.pose().pushMatrix();
 		g.pose().scale(s, s);
-		Ui.textRight(g, text, right / s, (y + 4) / s - 4.4f * Ui.legible(kk), kk, on ? Ui.solid(p.link()) : Ui.alpha(k.hc() ? 0xFF : 0x99, k.hc() ? p.ink2() : p.rim()), Ui.STRONG);
-		g.pose().popMatrix();
+		try {
+			Ui.textRight(g, text, right / s, (y + 4) / s - 4.4f * Ui.legible(kk), kk, on ? Ui.solid(p.link()) : Ui.alpha(k.hc() ? 0xFF : 0x99, k.hc() ? p.ink2() : p.rim()), Ui.STRONG);
+		} catch (RuntimeException | LinkageError e) {
+			Guard.fail(Guard.CONTAINER, e);
+		} finally {
+			g.pose().popMatrix();
+		}
 	}
 
 	// =====================================================================================================

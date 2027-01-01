@@ -86,6 +86,8 @@ final class HudExtras {
 				&& !(screen instanceof net.minecraft.client.gui.screens.DeathScreen)
 				&& !(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>);
 		boolean chrome = !foreign && (!(screen instanceof Canvas cv) || cv.hudChrome());
+		// Spectators get the game's spectator menu and no Nocten navigation chrome under it (no gear, no vitals).
+		boolean spectator = p.isSpectator();
 		g.pose().pushMatrix();
 		g.pose().translate(0, dy);
 		handBounds = armorBounds = rightBounds = null;
@@ -94,41 +96,54 @@ final class HudExtras {
 		boolean menu = foreign || screen instanceof Canvas && !(screen instanceof StudioScreen);
 		gearVeil = Ui.approach(gearVeil, menu ? 0 : 1, NoctenHud.frameDt, 160, false);
 		float veil = Fx.fade(gearVeil);
-		if (f.equipmentLayout() == EquipmentLayout.WARD) {
-			Ward.update(p, f, combat, now);
-			if (gearVeil > 0.001f) ward(g, mc, p, lay, c, cx, u, dy, prof.reducedMotion(), now);
-			else lastWard = null;
-		} else if (gearVeil > 0.001f) {
-			int mask = f.equipment() ? equipment(p, f, now) : 0;
-			var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
-			if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
-				gearRow(g, mc, p, gear, c, cx, u, 0, now);
-			if (mask != 0) gearRow(g, mc, p, gear, c, cx, u, mask, now);
-		}
+		if (Guard.on(Guard.GEAR) && mark(g)) try {
+			Guard.probe(Guard.GEAR);
+			if (f.equipmentLayout() == EquipmentLayout.WARD) {
+				Ward.update(p, f, combat, now);
+				if (gearVeil > 0.001f) ward(g, mc, p, lay, c, cx, u, dy, prof.reducedMotion(), now);
+				else lastWard = null;
+			} else if (gearVeil > 0.001f && !spectator) {
+				int mask = f.equipment() ? equipment(p, f, now) : 0;
+				var gear = lay.gear(g.guiWidth() / u, f.equipmentLayout(), mask);
+				if (f.offhand() && crests[HAND].update(p.getOffhandItem(), !p.getOffhandItem().isEmpty(), now))
+					gearRow(g, mc, p, gear, c, cx, u, 0, now);
+				if (mask != 0) gearRow(g, mc, p, gear, c, cx, u, mask, now);
+			}
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.GEAR, e); lastWard = null; handBounds = armorBounds = null; }
 		Fx.restore(veil);
-		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.readout(g, p, lay, cx, u);
-		if (critical(p)) criticalNumber(g, p, lay, c, cx, u);
+		if (Guard.on(Guard.STATUS) && mark(g)) try {
+			Guard.probe(Guard.STATUS);
+			if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.readout(g, p, lay, cx, u);
+			if (critical(p) && !spectator) criticalNumber(g, p, lay, c, cx, u);
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.STATUS, e); }
 		g.pose().popMatrix();
 		Minimap.topPills = 0;
 		effectRows = 0;
-		if (f.effects()) trackLongest(p.getActiveEffects()); // even while a screen hides the stack, so the rings stay true
+		boolean effects = f.effects() && Guard.on(Guard.EFFECTS);
+		if (effects) trackLongest(p.getActiveEffects()); // even while a screen hides the stack, so the rings stay true
 		MapOptions map = f.map();
 		// a fight hides the navigation, except a boss fight (dragon, Wither, raid): there the player needs it most, so
 		// the minimap stays and the compass moves below the boss bars
 		int boss = HudSignals.bossBottom(g.guiHeight());
 		boolean calm = !combat || boss > 0;
-		if (f.effects() && chrome) effects(g, mc, p, c, u, map.shown() && calm);
+		boolean mapShown = map.shown() && calm && chrome && Guard.on(Guard.MINIMAP);
+		if (effects && chrome && mark(g)) try {
+			Guard.probe(Guard.EFFECTS);
+			effects(g, mc, p, c, u, mapShown);
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.EFFECTS, e); }
 		if (mc.level != null) Waypoints.gather(p, mc.level, NoctenHud.frame);
-		if (map.shown() && calm && chrome) {
-			MapTerrain.scan(mc, p, now);
+		if (mapShown && mark(g)) try {
+			Guard.probe(Guard.MINIMAP);
+			MapTerrain.scan(mc, p, now, map.caves());
 			at(g, "minimap", u);
 			Minimap.draw(g, mc, p, map, c, u, now, NoctenHud.frameDt);
 			g.pose().popMatrix();
-		}
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.MINIMAP, e); }
 		WorldEntryTitle.compassFloor = Float.NEGATIVE_INFINITY;
 		// a skinned container's card and title sit where the compass is (854x480): the compass fades out under it
 		compassVeil = Ui.approach(compassVeil, ContainerSkin.owning() ? 0 : 1, NoctenHud.frameDt, 160, false);
-		if (f.compass() && calm && chrome && compassVeil > 0.001f) {
+		if (f.compass() && calm && chrome && compassVeil > 0.001f && Guard.on(Guard.COMPASS) && mark(g)) try {
+			Guard.probe(Guard.COMPASS);
 			float cprev = Fx.fade(compassVeil);
 			at(g, "compass", u);
 			if (boss > 0) g.pose().translate(0, boss);
@@ -136,24 +151,49 @@ final class HudExtras {
 			if (boss > 0) WorldEntryTitle.compassFloor += (float) (boss / u);
 			g.pose().popMatrix();
 			Fx.restore(cprev);
-		}
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.COMPASS, e); }
 		// the clock, left of the compass: it shares the compass's veil and moves below boss bars with it
-		if (f.clock() != Settings.Clock.OFF && calm && chrome && compassVeil > 0.001f) {
+		if (f.clock() != Settings.Clock.OFF && calm && chrome && compassVeil > 0.001f && Guard.on(Guard.CLOCK) && mark(g)) try {
+			Guard.probe(Guard.CLOCK);
 			float cprev = Fx.fade(compassVeil);
 			at(g, "clock", u);
 			if (boss > 0) g.pose().translate(0, boss);
 			clock(g, mc, c, cx, u, f);
 			g.pose().popMatrix();
 			Fx.restore(cprev);
-		}
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.CLOCK, e); }
 		biomeBounds = null;
-		if (f.biomeTitle() && f.worldEntry() != Settings.WorldEntry.OFF)
-			{ at(g, "biome", u); biomeBounds = entry.draw(g, mc, p, c, cx, u, now, f.worldEntry()); g.pose().popMatrix(); }
-		if (f.performance() && chrome) performance(g, mc, p, u);
-		if (chrome && map.worldMarkers()) waypointMarkers(g, mc, p, c, u, now);
-		if (chrome && !Waypoints.deathHere) deathMarker(g, mc, p, prof, c, u, now);
-		if (critical(p)) criticalBorders(g, f, prof, c, u, now);
-		if (f.damageDirection()) damageArc(g, p, prof, c, u, now);
+		if (f.biomeTitle() && f.worldEntry() != Settings.WorldEntry.OFF && Guard.on(Guard.BIOME) && mark(g)) try {
+			Guard.probe(Guard.BIOME);
+			at(g, "biome", u); biomeBounds = entry.draw(g, mc, p, c, cx, u, now, f.worldEntry()); g.pose().popMatrix();
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.BIOME, e); biomeBounds = null; }
+		// Performance stays out of the way of the game's own F3 screen, which already shows the frame rate there.
+		if (f.performance() && chrome && !mc.debugEntries.isOverlayVisible() && Guard.on(Guard.PERFORMANCE) && mark(g)) try {
+			Guard.probe(Guard.PERFORMANCE);
+			performance(g, mc, p, u);
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.PERFORMANCE, e); }
+		if (Guard.on(Guard.MARKERS) && mark(g)) try {
+			Guard.probe(Guard.MARKERS);
+			if (chrome && map.worldMarkers()) waypointMarkers(g, mc, p, c, u, now);
+			if (chrome && !Waypoints.deathHere) deathMarker(g, mc, p, prof, c, u, now);
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.MARKERS, e); }
+		if (Guard.on(Guard.BORDERS) && !spectator && mark(g)) try {
+			Guard.probe(Guard.BORDERS);
+			if (critical(p)) criticalBorders(g, f, prof, c, u, now);
+			if (f.damageDirection()) damageArc(g, p, prof, c, u, now);
+		} catch (RuntimeException | LinkageError e) { failed(g, Guard.BORDERS, e); }
+	}
+
+	/** The pose depth and opacity at the start of a guarded widget (no allocation): {@link #failed} returns to them. */
+	private static int markDepth;
+	private static float markOpacity;
+
+	private static boolean mark(GuiGraphicsExtractor g) { markDepth = Guard.depth(g); markOpacity = Fx.opacity; return true; }
+
+	private static void failed(GuiGraphicsExtractor g, int part, Throwable e) {
+		Guard.unwind(g, markDepth);
+		Fx.restore(markOpacity);
+		Guard.fail(part, e);
 	}
 
 	private static float gearVeil = 1, compassVeil = 1;
@@ -799,10 +839,14 @@ final class HudExtras {
 		Ui.spriteF(g, "caret", (float) cxg - 2.8f, 2.8f, 5.6f, 5.6f, Ui.solid(c.highlight()));
 		g.pose().popMatrix();
 		if (marks > 0) compassMarkers(g, cxg, u);
-		String xyz = coordinates(p.getBlockX(), p.getBlockY(), p.getBlockZ());
-		NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
+		// a server (or world) with the reducedDebugInfo game rule hides the coordinates from F3: the compass hides them too
+		boolean coords = !mc.showOnlyReducedInfo();
+		if (coords) {
+			String xyz = coordinates(p.getBlockX(), p.getBlockY(), p.getBlockZ());
+			NoctenHud.text(g, xyz, cxg - Ui.width(xyz, Ui.STRONG, 0.9f) / 2, 22.6, 0.9f, 0xFFFFFFFF, u);
+		}
 		// the block ends under the coordinates, or under the focused marker's name and distance
-		WorldEntryTitle.compassFloor = (float) ((markerLabel ? 40 : 31.5) + NoctenState.offsets().get("compass").dy());
+		WorldEntryTitle.compassFloor = (float) ((markerLabel ? 40 : coords ? 31.5 : 22) + NoctenState.offsets().get("compass").dy());
 	}
 
 	private static int xyzX = Integer.MIN_VALUE, xyzY, xyzZ;

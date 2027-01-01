@@ -6,7 +6,8 @@ Standalone LabyGradle addon project in [`labymod/`](../labymod/), based on `Laby
 > **run in LabyMod's dev client** (`./gradlew :game-runner:client_v26.3`, offline dev account, singleplayer
 > world) and checked with screenshots: onboarding, HUD (thread, slots, node, XP level, hearts/food, lore
 > pennant, compass), Nexus, Nocten pause rail, Settings, Theme, the LabyMod "Enabled" switch (vanilla hotbar
-> comes back when off) and the Nocten key mappings (N, V). Not checked in game: HUD Studio, Prism, Echo, Pulse,
+> comes back when off; since 2027-01-01 the switch also gives back the vanilla inventory, containers, chat and death
+> screen, and ends the Echo session as leaving a world would: compile-checked, not yet looked at in the dev client) and the Nocten key mappings (N, V). Not checked in game: HUD Studio, Prism, Echo, Pulse,
 > Shift switching, combat state, critical health, mounts, the release jar installed in a real LabyMod launcher
 > profile, and every Minecraft version other than 26.3.
 

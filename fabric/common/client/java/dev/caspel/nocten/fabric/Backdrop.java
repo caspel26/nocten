@@ -15,7 +15,15 @@ final class Backdrop {
 	private Backdrop() {}
 
 	/** Called by the HUD layer registered right after vanilla's misc overlays. */
+	/** The backdrop layer, guarded (Guard): a failure is logged, and a backdrop that keeps failing stops for the session. */
 	static void hud(GuiGraphicsExtractor g) {
+		if (!Guard.on(Guard.BACKDROP)) return;
+		int depth = Guard.depth(g);
+		try { Guard.probe(Guard.BACKDROP); hud0(g); }
+		catch (RuntimeException | LinkageError e) { Guard.unwind(g, depth); Guard.fail(Guard.BACKDROP, e); }
+	}
+
+	private static void hud0(GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		InventorySkin inv = InventorySkin.of(mc.gui.screen());
 		if (inv != null) {

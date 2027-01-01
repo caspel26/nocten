@@ -126,7 +126,7 @@ the LabyMod build automatically). Evidence: `NoctenClientGameTest.signals` (26.4
 | Held item durability (2026-12-31) | Settings > HUD > **Held item durability** Off / When low / When damaged (default). The knot's gauge (above) follows it, and a small glass tag on the pennant's stem over the selected slot shows a diamond, a 16-gu gauge and the percentage: for 2.2 s after a damaged item is picked, and always at 15% or less (amber, outlined diamond, amber rim breathing) or 5% (red, solid diamond, faster). The pennant rises 12 gu over the tag while both show. Core `Durability.ringShown / tagShown / percent` (shared thresholds). | Reduced motion: steady light. High contrast: opaque tag, no glow. Paper: the HUD's dark glass. |
 | Clock (2026-12-31) | Settings > HUD > **Clock** Off (default) / Game time / Real time, plus **Clock format** 24-hour / 12-hour. Left of the compass (right edge 126 gu left of centre, clear of the compass's Studio box), level with its letters, white text with shadow like the compass: game time after a diamond (solid by day, hollow at night) and `Day N`; real time (this computer's clock, read once a minute) after the clock icon. Hidden in fights and under a skinned container like the compass, moves below boss bars with it. HUD Studio widget `clock` (H shows game time / hides). Core `GameClock`. | No motion. |
 | Recording mode | The key fades the whole Nocten HUD (thread, items, rows, pills, compass, pennant, vignette, arcs) out over 200 ms and back; the hand, the crosshair and vanilla's chat stay. Items cannot fade, so they leave at half opacity. The first time in a session a small toast says how to bring the HUD back. Session only, nothing saved. | Fades are kept with Reduced motion (opacity only). |
-| Death marker | On death the position and dimension are kept in memory (session only, never written). After the respawn a small diamond marks the spot on the compass strip (ticks and letters make room for it; held at the strip's edge when outside it) with the distance under the coordinates, and a faint diamond floats 1.3 blocks over the spot in the world: projected with the camera's real position, rotation and field of view (core `WorldMarker.project`), clamped to the screen edges (18 gu at the sides, 44 gu at the top under the compass, 112 gu at the bottom above the hotbar) when off screen or behind. It fades out within 6 blocks, is dismissed on arrival (2 blocks) or 15 minutes after the respawn, and only shows in the dimension of the death. No version-specific code was needed (Camera.position, xRot, yRot and getFov exist in both 26.3 and 26.4). | Reduced motion: no bob. High contrast: no halo. |
+| Death marker | On death the position and dimension are kept in memory (session only; the marker itself is never written, but the Death *waypoint* with the same position is saved in `nocten-waypoints.properties`, see Waypoints). After the respawn a small diamond marks the spot on the compass strip (ticks and letters make room for it; held at the strip's edge when outside it) with the distance under the coordinates, and a faint diamond floats 1.3 blocks over the spot in the world: projected with the camera's real position, rotation and field of view (core `WorldMarker.project`), clamped to the screen edges (18 gu at the sides, 44 gu at the top under the compass, 112 gu at the bottom above the hotbar) when off screen or behind. It fades out within 6 blocks, is dismissed on arrival (2 blocks) or 15 minutes after the respawn, and only shows in the dimension of the death. No version-specific code was needed (Camera.position, xRot, yRot and getFov exist in both 26.3 and 26.4). | Reduced motion: no bob. High contrast: no halo. |
 | Damage direction | When the damage event carries a position (an attacker, a shooter, an explosion, `/damage ... at`), a thin arc of 26° appears on an ellipse near the screen edge toward the source (above the hotbar when it is behind) and fades in 250 ms; it follows the view while it fades. | Reduced motion: a brief soft tint on that side instead. High contrast: the arc without its glow. Off with the switch. |
 | Rare item glint | Selecting an enchanted item or one with lore sends a light across the inside of the diamond (250 ms, each slice exactly as tall as the diamond there) with a small star on the top vertex, then, once the pennant has unfurled and its width settled, one diagonal sheen across its first line (250 ms). Once per selection. | None with Reduced motion or High contrast. |
 
@@ -477,7 +477,7 @@ re-run of the scenario is the first thing to try if it fails; the printed state 
 ### Review pass (2026-12-30, later)
 
 An independent code review (Claude Opus, read-only) listed 23 findings; the ones fixed:
-- **Data safety** (core `AtomicFiles`, `Settings.loadGuarded`, `WaypointStore`, `ClientPrefs`): a failed read never lets the next save overwrite the file; timestamped backups; a newer `version` stays read-only; fsync before the atomic move with a plain-move fallback; v1 is decided by missing `profile.*` keys. Unit tests: `FileSafetyTest`. `ClientPrefs` / `NoctenState` parts are compile-checked only.
+- **Data safety** (core `AtomicFiles`, `Settings.loadGuarded`, `WaypointStore`, `ClientPrefs`; since 2027-01-01 also the layout, Prism, Echo and seen-items files, see "Robustness pass"): a failed read never lets the next save overwrite the file without a copy; timestamped backups; a newer `version` stays read-only; fsync before the atomic move with a plain-move fallback; v1 is decided by missing `profile.*` keys. Unit tests: `FileSafetyTest`. `ClientPrefs` / `NoctenState` parts are compile-checked only.
 - **Cost per frame**: tooltip models cached per slot, preview settings and palette cached, inventory geometry cached (CPU p50 still 1.97 to 1.83 ms, switching 3.14 to 3.12 ms: a small gain, measured once).
 - **Input**: a modal swallows typing, scroll and drag; unmapped keys no longer map to letters or arrows.
 - **Map**: the old world is released on disconnect; a failed GPU texture is retried (3 times, 10 s apart).
@@ -568,3 +568,54 @@ found by search (death, respawn, hardcore, chat, command, suggestions...).
 - Added: held-item durability tag, effect timers in one stack, optional clock, skins for anvil, enchanting, smithing, villager/wandering trader, stonecutter, loom, cartography, beacon and crafter, a Nocten death screen and a chat style (Settings > HUD toggles).
 - Verified on the final commit: core tests, both Fabric builds, LabyMod build, full game tests on 26.4.1 and 26.3. In the LabyMod 26.3 dev client: crafting table, chest, furnace, anvil, enchanting table, villager trades, death screen and chat were opened with no Nocten mixin errors in the log.
 - Known limits: in LabyMod the chat message strips stay LabyMod's own and the trade buttons keep LabyMod's theme; mount inventories, lectern, books and signs are still vanilla; frame rate, animations and sounds were never judged live.
+
+## Robustness pass (2027-01-01)
+
+From the functional QA audit (36 findings). Verified in game on 26.4.1 and 26.3 with `NoctenClientGameTest.robustness`
+(marker `nocten-robust-only`, also part of the full run); everything else is compile-checked and unit-tested.
+
+- **Hidden tooltips** (`tooltip_display={hide_tooltip:true}`, used by server menus): vanilla returns no tooltip lines,
+  and `NoctenHud.model` called `get(0)` on them, so such an item anywhere in the hotbar ended the game. The model is now
+  null (no pennant, as vanilla shows no name), and a modded item whose tooltip code throws gets no pennant. The skinned
+  containers and the inventory draw no tooltip card for such a stack (vanilla draws none), and a hidden stack never
+  counts against the tooltip fallback. In game: the compass and a filler pane in the hotbar, Theme's preview, a chest.
+- **Crash guard** (`Guard`): the HUD, each HUD widget (equipment, status rows, effects, minimap, compass, clock, world
+  entry title, performance, waypoint markers, screen edges), Nexus, item lore, the backdrop, the client tick steps
+  (keys, signals, Nexus, Shift; Fabric and LabyMod share `ClientLoop`), the join/leave hooks and the screen skins called
+  from mixins (containers and work stations, inventory, chat, death screen) catch their exceptions. The first failure is
+  logged with its stack trace, later ones at most every 10 s as one line; 3 failures within 10 s turn that part off for
+  the session and the game's own drawing returns (`VanillaHud`: hotbar, XP bar, hearts, effect icons, held item name;
+  the vanilla container, chat bars; a skinned inventory or death screen gives way to the game's own screen). The pose
+  stack is put back to its depth. In game: failures injected into a container, the minimap, the hotbar, the tick and
+  the chat each turned only that part off; the game went on.
+- **Nexus > Shift** now runs Shift's own cycle (Automatic, Exploration kept, Combat kept); it used to pick a profile
+  that the next tick switched back. In game: still on Combat 1.5 s later.
+- **Vanilla bars**: while the player rides something that jumps, or the locator bar has waypoints, the game's contextual
+  bar (background and foreground) stays, lifted over the status rows (over the mount's health rows when riding). In game:
+  a saddled horse.
+- **Spectator**: no thread, items, node or pennant under the game's spectator menu; Nexus does not open.
+- **Player-wide preferences** (core `Settings.GLOBAL`): Reduced motion, Red edges at low health, Death screen and Chat
+  style change in every profile whatever "Applies to" says, so Shift never brings an old value back; a file whose
+  profiles disagree keeps the value the player changed from its default. Nexus's Item lore and Motion commands change
+  every profile. Unit tests in `SettingsTest`; in game: Motion set in Combat holds in Exploration.
+- **Combat and navigation**: the compass, minimap and clock hide only during an actual fight, not because Combat is kept
+  by hand or by a server. Precedence: a profile kept by hand, until changed back; a server's fixed profile applies on
+  joining that server and clears a profile kept by hand; otherwise Automatic. The Server page says it.
+- **Server intent**: the compass hides the coordinates under the `reducedDebugInfo` game rule (in game). New Settings >
+  Map > **Cave view** (on by default) switches the automatic cave map off.
+- **LabyMod Enabled off** also turns off the inventory, container, chat and death-screen skins and ends the Echo
+  session (compile-checked). The LabyMod tick now also closes Nexus on join and releases the map on leave.
+- **Damaged files**: the client preferences, HUD Studio layout, Prism presets, Echo history and seen items now get the
+  same treatment as the settings: a timestamped copy (`<file>.bak-<time>`) before anything is saved over it (the file
+  stays untouched when no copy could be made), and a one-time toast names the copy. Client preferences are saved again
+  after a successful copy (they used to stop saving for good) and their error shows in Settings.
+- **Default keys**: Simple Voice Chat uses V and N, Xaero's Minimap and JourneyMap use B. Once per start, a Nocten key
+  still on its default that shares it with another action moves to the first free key (G, H, Y, U, I, J, K, O, Z) or
+  is left unbound, once ever per action, with a toast (`KeyDefaults`). Saved to `options.txt` like any key change.
+- **Lore time**: the slider's double click resets each profile to its own default (Combat's short one included).
+- **Texts**: README (what Nocten writes, telemetry, shortcuts, combat), Status effects (Off brings the game's icons
+  back), Hotbar curve (up to 160%), Nocten inventory (every skinned screen, which stay vanilla), Interface sounds, Hide
+  HUD (what stays), the Server rows (precedence), the editing contract in SettingsScreen's javadoc, compatibility.md.
+- Not changed: the backup name stays `.bak-<time>` (unit-tested, documented), the recording mode still leaves the game's
+  overlays (now said in the help), the Studio's H on Clock still brings back Game time, the Keys page still binds
+  keyboard keys only, `SettingsScreen.target` stays static.

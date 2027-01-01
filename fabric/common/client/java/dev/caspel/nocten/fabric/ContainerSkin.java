@@ -162,7 +162,13 @@ public final class ContainerSkin {
 	public static boolean owns(Object screen) {
 		Kind k = kind(screen);
 		return k != null && screen instanceof BackgroundHooked && screen instanceof VeilHooked && screen instanceof ChromeHooked
-			&& (!k.station() || stationHooked(screen, k)) && InventorySkin.enabled();
+			&& (!k.station() || stationHooked(screen, k)) && InventorySkin.allowed() && Guard.on(Guard.CONTAINER);
+	}
+
+	/** A failure in a container hook: logged and counted (Guard), the pose put back; repeated, containers turn vanilla. */
+	private static void failed(GuiGraphicsExtractor g, int depth, Throwable e) {
+		Guard.unwind(g, depth);
+		Guard.fail(Guard.CONTAINER, e);
 	}
 
 	/** True while the open screen is a skinned container (hooks that do not know their screen: slot widgets, the HUD). */
@@ -300,8 +306,9 @@ public final class ContainerSkin {
 	static void backdrop(GuiGraphicsExtractor g) {
 		// the first frame of a new container (S.screen is still the last one, or none): the screen draws its own veil,
 		// with its own entrance, instead of a full-strength flash from the previous screen's timing
-		if (S.pal == null || S.screen != S.mc.gui.screen()) return;
-		S.veil(g);
+		if (S.pal == null || S.screen != S.mc.gui.screen() || !Guard.on(Guard.CONTAINER)) return;
+		int depth = Guard.depth(g);
+		try { S.veil(g); } catch (RuntimeException | LinkageError e) { failed(g, depth, e); }
 	}
 
 	/**
@@ -322,8 +329,13 @@ public final class ContainerSkin {
 	/** Replaces the screen's background texture. {@code focused} is the keyboard-focused slot (26.4), or null. */
 	public static void background(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, int mx, int my, Slot focused) {
 		S.cardDone = true;
-		S.begin(sc, g);
-		S.drawBackground(sc, g, mx, my, focused);
+		int depth = Guard.depth(g);
+		float op = Fx.opacity;
+		try {
+			Guard.probe(Guard.CONTAINER);
+			S.begin(sc, g);
+			S.drawBackground(sc, g, mx, my, focused);
+		} catch (RuntimeException | LinkageError e) { Fx.restore(op); failed(g, depth, e); } // vanilla's screen from the next frames on, once it keeps failing
 	}
 
 	/**
@@ -346,8 +358,9 @@ public final class ContainerSkin {
 		if (sc != S.screen || S.pal == null || S.tipBroken) return false;
 		try {
 			return S.drew(S.drawTooltip(sc, g, mx, my, focused));
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError e) {
 			S.tipBroken = true; // vanilla's tooltip from now on, for this screen
+			Guard.fail(Guard.CONTAINER, e);
 			return false;
 		}
 	}
@@ -363,8 +376,9 @@ public final class ContainerSkin {
 		if (sl == null || S.tipClaimed != S.frame || sc != S.screen || S.pal == null || S.tipBroken) return;
 		try {
 			S.drew(S.drawFor(sc, g, sl, S.claimMouse, mx, my));
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError e) {
 			S.tipBroken = true; // vanilla's tooltip from the next frame on, for this screen
+			Guard.fail(Guard.CONTAINER, e);
 		}
 	}
 
@@ -377,7 +391,16 @@ public final class ContainerSkin {
 	public static boolean ownTooltip(Slot slot) {
 		if (slot == null || S.tipBroken || !owning()) return false;
 		ItemStack st = slot.getItem();
-		return !st.isEmpty() && st.getTooltipImage().isEmpty();
+		return !st.isEmpty() && st.getTooltipImage().isEmpty() && !hiddenTooltip(st);
+	}
+
+	/**
+	 * A stack whose tooltip the server hid ({@code tooltip_display={hide_tooltip:true}}: filler panes and menu icons of
+	 * server GUIs). It is left to vanilla, which shows nothing for it (or, in creative, what the game shows).
+	 */
+	static boolean hiddenTooltip(ItemStack st) {
+		var d = st.get(net.minecraft.core.component.DataComponents.TOOLTIP_DISPLAY);
+		return d != null && d.hideTooltip();
 	}
 
 	/**
@@ -406,12 +429,15 @@ public final class ContainerSkin {
 		float sc = S.s, z = 1 / sc, k = 0.88f * z;
 		float cx = (x + 8) / sc, cy = (y + 8) / sc;
 		float tx = cx + 9 * z - Ui.width(n, Ui.STRONG, k), ty = cy + 6.5f * z - 4.2f * Ui.legible(k);
-		g.pose().pushMatrix();
-		g.pose().scale(sc, sc);
-		int key = Ui.alpha(0xE0, S.pal.light() ? S.pal.ink() : 0x0B0910);
-		for (int d = 0; d < 4; d++) Ui.text(g, n, tx + KEY_X[d] * z, ty + KEY_Y[d] * z, k, key, Ui.STRONG);
-		Ui.text(g, n, tx, ty, k, Ui.WHITE, Ui.STRONG);
-		g.pose().popMatrix();
+		int depth = Guard.depth(g);
+		try {
+			g.pose().pushMatrix();
+			g.pose().scale(sc, sc);
+			int key = Ui.alpha(0xE0, S.pal.light() ? S.pal.ink() : 0x0B0910);
+			for (int d = 0; d < 4; d++) Ui.text(g, n, tx + KEY_X[d] * z, ty + KEY_Y[d] * z, k, key, Ui.STRONG);
+			Ui.text(g, n, tx, ty, k, Ui.WHITE, Ui.STRONG);
+			g.pose().popMatrix();
+		} catch (RuntimeException | LinkageError e) { failed(g, depth, e); }
 	}
 
 	private static final float[] KEY_X = {-0.5f, 0.5f, 0, 0}, KEY_Y = {0, 0, -0.5f, 0.6f};
@@ -710,8 +736,9 @@ public final class ContainerSkin {
 	private boolean drawFor(AbstractContainerScreen<?> sc, GuiGraphicsExtractor g, Slot sl, boolean pointer, int mx, int my) {
 		if (!sc.getMenu().getCarried().isEmpty()) return false;
 		ItemStack st = sl.getItem();
-		if (!sl.isActive() || st.isEmpty() || st.getTooltipImage().isPresent()) return false;
+		if (!sl.isActive() || st.isEmpty() || st.getTooltipImage().isPresent() || hiddenTooltip(st)) return false;
 		if (tip.stale(st, pal)) tip.build(st, Screen.getTooltipFromItem(mc, st), pal);
+		if (tip.blank()) { tipDrawn = frame; return false; } // no tooltip lines: vanilla draws nothing, and neither does Nocten (answered, not a miss)
 		InventoryAccess.Frame f = (InventoryAccess.Frame) sc;
 		float w = tip.width(), h = tip.height();
 		// at the pointer as vanilla places it (12 right, 12 up), flipped left at the window edge; with the keyboard,

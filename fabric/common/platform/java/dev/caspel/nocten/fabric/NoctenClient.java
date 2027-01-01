@@ -36,27 +36,17 @@ public final class NoctenClient implements ClientModInitializer {
 			new KeyMapping("key.nocten.waypoint", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, KeyMapping.Category.MISC));
 		mapZoom = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.nocten.mapzoom", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMapping.Category.MISC));
-		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-			while (openSettings.consumeClick()) if (mc.gui.screen() == null) HudBridge.show(mc, new HubScreen(null));
-			while (openNexus.consumeClick()) if (mc.gui.screen() == null && mc.player != null) NexusController.toggle(mc);
-			while (shiftProfile.consumeClick()) ShiftController.cycle();
-			while (recordHud.consumeClick()) if (mc.gui.screen() == null) HudSignals.toggleRecording();
-			while (addWaypoint.consumeClick()) Waypoints.create(mc);
-			while (mapZoom.consumeClick()) if (mc.gui.screen() == null) Minimap.zoomKey();
-			HudSignals.tick(mc);
-			NexusController.tick(mc);
-			ShiftController.tick(mc);
-		});
-		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> NoctenState.saveSeen());
+		ClientTickEvents.END_CLIENT_TICK.register(ClientLoop::tick); // keys, signals, Nexus, Shift; each guarded (Guard)
+		net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> ClientLoop.safely(NoctenState::saveSeen));
 		// First world: a one-time welcome.
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> {
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> ClientLoop.safely(() -> {
 			NexusController.close(); // never carry Nexus (or its slot to restore) into another world
 			NoctenState.echoStart(mc.getCurrentServer() != null ? mc.getCurrentServer().name : "Singleplayer",
 					mc.getCurrentServer() == null ? null : mc.getCurrentServer().ip);
 			ShiftController.joined(mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null);
 			if (!NoctenState.onboarded()) mc.execute(() -> HudBridge.show(mc, new OnboardingScreen()));
-		});
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> { NexusController.close(); NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); MapTerrain.release(); });
+		}));
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> ClientLoop.safely(() -> { NexusController.close(); NoctenState.echoEnd(); NoctenState.saveSeen(); ShiftController.left(); MapTerrain.release(); }));
 		// Branded entry on the title screen. In game, the pause menu itself becomes the Nocten rail (GuiMixin).
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (screen instanceof TitleScreen)

@@ -45,7 +45,8 @@ class SettingsTest {
         assertFalse(profile.trackSeen());
         assertEquals(0, profile.seenCapacity());
         assertEquals(1700, profile.loreDuration().maxMs());
-        assertEquals(Settings.COMBAT_PROFILE, migrated.profiles().get(Settings.COMBAT));
+        // Reduced motion is the player's (Settings.GLOBAL): the migrated choice reaches Combat too
+        assertEquals(Settings.COMBAT_PROFILE.withReducedMotion(true), migrated.profiles().get(Settings.COMBAT));
         migrated.save(file);
         assertTrue(Files.readString(file).contains("version=2"));
         assertEquals(migrated, Settings.load(file));
@@ -58,7 +59,7 @@ class SettingsTest {
                 new LoreModel.DurationPolicy(500, 35, 2500));
         var settings = new Settings("custom", Map.of("custom", custom));
         settings.save(file);
-        assertEquals(settings, Settings.load(file));
+        assertEquals(Settings.unifyGlobals(settings), Settings.load(file)); // the added default profiles share custom's Reduced motion
         try (var files = Files.list(file.getParent())) {
             assertEquals(1, files.count());
         }
@@ -213,7 +214,8 @@ class SettingsTest {
 			new Settings(Settings.EXPLORATION, profiles).save(file);
 			var loaded = Settings.load(file);
 			assertEquals(features, loaded.active().features());
-			assertEquals(Settings.Skin.NOCTEN, loaded.profiles().get(Settings.COMBAT).features().deathScreen(), "other profiles keep theirs");
+			assertEquals(death, loaded.profiles().get(Settings.COMBAT).features().deathScreen(), "player-wide: Combat shows the same death screen");
+			assertEquals(chat, loaded.profiles().get(Settings.COMBAT).features().chatStyle(), "player-wide: Combat keeps the same chat");
 		}
 		// a file from before these settings (no keys) reads Nocten for both; a damaged value too; the rest stays
 		String saved = Files.readString(file).replaceAll("(?m)^profile\\.[a-z]+\\.(deathScreen|chatStyle)=.*$", "");
@@ -234,4 +236,53 @@ class SettingsTest {
 		assertEquals(Settings.Skin.NOCTEN, legacy.deathScreen());
 		assertEquals(Settings.Skin.NOCTEN, legacy.chatStyle());
 	}
+
+    @Test void playerWidePreferencesReachEveryProfile() {
+        var s = Settings.defaults();
+        var profiles = new java.util.HashMap<>(s.profiles());
+        profiles.put(Settings.EXPLORATION, s.active().withReducedMotion(true));
+        var edited = new Settings(Settings.EXPLORATION, profiles);
+        var shared = Settings.shareGlobals(s, edited);
+        assertTrue(shared.profiles().get(Settings.COMBAT).reducedMotion(), "a change made in Exploration reaches Combat");
+        assertEquals(Settings.COMBAT_PROFILE.loreDuration(), shared.profiles().get(Settings.COMBAT).loreDuration(), "per-profile values stay");
+        // switching profile (Shift) never brings the old value back
+        assertTrue(new Settings(Settings.COMBAT, shared.profiles()).active().reducedMotion());
+        // a change in the other profile (Applies to: Combat) goes everywhere as well, the skins and red edges included
+        var p2 = new java.util.HashMap<>(shared.profiles());
+        var c = p2.get(Settings.COMBAT);
+        p2.put(Settings.COMBAT, c.withFeatures(c.features().withDeathScreen(Settings.Skin.VANILLA).withCriticalBorders(false)));
+        var shared2 = Settings.shareGlobals(shared, new Settings(Settings.EXPLORATION, p2));
+        assertEquals(Settings.Skin.VANILLA, shared2.active().features().deathScreen());
+        assertFalse(shared2.active().features().criticalBorders());
+        assertTrue(shared2.active().features().compass(), "other features untouched");
+        // nothing changed: the same instance
+        assertSame(shared2, Settings.shareGlobals(shared2, shared2));
+    }
+
+    @Test void migrationKeepsThePlayersChoiceWhenProfilesDisagree() {
+        var s = Settings.defaults();
+        var profiles = new java.util.HashMap<>(s.profiles());
+        var c = profiles.get(Settings.COMBAT);
+        profiles.put(Settings.COMBAT, c.withReducedMotion(true).withFeatures(c.features().withChatStyle(Settings.Skin.VANILLA)));
+        var unified = Settings.unifyGlobals(new Settings(Settings.EXPLORATION, profiles));
+        assertTrue(unified.active().reducedMotion(), "Reduced motion set in one profile is kept for all");
+        assertEquals(Settings.Skin.VANILLA, unified.active().features().chatStyle(), "a Vanilla choice is kept for all");
+        assertEquals(Settings.Skin.NOCTEN, unified.active().features().deathScreen(), "agreeing values are left alone");
+        assertSame(s, Settings.unifyGlobals(s), "an agreeing file is unchanged");
+    }
+
+    @Test void caveViewRoundTripsAndDefaultsOn(@TempDir Path dir) throws IOException {
+        assertTrue(MapOptions.DEFAULT.caves());
+        assertTrue(new MapOptions(true, false, false, 2, true, false).caves(), "older callers: caves on");
+        var s = Settings.defaults();
+        var profiles = new java.util.HashMap<>(s.profiles());
+        var f = s.active().features();
+        profiles.put(Settings.EXPLORATION, s.active().withFeatures(f.withMap(f.map().withCaves(false).withRadar(true))));
+        var file = dir.resolve("caves.properties");
+        new Settings(Settings.EXPLORATION, profiles).save(file);
+        var back = Settings.load(file).active().features().map();
+        assertFalse(back.caves());
+        assertTrue(back.radar());
+        assertFalse(back.withZoom(4).caves(), "with* keeps the switch");
+    }
 }

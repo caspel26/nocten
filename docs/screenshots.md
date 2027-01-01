@@ -281,3 +281,14 @@ not stored in the repository.
 `brand/applications/HUD.png` is built from a real night capture (vanilla diamond sword). The held-item and offhand
 sprites of the older design previews (Pulse, Shift, `ui/*`) were painted over with a blurred continuation of the world;
 the `night-full` and `snow-full` proofs, which showed invented item names, were removed.
+
+## Robustness captures (2027-01-01; marker `nocten-robust-only`)
+
+`NoctenClientGameTest.robustness`, under `build/run/clientGameTest/screenshots/` (not copied to `docs/assets`):
+`robust-hidden-tooltip` (a hide_tooltip compass selected: no pennant, no crash), `robust-hidden-tooltip-chest` (no
+tooltip card over a hidden filler pane), `robust-guard-container` (a failing container skin: the vanilla chest),
+`robust-guard-minimap` (only the minimap off), `robust-guard-vanilla-hotbar` (the game's own hotbar back),
+`robust-combat-kept-navigation` (Combat kept by hand: compass and minimap stay), `robust-spectator` and
+`robust-spectator-menu` (no Nocten thread under the spectator menu), `robust-reduced-debug-compass` (no coordinates),
+`robust-horse-jump-bar` (the game's jump bar over the mount's health), `robust-damaged-file-toast`. Ran alone on 26.4.1
+and 26.3 and passed.

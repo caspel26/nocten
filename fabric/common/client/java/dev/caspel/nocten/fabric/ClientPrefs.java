@@ -28,9 +28,17 @@ final class ClientPrefs {
 	private static final int[] nexusOrder = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 	/** The Theme editor's recent colours, newest first (RGB). */
 	private static final java.util.List<Integer> recent = new java.util.ArrayList<>();
+	/** Nocten key mappings (ids) moved off a default another mod also uses (KeyDefaults): never moved again. */
+	private static final java.util.Set<String> keysMoved = new java.util.TreeSet<>();
 
-	/** The file could not be read: it was copied to a timestamped backup and is never written over this session. */
+	/**
+	 * The file could not be read and no copy of it could be made: it is never written over this session. When the copy
+	 * was made, the defaults are saved from the next change on (as for the settings file) and {@link #error} says so.
+	 */
 	private static boolean loadFailed;
+	private static String error;
+	/** LabyMod's "Enabled" switch: off, no Nocten skin takes over a vanilla screen (inventory, containers, chat, death). */
+	private static boolean skinsAllowed = true;
 
 	private ClientPrefs() {}
 
@@ -38,11 +46,13 @@ final class ClientPrefs {
 		servers.clear();
 		Properties p = new Properties();
 		loadFailed = false;
+		error = null;
 		try (var in = Files.newInputStream(FILE())) { p.load(in); }
 		catch (java.nio.file.NoSuchFileException missing) { return; }
 		catch (IOException | IllegalArgumentException e) {
-			loadFailed = true;
-			dev.caspel.nocten.core.AtomicFiles.backupCopy(FILE());
+			loadFailed = !NoctenState.damaged(FILE(), "client preferences");
+			error = "Could not read client preferences, using defaults: " + e.getMessage()
+				+ (loadFailed ? "; they are not saved to protect the file" : "");
 			return;
 		}
 		shiftOverride = blank(p.getProperty("shift.override"));
@@ -53,6 +63,8 @@ final class ClientPrefs {
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
 		order(p.getProperty("nexus.order"));
+		keysMoved.clear();
+		for (String k : String.valueOf(p.getProperty("keys.moved", "")).split(",")) if (!k.isBlank()) keysMoved.add(k.strip());
 		recent.clear();
 		for (String v : String.valueOf(p.getProperty("theme.recent", "")).split(",")) {
 			try { if (!v.isBlank() && recent.size() < 8) recent.add(Integer.parseInt(v.strip(), 16) & 0xFFFFFF); }
@@ -105,6 +117,7 @@ final class ClientPrefs {
 		StringBuilder r = new StringBuilder();
 		for (int c : recent) r.append(r.isEmpty() ? "" : ",").append(String.format(java.util.Locale.ROOT, "%06X", c));
 		if (!r.isEmpty()) p.setProperty("theme.recent", r.toString());
+		if (!keysMoved.isEmpty()) p.setProperty("keys.moved", String.join(",", keysMoved));
 		int i = 0;
 		for (var e : servers.entrySet()) p.setProperty("server." + i++, e.getKey() + "=" + e.getValue());
 		if (loadFailed) return; // the unreadable file stays as it is
@@ -112,6 +125,13 @@ final class ClientPrefs {
 			dev.caspel.nocten.core.AtomicFiles.write(FILE(), ".nocten-client-", out -> p.store(out, "Nocten client preferences (local only)"));
 		} catch (IOException ignored) { /* preferences are a convenience */ }
 	}
+
+	/** Why the file could not be read this session, or null. */
+	static String error() { return error; }
+
+	/** LabyMod's switch (see {@link #skinsAllowed}); the Fabric build never turns it off. */
+	public static void skinsAllowed(boolean on) { skinsAllowed = on; }
+	public static boolean skinsAllowed() { return skinsAllowed; }
 
 	static String shiftOverride() { return shiftOverride; }
 	static void shiftOverride(String profile) { shiftOverride = profile; save(); }
@@ -157,6 +177,9 @@ final class ClientPrefs {
 	}
 
 	static void nexusResetOrder() { for (int i = 0; i < 9; i++) nexusOrder[i] = i; save(); }
+
+	static boolean keyMoved(String id) { return keysMoved.contains(id); }
+	static void keyMoved(String id, boolean v) { if (v ? keysMoved.add(id) : keysMoved.remove(id)) save(); }
 
 	static java.util.List<Integer> recentColours() { return java.util.Collections.unmodifiableList(recent); }
 

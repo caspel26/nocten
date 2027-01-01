@@ -12,15 +12,33 @@ public final class HudBridge {
 		HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath("nocten", "backdrop"), (g) -> Backdrop.hud(g));
 	}
 
+	/**
+	 * The vanilla parts Nocten draws itself. Each replacement hands back to the game's own drawing when the Nocten part
+	 * failed repeatedly this session (Guard, VanillaHud), and the contextual bar stays vanilla, lifted, while it shows a
+	 * jump charge or the locator bar (Nocten draws neither).
+	 */
 	static void hideVanillaHotbar() {
-		HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, prev -> (g) -> {});
-		HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR, prev -> (g) -> {});
-		HudElementRegistry.replaceElement(VanillaHudElements.EXPERIENCE_LEVEL, prev -> (g) -> {});
-		HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, prev -> (g) -> {});
+		HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, prev -> (g) -> { if (VanillaHud.hotbar()) prev.extractRenderState(g); });
+		HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR, prev -> (g) -> { if (contextBar(g)) { prev.extractRenderState(g); g.pose().popMatrix(); } });
+		HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR_FOREGROUND, prev -> (g) -> { if (contextBar(g)) { prev.extractRenderState(g); g.pose().popMatrix(); } });
+		HudElementRegistry.replaceElement(VanillaHudElements.EXPERIENCE_LEVEL, prev -> (g) -> { if (VanillaHud.hotbar()) prev.extractRenderState(g); });
+		HudElementRegistry.replaceElement(VanillaHudElements.HELD_ITEM_TOOLTIP, prev -> (g) -> { if (VanillaHud.heldItemName()) prev.extractRenderState(g); });
 		// The design shows no crosshair under menus (ui/02, ui/07, ui/08).
 		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, prev -> (g) -> {
 			if (net.minecraft.client.Minecraft.getInstance().gui.screen() == null) prev.extractRenderState(g);
 		});
+	}
+
+	/**
+	 * The contextual bar's two layers: drawn (true, with a pose pushed that the caller pops) as the game draws them with
+	 * its own hotbar, or lifted while they carry a jump charge or the locator bar; otherwise not at all.
+	 */
+	private static boolean contextBar(net.minecraft.client.gui.GuiGraphicsExtractor g) {
+		boolean vanilla = VanillaHud.hotbar();
+		if (!vanilla && !VanillaHud.contextBar()) return false;
+		g.pose().pushMatrix();
+		g.pose().translate(0f, VanillaHud.contextLift(g.guiHeight()));
+		return true;
 	}
 
 	/** Walks styled text runs. Renamed to visitUnbounded in 26.4. */
@@ -34,11 +52,11 @@ public final class HudBridge {
 	 */
 	static void liftStatusRows() {
 		for (Identifier id : new Identifier[] {VanillaHudElements.HEALTH_BAR, VanillaHudElements.ARMOR_BAR, VanillaHudElements.FOOD_BAR})
-			HudElementRegistry.replaceElement(id, prev -> (g) -> {});
+			HudElementRegistry.replaceElement(id, prev -> (g) -> { if (VanillaHud.statusRows()) prev.extractRenderState(g); });
 		for (Identifier id : new Identifier[] {VanillaHudElements.AIR_BAR, VanillaHudElements.MOUNT_HEALTH}) {
 			HudElementRegistry.replaceElement(id, prev -> (g) -> {
 				g.pose().pushMatrix();
-				g.pose().translate(0f, NoctenHud.statusLift(g.guiHeight()));
+				g.pose().translate(0f, VanillaHud.lift(g.guiHeight()));
 				prev.extractRenderState(g);
 				g.pose().popMatrix();
 			});
@@ -66,7 +84,7 @@ public final class HudBridge {
 	/** Keeps vanilla mob effect icons when the Nocten effects module is off. */
 	static void effectsWrapper() {
 		HudElementRegistry.replaceElement(VanillaHudElements.MOB_EFFECTS, prev -> (g) -> {
-			if (!dev.caspel.nocten.fabric.NoctenState.settings().active().features().effects()) prev.extractRenderState(g);
+			if (VanillaHud.effects()) prev.extractRenderState(g);
 		});
 	}
 

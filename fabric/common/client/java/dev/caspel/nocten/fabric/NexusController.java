@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.caspel.nocten.core.HotbarLayout;
 import dev.caspel.nocten.core.LoreModel;
 import dev.caspel.nocten.core.Nexus;
-import dev.caspel.nocten.core.Settings;
 import dev.caspel.nocten.core.Themes;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -28,7 +27,7 @@ final class NexusController {
 	private static final String[] NAMES = {"Settings", "Item lore", "HUD Studio", "Theme", "Menu", "Shift", "Prism", "Echo", "Motion"};
 	private static final String[] HELP = {
 		"HUD, item lore and accessibility", "Cycles Compact, Expanded, Original, Structured, Off", "Move HUD widgets on the world",
-		"Five themes, previewed on your HUD", "The Nocten menu", "Exploration or Combat settings", "Which pack wins for blocks, items, sounds",
+		"Five themes, previewed on your HUD", "The Nocten menu", "Automatic, then Exploration or Combat kept", "Which pack wins for blocks, items, sounds",
 		"Your recent sessions, kept on this computer", "Full motion or reduced motion"};
 	@SuppressWarnings("unchecked")
 	private static final Supplier<String>[] VALUES = new Supplier[9];
@@ -42,20 +41,22 @@ final class NexusController {
 		for (int i = 0; i < 9; i++) NEXUS.bind(i + 1, new Nexus.Command("nexus." + i, NAMES[i]));
 		Minecraft mc = Minecraft.getInstance();
 		ACTIONS[0] = () -> HudBridge.show(mc, new SettingsScreen(null));
-		ACTIONS[1] = () -> { Settings.Profile p = NoctenState.settings().active(); LoreModel.Mode[] m = LoreModel.Mode.values(); NoctenState.update(p.withLoreMode(m[(p.loreMode().ordinal() + 1) % m.length])); };
+		// Like Settings' default scope (All profiles): a command never changes only the profile Shift happens to be on.
+		ACTIONS[1] = () -> { LoreModel.Mode[] m = LoreModel.Mode.values(); LoreModel.Mode next = m[(NoctenState.settings().active().loreMode().ordinal() + 1) % m.length];
+			NoctenState.update(null, p -> p.withLoreMode(next)); };
 		ACTIONS[2] = () -> HudBridge.show(mc, new StudioScreen(null));
 		ACTIONS[3] = () -> HudBridge.show(mc, new ThemeScreen(null));
 		ACTIONS[4] = () -> HudBridge.show(mc, new HubScreen(null));
-		ACTIONS[5] = () -> SettingsScreen.cycleProfile(1);
+		ACTIONS[5] = ShiftController::cycle; // Automatic, Exploration kept, Combat kept, as the pause rail's Shift entry
 		ACTIONS[6] = () -> HudBridge.show(mc, new PrismScreen(null));
 		ACTIONS[7] = () -> HudBridge.show(mc, new EchoScreen(null));
-		ACTIONS[8] = () -> { Settings.Profile p = NoctenState.settings().active(); NoctenState.update(p.withReducedMotion(!p.reducedMotion())); };
+		ACTIONS[8] = () -> { boolean next = !NoctenState.settings().active().reducedMotion(); NoctenState.update(null, p -> p.withReducedMotion(next)); };
 		VALUES[0] = () -> null;
 		VALUES[1] = () -> SettingsScreen.cap(NoctenState.settings().active().loreMode() == LoreModel.Mode.DISABLED ? "off" : NoctenState.settings().active().loreMode().name());
 		VALUES[2] = () -> null;
 		VALUES[3] = () -> NoctenState.themeName();
 		VALUES[4] = () -> null;
-		VALUES[5] = () -> SettingsScreen.cap(NoctenState.settings().activeProfile());
+		VALUES[5] = () -> ShiftController.manual() ? ShiftController.hint() : "Automatic · " + SettingsScreen.cap(NoctenState.settings().activeProfile());
 		VALUES[6] = () -> null;
 		VALUES[7] = () -> null;
 		VALUES[8] = () -> NoctenState.settings().active().reducedMotion() ? "Reduced" : "Full";
@@ -80,7 +81,12 @@ final class NexusController {
 		cursor = 4;
 	}
 
+	/**
+	 * Opens or closes Nexus. It does not open for a spectator (the hotbar keys belong to the game's spectator menu there)
+	 * or once its drawing failed this session (Guard).
+	 */
 	static void toggle(Minecraft mc) {
+		if (!NEXUS.isOpen() && (!Guard.on(Guard.NEXUS) || mc.player == null || mc.player.isSpectator())) return;
 		NEXUS.setOpen(!NEXUS.isOpen());
 		restore = NEXUS.isOpen() && mc.player != null ? mc.player.getInventory().getSelectedSlot() : -1;
 		cursor = restore >= 0 ? restore : 4;
@@ -93,6 +99,9 @@ final class NexusController {
 		}
 	}
 
+	/** Test hook: runs command {@code command} (0..8) directly. */
+	static void runCommand(int command) { ACTIONS[Math.clamp(command, 0, 8)].run(); }
+
 	private static void run(int slot) {
 		close();
 		ACTIONS[cmd(slot)].run();
@@ -101,7 +110,7 @@ final class NexusController {
 	/** Called every client tick. The slot keys and the wheel move the cursor; the real slot is put back. */
 	static void tick(Minecraft mc) {
 		if (!NEXUS.isOpen()) return;
-		if (mc.player == null || mc.level == null || !mc.player.isAlive() || mc.gui.screen() != null) { close(); return; }
+		if (mc.player == null || mc.level == null || !mc.player.isAlive() || mc.player.isSpectator() || mc.gui.screen() != null) { close(); return; }
 		int sel = mc.player.getInventory().getSelectedSlot();
 		if (restore >= 0 && sel != restore) {
 			cursor = sel;

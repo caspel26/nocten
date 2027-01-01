@@ -10,9 +10,18 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Shift (ui/05): picks the HUD profile from what is happening. "Fighting" (taking or dealing damage, or a hostile mob
- * within 6 blocks) selects Combat and stays 8 s after the last sign of a fight; otherwise Exploration. A manual choice
- * from the pause rail, or a profile fixed for the current server in Settings > Server, overrides the rules
- * (core {@link Shift}: the override wins until cleared). Switching does not rewrite the settings file.
+ * within 6 blocks) selects Combat and stays 8 s after the last sign of a fight; otherwise Exploration.
+ *
+ * <p>Precedence, the most recent explicit choice first:
+ * <ol>
+ *   <li>a profile kept by hand (the pause rail's Shift entry, the Switch profile key or the Nexus Shift command), kept
+ *       across worlds and restarts until changed back to Automatic;</li>
+ *   <li>the profile fixed for this server in Settings > Server: joining that server applies it and clears a profile
+ *       kept by hand, so the server's choice is never silently ignored;</li>
+ *   <li>otherwise the rules above (Automatic).</li>
+ * </ol>
+ * Whatever profile is active, the HUD hides the navigation (compass, minimap, clock) only during an actual fight
+ * ({@link #fighting()}), never just because Combat is kept. Switching does not rewrite the settings file.
  */
 final class ShiftController {
 	record Context(boolean fighting) {}
@@ -24,7 +33,12 @@ final class ShiftController {
 
 	private ShiftController() {}
 
-	static void joined(String address) { server = address; FIGHT.reset(); }
+	static void joined(String address) {
+		server = address;
+		FIGHT.reset();
+		// the server's own profile (Settings > Server) wins over a profile kept by hand elsewhere
+		if (ClientPrefs.serverProfile(address) != null && ClientPrefs.shiftOverride() != null) ClientPrefs.shiftOverride(null);
+	}
 	static void left() { server = null; FIGHT.reset(); }
 
 	/** The manual override, or the server's fixed profile, or null when automatic. */
@@ -36,6 +50,12 @@ final class ShiftController {
 	}
 
 	static boolean manual() { return ClientPrefs.shiftOverride() != null; }
+
+	/** True during a fight (hurt, hitting, or a hostile mob close), the 8 s hold included, whichever profile is active. */
+	static boolean fighting() { return FIGHT.active(System.currentTimeMillis()); }
+
+	/** The server the player is on (its address), or null. */
+	static String server() { return server; }
 
 	static void tick(Minecraft mc) {
 		Player p = mc.player;

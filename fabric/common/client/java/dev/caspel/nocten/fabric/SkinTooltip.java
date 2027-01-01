@@ -31,6 +31,11 @@ final class SkinTooltip {
 	private FormattedCharSequence name;
 	private float w, h;
 	private InventoryPalette pal;
+	/** The stack has no tooltip at all (a server's hide_tooltip item): nothing is drawn, as in vanilla. */
+	private boolean blank;
+
+	/** True when the last built stack shows no tooltip (see {@link #blank}); callers then draw nothing. */
+	boolean blank() { return blank; }
 
 	/** Everything the built lines depend on besides the stack's identity. */
 	private static int hash(ItemStack st, InventoryPalette pal) {
@@ -53,7 +58,8 @@ final class SkinTooltip {
 		hash = hash(st, pal);
 		lines.clear();
 		gaps.clear();
-		if (src.isEmpty()) src = List.of(st.getHoverName());
+		blank = src == null || src.isEmpty();
+		if (blank) { name = FormattedCharSequence.EMPTY; w = h = 0; return; } // vanilla shows no tooltip for it either
 		int card = pal.cardOver(pal.veil());
 		// the name: Grenze Bold (or the theme's name face), rarity colour kept, plain white names in the link tone
 		MutableComponent nm = restyle(src.get(0), Ui.NAMES, card, true, false);

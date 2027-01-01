@@ -86,7 +86,7 @@ final class MapTerrain {
 	}
 
 	/** Reads a few more columns, within the frame's budget. */
-	static void scan(Minecraft mc, Player p, long nowMs) {
+	static void scan(Minecraft mc, Player p, long nowMs, boolean caves) {
 		ClientLevel lv = mc.level;
 		if (lv == null) return;
 		if (lv != level) { level = lv; reset(); }
@@ -94,7 +94,10 @@ final class MapTerrain {
 		int feet = (int) Math.floor(p.getY());
 		boolean natural = lv.dimensionType().hasCeiling();
 		theEnd = lv.dimension() == Level.END;
-		if (!natural && !theEnd && lv.dimensionType().hasSkyLight()) {
+		if (!caves && cave) { // Settings > Map > Cave view turned off while underground: back to the surface
+			cave = false; caveMode.reset(); cache.clear(); spiral.reset(); column = -1; chunk = null; staleBefore = nowMs;
+		}
+		if (caves && !natural && !theEnd && lv.dimensionType().hasSkyLight()) {
 			// Overworld-like: under rock (what is directly above the head, not the surface height) and without sky light
 			// the map shows the cave around you. The End has no sky light and no roof: never a cave there.
 			int bx = (int) Math.floor(p.getX()), bz = (int) Math.floor(p.getZ());

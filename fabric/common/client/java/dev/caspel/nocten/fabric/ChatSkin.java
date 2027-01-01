@@ -24,8 +24,12 @@ import net.minecraft.client.gui.screens.ChatScreen;
 public final class ChatSkin {
 	private ChatSkin() {}
 
-	/** Settings > HUD > Chat style (Nocten by default). */
+	/**
+	 * Settings > HUD > Chat style (Nocten by default), while Nocten is enabled (LabyMod's switch) and the restyle has not
+	 * failed repeatedly this session (Guard: then the game's own bars for the rest of it).
+	 */
 	public static boolean on() {
+		if (!ClientPrefs.skinsAllowed() || !Guard.on(Guard.CHAT)) return false;
 		try { return NoctenState.settings().active().features().chatStyle() == Settings.Skin.NOCTEN; }
 		catch (RuntimeException e) { return false; }
 	}
@@ -41,6 +45,7 @@ public final class ChatSkin {
 	public static boolean strip(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int color) {
 		if ((color & 0xFFFFFF) != 0 || (color >>> 24) == 0 || x1 <= x0 || y1 <= y0 || !on()) return true;
 		try {
+			Guard.probe(Guard.CHAT);
 			int a = color >>> 24;
 			if (Ui.highContrast()) a = Math.min(255, Math.round(a * 1.7f) + 40);
 			float w = x1 - x0, h = y1 - y0, fade = Math.min(10, w * 0.25f);
@@ -50,7 +55,8 @@ public final class ChatSkin {
 			// the thread: a hairline just inside the left edge (trust markers draw over the edge itself)
 			Ui.rect(g, x0 + 2.4f, y0, Ui.hair(g, 0.6f), h, Ui.alpha(Math.min(255, Math.round(a * 1.6f)), thread()));
 			return false;
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError e) {
+			Guard.fail(Guard.CHAT, e);
 			return true;
 		}
 	}
@@ -61,6 +67,7 @@ public final class ChatSkin {
 	/** The chat input's background (GUI units). Returns false when Nocten drew it. */
 	public static boolean input(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int color) {
 		if (x1 <= x0 || y1 <= y0 || !on()) return true;
+		int depth = Guard.depth(g);
 		try {
 			var mc = Minecraft.getInstance();
 			int id = System.identityHashCode(mc.gui.screen());
@@ -82,7 +89,9 @@ public final class ChatSkin {
 			if (!hc) Ui.rect(g, x + 6, y + 0.6f, w * 0.3f, 0.8f, Ui.alpha(0x50 * t / 255f, 0xFFFFFF));
 			g.pose().popMatrix();
 			return false;
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError e) {
+			Guard.unwind(g, depth);
+			Guard.fail(Guard.CHAT, e);
 			return true;
 		}
 	}
@@ -97,7 +106,8 @@ public final class ChatSkin {
 			Ui.rect(g, x0, y0, x1 - x0, y1 - y0, Ui.alpha(a, glass()));
 			if (y1 - y0 > 2) Ui.rect(g, x0, y0, Ui.hair(g, 0.5f), y1 - y0, Ui.alpha(Ui.highContrast() ? 0xFF : 0xB0, thread()));
 			return false;
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError e) {
+			Guard.fail(Guard.CHAT, e);
 			return true;
 		}
 	}

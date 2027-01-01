@@ -124,9 +124,14 @@ final class NoctenHud {
 	}
 
 	static void extract(GuiGraphicsExtractor g) {
+		if (!Guard.on(Guard.HOTBAR)) { hideItems = false; pennantShown = 0; HudSignals.chatLift(0); return; } // the game's own hotbar is back (HudBridge)
 		// the HUD is always drawn for the world, never on a menu's light surface (the Theme screen draws it in its scenes)
 		boolean lit = Ui.light(false);
-		try { extractTimed(g); } finally { Ui.light(lit); }
+		float op = Fx.opacity;
+		int depth = Guard.depth(g);
+		try { extractTimed(g); }
+		catch (RuntimeException | LinkageError e) { Guard.unwind(g, depth); hideItems = false; Guard.fail(Guard.HOTBAR, e); } // a broken item or mod: never the end of the session
+		finally { Fx.restore(op); Ui.light(lit); }
 	}
 
 	private static void extractTimed(GuiGraphicsExtractor g) {
@@ -152,6 +157,7 @@ final class NoctenHud {
 		Minecraft mc = Minecraft.getInstance();
 		Player p = mc.player;
 		if (p == null) return;
+		Guard.probe(Guard.HOTBAR);
 		frame++;
 		Settings.Profile prof = NoctenState.settings().active();
 		Ui.sync();
@@ -166,7 +172,9 @@ final class NoctenHud {
 		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, sel = p.getInventory().getSelectedSlot();
 		long now = Fx.millis();
 		if (p.hurtTime > 0) combatUntil = now + 5000;
-		boolean combat = now < combatUntil || Settings.COMBAT.equals(NoctenState.settings().activeProfile());
+		// the fight itself (a hit taken in the last 5 s, or Shift's fight window), not the profile: Combat kept by hand
+		// (pause rail, a server's fixed profile) must not hide the compass, minimap and clock for good
+		boolean combat = now < combatUntil || ShiftController.fighting();
 		SlotSwitchController ctl = NoctenState.controller(sel);
 		ctl.setReducedMotion(!Fx.travel() || prof.reducedMotion());
 		double dt = lastFrame == 0 ? 0 : Math.clamp((now - lastFrame) / 1000.0, 0, 0.1);
@@ -238,6 +246,17 @@ final class NoctenHud {
 		sync(mc, p, ctl, sel, now);
 		double motionDt = dt * style.motion().scale();
 		ctl.step(motionDt);
+		if (p.isSpectator()) {
+			// A spectator has no hotbar of items: the game's spectator menu (the number keys) owns that row. No thread,
+			// items, node or pennant under it; the compass, minimap and the other top widgets stay.
+			Fx.restore(veilPrev);
+			hideItems = hidePrev;
+			pennantShown = 0;
+			tagAlpha = 0;
+			HudSignals.chatLift(0);
+			HudExtras.draw(g, mc, p, prof, lay, c, cx, u, dy, combat, now);
+			return;
+		}
 
 		g.pose().pushMatrix();
 		// a hit makes the thread (and what hangs on it) shiver for 200 ms; not with Reduced motion
@@ -359,7 +378,12 @@ final class NoctenHud {
 			pennantShown = 0;
 			return;
 		}
-		if (mc.gameMode != null && mc.gameMode.canHurtPlayer()) StatusRows.draw(g, p, lay, c, cx, u, now, prof.reducedMotion());
+		if (mc.gameMode != null && mc.gameMode.canHurtPlayer() && Guard.on(Guard.STATUS)) {
+			int depth = Guard.depth(g);
+			float op = Fx.opacity;
+			try { Guard.probe(Guard.STATUS); StatusRows.draw(g, p, lay, c, cx, u, now, prof.reducedMotion()); }
+			catch (RuntimeException | LinkageError e) { Guard.unwind(g, depth); Fx.restore(op); Guard.fail(Guard.STATUS, e); }
+		}
 		// the vanilla chat sits on "height - 40": lift it (ChatLiftMixin) until it clears the hearts row (survival, with
 		// the absorption row when there is one) or, in creative, the top of the thread's items
 		boolean vitals = mc.gameMode != null && mc.gameMode.canHurtPlayer();
@@ -382,16 +406,33 @@ final class NoctenHud {
 		lap(3);
 		HudExtras.draw(g, mc, p, prof, lay, c, cx, u, dy, combat, now);
 		lap(4);
-		g.pose().pushMatrix();
-		g.pose().translate(0, dy);
-		NexusController.draw(g, mc, lay, c, cx, u);
+		int depth = Guard.depth(g);
+		float op = Fx.opacity;
+		if (Guard.on(Guard.NEXUS)) {
+			try {
+				g.pose().pushMatrix();
+				g.pose().translate(0, dy);
+				Guard.probe(Guard.NEXUS);
+				NexusController.draw(g, mc, lay, c, cx, u);
+				g.pose().popMatrix();
+			} catch (RuntimeException | LinkageError e) { Guard.unwind(g, depth); Fx.restore(op); NexusController.close(); Guard.fail(Guard.NEXUS, e); }
+		}
 		// the item-lore pill is not drawn over a skinned container (the Nocten tooltip there names the item)
-		boolean lore = !(mc.gui.screen() instanceof ThemeScreen) && !nexus && !ContainerSkin.owning();
-		heldTagUpdate(p, prof, sel, lore, now, dt);
-		if (lore) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
-		else pennantShown = 0;
-		if (tagAlpha > 0.001f) heldTag(g, mc, ctl, lay, c, prof, sel + 1, cx, u, now, travel);
-		g.pose().popMatrix();
+		boolean lore = !(mc.gui.screen() instanceof ThemeScreen) && !nexus && !ContainerSkin.owning() && Guard.on(Guard.LORE);
+		try {
+			g.pose().pushMatrix();
+			g.pose().translate(0, dy);
+			if (lore) Guard.probe(Guard.LORE);
+			heldTagUpdate(p, prof, sel, lore, now, dt);
+			if (lore) pennant(g, mc, ctl, lay, c, prof, sel + 1, cx, u, combat, now, travel ? motionDt : dt, travel);
+			else pennantShown = 0;
+			if (tagAlpha > 0.001f && lore) heldTag(g, mc, ctl, lay, c, prof, sel + 1, cx, u, now, travel);
+			g.pose().popMatrix();
+		} catch (RuntimeException | LinkageError e) {
+			Guard.unwind(g, depth); Fx.restore(op);
+			pennantShown = 0; lName = null; animOpen = 1; animW = -1; animLines = Long.MAX_VALUE / 4; animTravel = false; animSweep = -1;
+			Guard.fail(Guard.LORE, e);
+		}
 		lap(5);
 	}
 
@@ -749,8 +790,17 @@ final class NoctenHud {
 		lastLevel = p.experienceLevel;
 	}
 
+	/**
+	 * The lore model of a stack, or null when it has no tooltip to show: a server's menu item or filler pane with
+	 * {@code tooltip_display={hide_tooltip:true}} returns no lines at all outside creative (vanilla shows nothing for it,
+	 * so Nocten shows no pennant either), and a modded item whose tooltip code throws gets no pennant instead of
+	 * taking the HUD down.
+	 */
 	static LoreModel model(Minecraft mc, Player p, ItemStack st) {
-		List<Component> tip = st.getTooltipLines(Item.TooltipContext.of(mc.level), p, TooltipFlag.NORMAL);
+		List<Component> tip;
+		try { tip = st.getTooltipLines(Item.TooltipContext.of(mc.level), p, TooltipFlag.NORMAL); }
+		catch (RuntimeException e) { return null; }
+		if (tip == null || tip.isEmpty()) return null;
 		List<List<LoreModel.Segment>> lines = new ArrayList<>();
 		for (int i = 1; i < tip.size(); i++) lines.add(segments(tip.get(i)));
 		List<String> enchants = new ArrayList<>();

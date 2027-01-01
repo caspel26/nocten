@@ -29,7 +29,9 @@ import net.minecraft.client.gui.screens.Screen;
  * The search across the top is a real field (audit #23); "Applies to" is a real dropdown; toggles are switches (#22).
  *
  * <p>Editing contract (audit #09): simple settings apply at once and a short toast offers Undo (Ctrl+Z, Ctrl+Y redoes);
- * sliders change the HUD live while dragged and are written once, on release or 300 ms after the last key (#24).
+ * the one-off actions Forget seen items and Default order (Nexus) apply at once without a toast or Undo, and the Nexus slot
+ * cycle is undoable with Ctrl+Z but shows no toast; Reduced motion, Red edges, Death screen and Chat style always apply to
+ * every profile (core Settings.GLOBAL); sliders change the HUD live while dragged and are written once, on release or 300 ms after the last key (#24).
  *
  * <p>Keyboard (audit #11): Tab and Shift+Tab move between the search, "Applies to", the categories, the rows and Back;
  * arrows move inside each; Enter or Space acts; Ctrl+F searches; Esc clears the search first, then leaves. Typing
@@ -46,6 +48,7 @@ public final class SettingsScreen extends Canvas {
 			this(cat, label, help, def, type, on, t, setT, value, opts, chosen, step, key, "", false);
 		}
 		Row withKeywords(String k) { return new Row(cat, label, help, def, type, on, t, setT, value, opts, chosen, step, key, keywords + " " + k, searchOnly); }
+		Row withHelpNote(String note) { Supplier<String> h = help; return new Row(cat, label, () -> h.get() + note, def, type, on, t, setT, value, opts, chosen, step, key, keywords, searchOnly); }
 	}
 
 	private static final String[] CATS = {"HUD", "Map", "Item lore", "Keys", "Accessibility", "Server", "Nexus"};
@@ -89,9 +92,16 @@ public final class SettingsScreen extends Canvas {
 		Map.entry("Map zoom", "map minimap zoom scale"),
 		Map.entry("Waypoints in the world", "waypoint waypoints marker beacon map navigation"),
 		Map.entry("Show mobs and players", "radar mobs players entities map minimap"),
+		Map.entry("Cave view", "cave caves underground mine mining tunnel xray map minimap fair"),
 		Map.entry("Waypoints", "waypoint map list death home"),
 		Map.entry("Add a waypoint", "waypoint map mark home"),
 		Map.entry("Minimap zoom", "map minimap zoom"));
+
+	/**
+	 * Rows that are the player's, not a profile's (core Settings.GLOBAL): a change applies to every profile whatever
+	 * "Applies to" says, so Shift never brings an old value back in a fight.
+	 */
+	private static final java.util.Set<String> PLAYER_WIDE = java.util.Set.of("Reduced motion", "Red edges at low health", "Death screen", "Chat style");
 
 	private static final String[] SKINS = java.util.Arrays.stream(Settings.Skin.values()).map(v -> v.label).toArray(String[]::new);
 	private static final String[] SPACINGS = java.util.Arrays.stream(dev.caspel.nocten.core.HotbarLayout.Spacing.values()).map(v -> v.label).toArray(String[]::new);
@@ -121,10 +131,12 @@ public final class SettingsScreen extends Canvas {
 	public SettingsScreen(Screen parent) {
 		super("Nocten settings", parent);
 		// HUD: exactly the rows of ui/08.
-		toggle("HUD", "Compass", "Heading and coordinates at the top centre. Hidden while you fight.", "On",
+		toggle("HUD", "Compass", "Heading and coordinates at the top centre. Hidden while you fight. "
+				+ "Where the world or server hides coordinates (the reducedDebugInfo game rule), the compass hides them too.", "On",
 			() -> f().compass(), v -> feat(x -> x.withCompass(v)));
 		toggle("HUD", "Status effects", "Glass pills in the top right: icon, name, level and time left, the effect ending first on top and endless ones last. "
-				+ "Under 10 seconds a pill breathes; a harmful effect carries a small red diamond. More than six: the last row counts the rest.", "On",
+				+ "Under 10 seconds a pill breathes; a harmful effect carries a small red diamond. More than six: the last row counts the rest. "
+				+ "Off: the game's own effect icons come back (so does Hide in HUD Studio).", "On",
 			() -> f().effects(), v -> feat(x -> x.withEffects(v)));
 		toggle("HUD", "Performance", "Frames per second and, on a server, your ping, in the top left.", "Off",
 			() -> f().performance(), v -> feat(x -> x.withPerformance(v)));
@@ -135,7 +147,7 @@ public final class SettingsScreen extends Canvas {
 		choice("HUD", "Size", "Auto fits the HUD to the window height. 2×, 3× and 4× keep it at that many pixels per unit.", "Auto",
 			new String[] {"Auto", "2×", "3×", "4×"}, () -> Math.max(0, f().size() - 1),
 			i -> feat(x -> x.withSize(i == 0 ? 0 : i + 1)));
-		slider("HUD", "Hotbar curve", "At 0% the hotbar is a straight line; 100% is the full signature arc.", "100%",
+		slider("HUD", "Hotbar curve", "At 0% the hotbar is a straight line; 100% is the signature arc, and up to 160% bends it further.", "100%",
 			() -> p().curvature() / 1.6, t -> live(x -> x.withCurvature(Math.round(t * 16) / 10.0)), () -> Math.round(p().curvature() * 100) + "%");
 		choice("HUD", "Hotbar spacing", "Room between the nine slots. Comfortable gives each item a little more air; Airy the most. "
 				+ "On a narrow window it closes up as far as it has to.", "Comfortable",
@@ -148,7 +160,9 @@ public final class SettingsScreen extends Canvas {
 		toggle("HUD", "Damage direction", "A short arc on the edge of the screen toward whatever hit you. With Reduced motion, a brief tint on that side.", "On",
 			() -> f().damageDirection(), v -> feat(x -> x.withDamageDirection(v)));
 		all.add(new Row("HUD", "Nocten inventory", () -> "The inventory and creative inventory in Nocten's glass, with the hotbar on its thread below; crafting tables, chests, "
-				+ "furnaces, dispensers, hoppers, shulker boxes, grindstones and brewing stands in the same glass, every slot where the game puts it. "
+				+ "furnaces, dispensers, hoppers, shulker boxes, grindstones, brewing stands, anvils, smithing and enchanting tables, stonecutters, "
+				+ "looms, cartography tables, beacons, crafters and villager trades in the same glass, every slot where the game puts it. "
+				+ "Horse, llama and camel inventories and other mods' screens stay as they are. "
 				+ "Every click, shortcut and recipe works as in the game. Off shows the vanilla screens. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::inventory, null, null, () -> ClientPrefs.inventory() ? "On" : "Off", null, null,
 			d -> prefChange("Nocten inventory", ClientPrefs.inventory(), d == 0 ? !ClientPrefs.inventory() : d > 0, ClientPrefs::inventory), null));
@@ -197,6 +211,9 @@ public final class SettingsScreen extends Canvas {
 		toggle("Map", "Show mobs and players", "Some servers forbid radar. Off by default. When on: small dots on the minimap, hostile mobs in coral, "
 				+ "other creatures muted, players in the theme's light colour.", "Off",
 			() -> m().radar(), v -> map(x -> x.withRadar(v)));
+		toggle("Map", "Cave view", "Under a rock roof and out of daylight, the map shows the cave around your feet instead of the surface "
+				+ "far above. Off: always the surface. Some servers ask players not to use cave maps; this is the switch.", "On",
+			() -> m().caves(), v -> map(x -> x.withCaves(v)));
 		all.add(new Row("Map", "Waypoints", () -> "The waypoints of this world: show or hide, rename, recolour, delete. The Add a waypoint key "
 			+ "marks where you stand; your last death is kept as one.", null, Type.LINK, null, null, null,
 			() -> Minecraft.getInstance().player == null ? "Only in a world" : Waypoints.count() == 0 ? "None yet" : Waypoints.count() + "", null, null,
@@ -226,8 +243,8 @@ public final class SettingsScreen extends Canvas {
 		keyRow("Add a waypoint", "Marks where you stand: a tiny prompt asks for a name (Enter saves, Tab changes the colour, Esc cancels).",
 			() -> NoctenClient.addWaypoint);
 		keyRow("Minimap zoom", "Steps the minimap through 1×, 2× and 4×.", () -> NoctenClient.mapZoom);
-		keyRow("Hide HUD (recording)", "Fades the whole Nocten HUD away for a clean shot, and back with a second press. The hand and the crosshair stay. "
-			+ "Only for this session.", () -> NoctenClient.recordHud);
+		keyRow("Hide HUD (recording)", "Fades the whole Nocten HUD away for a clean shot, and back with a second press. The hand, the crosshair, the chat and the game's "
+			+ "own overlays (boss bars, titles, the action bar, the scoreboard, air bubbles, a mount's health) stay. Only for this session.", () -> NoctenClient.recordHud);
 		// Accessibility. The first four rows keep their places (tests and muscle memory).
 		toggle("Accessibility", "Reduced motion", "The selection jumps to the slot and lore appears at once. Menus keep short fades only. The same information is shown.", "Off",
 			() -> p().reducedMotion(), v -> set(x -> x.withReducedMotion(v)));
@@ -243,7 +260,7 @@ public final class SettingsScreen extends Canvas {
 				+ "stronger separators and white focus outlines. Kept on this computer for every profile.",
 			"Off", Type.TOGGLE, ClientPrefs::highContrast, null, null, () -> ClientPrefs.highContrast() ? "On" : "Off", null, null,
 			d -> prefChange("High contrast", ClientPrefs.highContrast(), d == 0 ? !ClientPrefs.highContrast() : d > 0, ClientPrefs::highContrast), null));
-		all.add(new Row("Accessibility", "Interface sounds", () -> "Quiet clicks, ticks and a soft chime in Nocten menus. Kept on this computer.",
+		all.add(new Row("Accessibility", "Interface sounds", () -> "Quiet clicks, ticks and a soft chime in Nocten menus, and when the Hide HUD and Minimap zoom keys are used in game. Kept on this computer.",
 			"On", Type.TOGGLE, ClientPrefs::interfaceSounds, null, null, () -> ClientPrefs.interfaceSounds() ? "On" : "Off", null, null,
 			d -> prefChange("Interface sounds", ClientPrefs.interfaceSounds(), d == 0 ? !ClientPrefs.interfaceSounds() : d > 0, ClientPrefs::interfaceSounds), null));
 		all.add(new Row("Accessibility", "Replay introduction", () -> "The short interactive introduction from your first world: layout, slots and lore, Nexus, theme.",
@@ -271,6 +288,8 @@ public final class SettingsScreen extends Canvas {
 		for (int i = 0; i < all.size(); i++) {
 			String k = ALIASES.get(all.get(i).label());
 			if (k != null && !serverAddresses.containsKey(all.get(i))) all.set(i, all.get(i).withKeywords(k));
+			if (PLAYER_WIDE.contains(all.get(i).label()) && !serverAddresses.containsKey(all.get(i)))
+				all.set(i, all.get(i).withHelpNote(" The same in every profile, so Shift never changes it."));
 		}
 		refresh();
 	}
@@ -344,7 +363,11 @@ public final class SettingsScreen extends Canvas {
 				String pr = ClientPrefs.serverProfile(addr);
 				return pr == null ? 0 : Math.max(0, ids.indexOf(pr) + 1);
 			};
-			all.add(new Row("Server", e.getValue(), () -> "Automatic lets Shift choose a profile as you play. Pick a profile to keep it on this server.", null, Type.CHOICE, null, null, null,
+			all.add(new Row("Server", e.getValue(), () -> "Automatic lets Shift choose a profile as you play. Pick a profile to keep it on this server: "
+					+ "it applies each time you join and replaces a profile kept from the pause menu. While you play, the pause menu's Shift "
+					+ "entry or the Switch profile key can still change it."
+					+ (ShiftController.manual() ? " Right now Shift keeps " + cap(ClientPrefs.shiftOverride()) + " everywhere (chosen by hand)." : ""),
+				null, Type.CHOICE, null, null, null,
 				() -> opts[chosen.getAsInt()], opts, chosen,
 				d -> {
 					String was = ClientPrefs.serverProfile(addr);
@@ -380,7 +403,7 @@ public final class SettingsScreen extends Canvas {
 		if (before.equals(after)) return;
 		Row r = shown.isEmpty() ? null : shown.get(Math.clamp(selected, 0, shown.size() - 1));
 		push(() -> NoctenState.restore(before), () -> NoctenState.restore(after));
-		if (r != null) toast(r.label() + ": " + r.value().get() + scopeNote(), this::undo);
+		if (r != null) toast(r.label() + ": " + r.value().get() + scopeNote(r), this::undo);
 	}
 
 	/** A slider change: live in memory, written on release or after 300 ms without keys (one undo step per drag). */
@@ -439,6 +462,9 @@ public final class SettingsScreen extends Canvas {
 
 	private static String scopeNote() { return target == null ? "" : " (" + cap(target) + ")"; }
 
+	/** The scope note for a row: none for the player-wide rows (they change every profile). */
+	private static String scopeNote(Row r) { return PLAYER_WIDE.contains(r.label()) ? "" : scopeNote(); }
+
 	static String cap(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1).toLowerCase(Locale.ROOT); }
 
 	private static String targetLabel() { return target == null ? "All profiles" : cap(target); }
@@ -457,13 +483,6 @@ public final class SettingsScreen extends Canvas {
 		target = i <= 0 ? null : ids.get(Math.min(i - 1, ids.size() - 1));
 		scopeOpen = false;
 		narrate("Applies to " + targetLabel());
-	}
-
-	/** Kept for callers that step the active profile directly. */
-	static void cycleProfile(int d) {
-		var ids = NoctenState.settings().profiles().keySet().stream().sorted().toList();
-		int i = ids.indexOf(NoctenState.settings().activeProfile());
-		NoctenState.select(ids.get(Math.floorMod(i + (d == 0 ? 1 : d), ids.size())));
 	}
 
 	private static boolean matches(Row r, String q) {
@@ -785,7 +804,7 @@ public final class SettingsScreen extends Canvas {
 			y = Ui.paragraph(g, r.help().get(), helpX, y, Ui.BODY, helpW, 12, Ui.dim(), Ui.STRONG);
 			String v = r.value().get();
 			if (r.type() == Type.TOGGLE || r.type() == Type.SLIDER || r.type() == Type.CHOICE || r.type() == Type.CYCLE) {
-				String now = "Set to " + v + scopeNote() + (r.def() == null ? "." : r.def().equals(v) ? ", the default." : ". The default is " + r.def() + ".");
+				String now = "Set to " + v + scopeNote(r) + (r.def() == null ? "." : r.def().equals(v) ? ", the default." : ". The default is " + r.def() + ".");
 				Ui.paragraph(g, serverAddresses.containsKey(r) ? "Profile · " + v : now, helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.WHITE, Ui.STRONG);
 			} else if (r.def() != null) Ui.paragraph(g, "Default: " + r.def(), helpX, y + Ui.GAP, Ui.BODY, helpW, 10.5f, Ui.dim(), Ui.STRONG);
 			if (r.cat().equals("Nexus") && helpW >= 144) {
@@ -1068,7 +1087,11 @@ public final class SettingsScreen extends Canvas {
 	private void resetSlider(Row r) {
 		switch (r.label()) {
 			case "Hotbar curve" -> live(x -> x.withCurvature(1));
-			case "Lore time" -> live(x -> x.withLoreDuration(LoreModel.DurationPolicy.DEFAULT));
+			case "Lore time" -> { // each profile back to its own default (Combat's is short and flat)
+				if (dragStart == null) dragStart = NoctenState.saved();
+				for (String id : NoctenState.saved().profiles().keySet()) if (target == null || target.equals(id))
+					NoctenState.updateLive(id, x -> x.withLoreDuration(Settings.COMBAT.equals(id) ? Settings.COMBAT_PROFILE.loreDuration() : LoreModel.DurationPolicy.DEFAULT));
+			}
 			default -> { }
 		}
 		endLive();

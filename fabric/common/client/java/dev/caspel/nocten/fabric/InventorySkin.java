@@ -93,8 +93,11 @@ final class InventorySkin {
 	}
 
 	// ---- setting ----
-	/** Settings > HUD > Nocten inventory (on by default). Off gives the vanilla screens. */
-	static boolean enabled() { return ClientPrefs.inventory(); }
+	/** Settings > HUD > Nocten inventory (on by default) while Nocten is enabled (LabyMod's switch). Off gives the vanilla screens. */
+	static boolean allowed() { return ClientPrefs.inventory() && ClientPrefs.skinsAllowed(); }
+
+	/** The inventory skin: {@link #allowed()}, and it has not failed repeatedly this session (Guard). */
+	static boolean enabled() { return allowed() && Guard.on(Guard.INVENTORY); }
 
 	/** True while a Nocten inventory is the open screen: the HUD lifts its hotbar and hides what the card shows. */
 	static boolean owning() {
@@ -684,8 +687,30 @@ final class InventorySkin {
 	/** The screen background: the backdrop under the HUD draws the blur and veil; without it (HUD hidden), the veil. */
 	void background(GuiGraphicsExtractor g) {
 		if (Backdrop.consume()) return;
-		if (pal == null) geometry(g);
-		Ui.rect(g, 0, 0, g.guiWidth(), g.guiHeight(), Ui.alpha(Math.round(pal.veilA() * entrance()), pal.veil()));
+		try {
+			if (pal == null) geometry(g);
+			Ui.rect(g, 0, 0, g.guiWidth(), g.guiHeight(), Ui.alpha(Math.round(pal.veilA() * entrance()), pal.veil()));
+		} catch (RuntimeException | LinkageError e) { broken(e); }
+	}
+
+	/**
+	 * A failure while drawing: logged and counted (Guard). When the inventory skin keeps failing it is off for the
+	 * session, and this screen gives way to the game's own inventory (same menu, same items, nothing is lost).
+	 */
+	private boolean swapped;
+
+	private void broken(Throwable e) {
+		Guard.fail(Guard.INVENTORY, e);
+		if (Guard.on(Guard.INVENTORY) || swapped) return;
+		swapped = true;
+		Minecraft mc = Minecraft.getInstance();
+		Screen own = host.screen();
+		mc.execute(() -> {
+			if (mc.gui.screen() != own || mc.player == null) return;
+			HudBridge.show(mc, creative
+				? new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), mc.options.operatorItemsTab().get())
+				: new InventoryScreen(mc.player));
+		});
 	}
 
 	/** Veil drawn by the HUD backdrop layer, right after the blur. */
@@ -733,8 +758,12 @@ final class InventorySkin {
 	void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
 		fadeBase = Fx.opacity;
 		float outer = Fx.fade(closeFactor());
+		int depth = Guard.depth(g);
 		try {
-			renderBody(g, mouseX, mouseY);
+			if (!swapped) { Guard.probe(Guard.INVENTORY); renderBody(g, mouseX, mouseY); }
+		} catch (RuntimeException | LinkageError e) {
+			Guard.unwind(g, depth);
+			broken(e);
 		} finally {
 			Fx.restore(outer);
 		}
@@ -1569,6 +1598,7 @@ final class InventorySkin {
 			return;
 		}
 		if (tip.stale(st, pal)) tip.build(st, host.tooltip(sl, st), pal);
+		if (tip.blank()) return; // a hidden tooltip (hide_tooltip): nothing, as in vanilla
 		float w = tip.width(), h = tip.height();
 		float x = (float) lay.tooltipX(w, effectsRight, bookLeft), y = (float) InventoryLayout.tooltipY(sy[i], h);
 		if (kind[i] == K_HOTBAR) y = Math.min(y, sy[i] - 24 - h);

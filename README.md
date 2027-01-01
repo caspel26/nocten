@@ -40,7 +40,7 @@
 <p align="center"><sub>Real client captures from the first-run card on Fabric 26.4.1, stepped by the game test's frozen animation clock (<a href="tools/readme_reel.sh"><code>tools/readme_reel.sh</code></a>).</sub></p>
 
 > [!NOTE]
-> Pre-release. No build is published yet; run it from source in a separate client profile. Nocten is client-side only: it sends no telemetry, bundles no Mojang assets and never rewrites your game config.
+> Pre-release. No build is published yet; run it from source in a separate client profile. Nocten is client-side only: it sends no telemetry and bundles no Mojang assets. It keeps its own preferences in `config/nocten*.properties`; the only game file it writes is `options.txt`, and only for its own key bindings (a key you change in Settings → Keys, or a default key moved because another mod uses it). On LabyMod it also switches off LabyMod's own hotbar-area widgets that it replaces, in LabyMod's config.
 
 <a href="docs/assets/ingame/night-slot5-lore.jpg"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten by Caspel. At night the diamond marks slot five, a thread curves under the hotbar, and the enchantments of the selected diamond sword appear above it."></a>
 <p align="center"><sub>Real in-game capture · Fabric 26.4.1 · Comfortable spacing · Night HUD cropped with a lilac gradient and the lockup</sub></p>
@@ -49,7 +49,7 @@
 
 **Keep your bearings.** Nine slots stay put while a diamond tracks your selection along a curved thread. Three spacings (Compact, Comfortable, Airy) fit it to your screen.<br>
 **Read your gear.** Switch slots for a brief lore preview above the item. Hold Left Alt for the full text.<br>
-**Make room for combat.** Shift hides the compass and trims lore to the item name when a fight starts.
+**Make room for combat.** While you fight, the compass, minimap and clock step aside and lore trims to the item name; Shift can also switch you to a Combat profile.
 
 ## Modules
 
@@ -153,10 +153,14 @@ Nocten draws its own text and icons, so it keeps its look under resource packs. 
 | <kbd>N</kbd> | Open the Nocten menu, including Echo. |
 | <kbd>V</kbd> | Open or close Nexus. Use your hotbar keys (normally 1–9) or ← / → and Enter to run a command. |
 | Hold <kbd>Left Alt</kbd> | Read the full lore. |
-| Unbound | Assign **Switch profile (Shift)** in Settings → Keys to cycle profiles. |
+| <kbd>B</kbd> | Add a waypoint where you stand. |
+| Unbound | Assign **Switch profile (Shift)** in Settings → Keys to cycle Automatic, Exploration and Combat. |
+| Unbound | Assign **Minimap zoom** (1×, 2×, 4×) and **Hide HUD (recording)** in Settings → Keys. |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search Settings. Try `hp`, `coords` or `contrast`. |
 | <kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd> | Undo / redo in Settings, Theme or Prism. |
 | <kbd>R</kbd> | Apply and reload a Prism mix on Fabric. |
+
+If another mod already uses one of these defaults (Simple Voice Chat uses V and N; Xaero's Minimap and JourneyMap use B), Nocten moves its own key to a free one (G, H, Y, U, I, J, K, O or Z) once, says so in a toast, and never moves it again; Settings → Keys shows the current keys.
 
 ## Quick start
 
@@ -204,7 +208,7 @@ On LabyMod, Prism saves mixes but cannot apply them, and Theme uses the vanilla 
 ## Status and roadmap
 
 - **Verified in game** · [Both Fabric targets](docs/status.md) ran the client game test. The [capture log](docs/screenshots.md) covers the HUD, menus, combat switching and pack reloads.
-- **Verified in the LabyMod dev client** · [26.3 checks](docs/labymod.md) covered onboarding, HUD and lore, Nexus, pause rail, Settings, Theme, the Enabled switch and N/V bindings.
+- **Verified in the LabyMod dev client** · [26.3 checks](docs/labymod.md) covered onboarding, HUD and lore, Nexus, pause rail, Settings, Theme, the Enabled switch (for the HUD) and N/V bindings.
 - **Unit-tested** · The [Java core](docs/core.md) suite passed, including contrast checks and Prism reload failure handling. Simulated server transitions are unit tests.
 - **Still to verify** · LabyMod Studio, Prism, Echo, Pulse, Shift, combat, critical health, mounts, multiplayer and the packaged addon in a regular launcher profile.
 
@@ -212,7 +216,7 @@ Known issue on Fabric: Nexus can briefly select a hotbar slot for one tick befor
 
 ## Performance and privacy
 
-Nocten sends **no telemetry by default**. Pulse reads a bundled file. Echo stores sessions locally. Seen-item history stores bounded content hashes and can be cleared under **Settings → Item lore → Forget seen items**.
+Nocten sends **no telemetry** and makes no network connections of its own. Pulse reads a bundled file. Echo stores sessions locally. Seen-item history stores bounded content hashes and can be cleared under **Settings → Item lore → Forget seen items**.
 
 Core layout queries and animation steps avoid per-frame allocations. Settings sliders preview changes in memory and save after editing. **Settings → HUD → Performance** shows FPS and server ping.
 
