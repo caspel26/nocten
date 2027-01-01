@@ -4225,8 +4225,12 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				motionSizes(context);
 				return;
 			}
+			// nocten-rest-only: the full run without the scenarios another marker already runs alone (title and hub, day
+			// captures, pause rail, Pulse, Settings captures, HUD Studio undo, Theme, Prism, Echo, Studio, Nexus, the health
+			// states, the resolution matrix, long lore), for quick iteration on them.
+			boolean rest = java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-rest-only"));
 			context.takeScreenshot("day-slot5-settled");
-			profile(context);
+			if (!rest) profile(context);
 			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
 			context.waitTicks(10);
 			lore(context);
@@ -4277,7 +4281,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new dev.caspel.nocten.fabric.PulseScreen(null));
 			context.waitTicks(40); // the thread draws itself and the lines arrive one by one
 			context.takeScreenshot("pulse");
-			savedServer(context);
+			if (!rest) savedServer(context);
 			// Settings: the names of earlier captures kept (Hotbar, Map, Item lore, Keys, Accessibility, Server profiles).
 			context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().focus(1));
 			context.waitTicks(16);
@@ -4310,12 +4314,12 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new dev.caspel.nocten.fabric.HubScreen(null));
 			context.waitTicks(16);
 			context.takeScreenshot("hub");
-			mouse(context);
-			settingsInput(context);
+			if (!rest) mouse(context);
+			if (!rest) settingsInput(context);
 			studioUndo(context);
-			railVanilla(context);
-			settingsMore(context);
-			settingsPages(context);
+			if (!rest) railVanilla(context);
+			if (!rest) settingsMore(context);
+			if (!rest) settingsPages(context);
 			theme(context);
 			themeMore(context);
 			prism(context);
@@ -4329,7 +4333,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
 			context.waitTicks(40);
 			context.takeScreenshot("echo");
-			onboarding(context);
+			if (!rest) onboarding(context);
 			context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());
 			context.waitTicks(3);
 			context.getInput().pressKey(InputConstants.KEY_TAB);
@@ -4382,8 +4386,8 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5 true");
 			context.waitTicks(200); // let Shift return to Exploration (8 s)
 			// The motion showcase (impact pass), then the resolutions and aspect ratios.
-			motion(context, sp);
-			motionSizes(context);
+			if (!rest) motion(context, sp);
+			if (!rest) motionSizes(context);
 			matrix(context, 1280, 720, 2);
 			matrix(context, 1920, 1080, 3);
 			matrix(context, 1920, 1080, 2);
@@ -4391,18 +4395,18 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			matrix(context, 2560, 1440, 3);
 			matrix(context, 3440, 1440, 3);
 			matrix(context, 854, 480, 2);
-			menuKit(context);
-			spacing(context, sp);
+			if (!rest) menuKit(context);
+			if (!rest) spacing(context, sp);
 			size(context, 1920, 1080, 3);
 			longLore(context, sp);
-			signals(context, sp);
-			hudFeatures(context, sp);
-			minimap(context, sp);
-			inventory(context, sp);
-			inventoryInput(context, sp);
-			containers(context, sp);
-			screens(context, sp);
-			robustness(context, sp);
+			if (!rest) signals(context, sp);
+			if (!rest) hudFeatures(context, sp);
+			if (!rest) minimap(context, sp);
+			if (!rest) inventory(context, sp);
+			if (!rest) inventoryInput(context, sp);
+			if (!rest) containers(context, sp);
+			if (!rest) screens(context, sp);
+			if (!rest) robustness(context, sp);
 			// Nexus left open when the world closes must not survive into the menus or the next world.
 			context.setScreen(() -> null);
 			context.waitTicks(3);

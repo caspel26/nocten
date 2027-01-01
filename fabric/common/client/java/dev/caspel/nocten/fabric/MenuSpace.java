@@ -40,6 +40,10 @@ public final class MenuSpace {
 	 * units. The game test points the mouse with it.
 	 */
 	public static double windowPerUnit(Object screen) {
+		// The death screen is not a Canvas: it draws in its own 360-unit-high space (DeathSkin.H), like the HUD.
+		if (screen instanceof net.minecraft.client.gui.screens.DeathScreen) {
+			try { return Minecraft.getInstance().getWindow().getScreenHeight() / 360.0; } catch (RuntimeException e) { return windowPerUnit(); }
+		}
 		if (!(screen instanceof Canvas c)) return windowPerUnit();
 		return windowPerUnit() / ppu() * c.k() * guiScale();
 	}
