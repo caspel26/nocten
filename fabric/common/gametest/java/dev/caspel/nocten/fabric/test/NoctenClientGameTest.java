@@ -1203,7 +1203,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	}
 
 	// ---- The menu kit (docs/design/menus.md, phase A): menu units, the selection language, motion tokens, scrolling ----
-	private static final String[] MENU_SIZES = {"small", "medium", "large"};
+	private static final String[] MENU_SIZES = {"small", "medium", "large", "xlarge"};
 
 	/** Every menu at one window size, menu size and GUI scale: {@code kit-<tag>-<screen>.png}. */
 	private static void kitScreens(ClientGameTestContext context, String tag, boolean all) {
@@ -1263,7 +1263,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(Math.abs(ppu1080 - ppu1440) < 1e-9 && Math.abs(ppu1080 - 2.25) < 1e-9, "menu units follow the GUI scale, not the window: " + ppu1080 + " / " + ppu1440);
 		// 2. The three menu sizes at the reference (1920 x 1080, GUI scale 3), every screen at Medium.
 		size(context, 1920, 1080, 3);
-		for (int m = 0; m < 3; m++) {
+		for (int m = 0; m < MENU_SIZES.length; m++) {
 			menuSize(context, m);
 			kitScreens(context, MENU_SIZES[m] + "-1920x1080-s3", m == 1);
 		}

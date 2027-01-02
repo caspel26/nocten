@@ -100,7 +100,7 @@ Every key can be changed in **Settings → Keys**. If another mod already uses o
 
 Nocten sends **no telemetry** and makes no network connections. Echo and the seen-item history stay on your machine, and the history can be cleared in **Settings → Item lore**. It bundles no Mojang assets, and the interface sounds use vanilla sound events.
 
-**Settings → Accessibility** has High contrast, Reduced motion, a three-step Menu size (Large by default) and a switch for the red edges at low health. The first-run introduction works fully from the keyboard. Details: [docs/accessibility.md](docs/accessibility.md).
+**Settings → Accessibility** has High contrast, Reduced motion, a four-step Menu size (Large by default, up to Extra large) and a switch for the red edges at low health. The first-run introduction works fully from the keyboard. Details: [docs/accessibility.md](docs/accessibility.md).
 
 If a drawing routine fails repeatedly, Nocten turns that part off and the vanilla interface returns; it does not crash the game.
 

@@ -44,6 +44,28 @@ final class Ui {
 	/** The oversample level for text drawn at {@code ppu} physical pixels per unit. */
 	static String densityForPpu(double ppu) { return ppu < 2.5 ? "_o2" : ppu < 3.5 ? "_o3" : ppu < 4.75 ? "_o4" : ""; }
 
+	/** Sheet codes (sixteenths of an oversample) that exist as font/*_m<code>.json: tools/gen_menu_fonts.py builds the same table. */
+	private static final int[] MENU_CODES = menuCodes();
+
+	private static int[] menuCodes() {
+		java.util.TreeSet<Integer> set = new java.util.TreeSet<>();
+		for (double base : new double[] {dev.caspel.nocten.core.MenuMetrics.MIN_BASE, 1.5, 2.25, dev.caspel.nocten.core.MenuMetrics.MAX_BASE})
+			for (dev.caspel.nocten.core.MenuMetrics.Size size : dev.caspel.nocten.core.MenuMetrics.Size.values())
+				set.add((int) Math.round(base * size.factor * TEXT_BODY * 16));
+		return set.stream().mapToInt(Integer::intValue).toArray();
+	}
+
+	/**
+	 * The glyph sheet for the menus' body text: one texel per screen pixel (Minecraft samples glyph sheets with NEAREST
+	 * filtering, so any other ratio drops or doubles texels). The nearest existing sheet, for fractional GUI scales.
+	 */
+	static String menuDensityFor(double ppu) {
+		double want = ppu * TEXT_BODY * 16;
+		int best = MENU_CODES[0];
+		for (int c : MENU_CODES) if (Math.abs(c - want) < Math.abs(best - want)) best = c;
+		return "_m" + best;
+	}
+
 	/**
 	 * Switches the faces to the raster that suits the menus' density (MenuSpace), which differs from the HUD's: Canvas
 	 * calls it after {@link #sync}. The styles are cached per density, so switching back and forth within a frame keeps
@@ -52,7 +74,7 @@ final class Ui {
 	static void menuDensity() {
 		double ppu = MenuSpace.ppu();
 		pixelsPerGu(ppu);
-		String d = densityForPpu(ppu);
+		String d = menuDensityFor(ppu);
 		if (d.equals(density)) return;
 		density = d;
 		faces(NoctenState.style().type());

@@ -22,7 +22,7 @@ final class ClientPrefs {
 	private static boolean interfaceSounds = true;
 	/** Settings > Screens > Inventory and containers: the Nocten skin of the inventory and creative screens. On by default. */
 	private static boolean inventory = true;
-	/** Settings > Accessibility > Menu size: 0 Small, 1 Medium, 2 Large (default; core MenuMetrics.Size). This computer, every profile. */
+	/** Settings > Accessibility > Menu size: 0 Small, 1 Medium, 2 Large (default), 3 Extra large (core MenuMetrics.Size). This computer, every profile. */
 	static final int DEFAULT_MENU_SIZE = 2;
 	private static int menuSize = DEFAULT_MENU_SIZE;
 	/** Settings > Profiles > Return delay: seconds Combat stays after the last sign of a fight (0..30, default 8). */
@@ -66,7 +66,7 @@ final class ClientPrefs {
 		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
 		interfaceSounds = !"false".equals(p.getProperty("a11y.interfaceSounds"));
 		inventory = !"false".equals(p.getProperty("inventory.nocten"));
-		menuSize = Math.clamp(parse(p.getProperty("menu.size"), DEFAULT_MENU_SIZE), 0, 2);
+		menuSize = Math.clamp(parse(p.getProperty("menu.size"), DEFAULT_MENU_SIZE), 0, 3);
 		returnDelay = Math.clamp(parse(p.getProperty("shift.returnDelay"), DEFAULT_RETURN_DELAY), 0, 30);
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
@@ -171,7 +171,7 @@ final class ClientPrefs {
 	static void inventory(boolean v) { inventory = v; save(); }
 
 	static int menuSize() { return menuSize; }
-	static void menuSize(int v) { menuSize = Math.clamp(v, 0, 2); save(); }
+	static void menuSize(int v) { menuSize = Math.clamp(v, 0, 3); save(); }
 
 	static int returnDelay() { return returnDelay; }
 	static void returnDelay(int seconds) { returnDelay = Math.clamp(seconds, 0, 30); save(); }

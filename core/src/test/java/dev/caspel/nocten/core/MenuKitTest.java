@@ -15,6 +15,8 @@ class MenuKitTest {
 		assertEquals(2.25 * 1.25, MenuMetrics.ppu(3, MenuMetrics.Size.LARGE), 1e-9);
 		assertEquals(MenuMetrics.Size.MEDIUM, MenuMetrics.Size.of(7));
 		assertEquals(MenuMetrics.Size.LARGE, MenuMetrics.Size.of(2));
+		assertEquals(MenuMetrics.Size.EXTRA_LARGE, MenuMetrics.Size.of(3));
+		assertEquals(2.25 * 1.5, MenuMetrics.ppu(3, MenuMetrics.Size.EXTRA_LARGE), 1e-9);
 	}
 
 	@Test void theReferenceIsAbout853By480() {

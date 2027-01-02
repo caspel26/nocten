@@ -87,7 +87,13 @@ final class Backdrop {
 		pendingVeil = null;
 		if (cv == null || !Guard.on(Guard.BACKDROP)) return;
 		int depth = Guard.depth(g);
-		try { Guard.probe(Guard.BACKDROP); g.nextStratum(); cv.drawBackdrop(g); }
+		try {
+			Guard.probe(Guard.BACKDROP);
+			g.nextStratum();
+			// Twice: one veil leaves a third of a widget's brightness, enough to run through the menu's text.
+			cv.drawBackdrop(g);
+			cv.drawBackdrop(g);
+		}
 		catch (RuntimeException | LinkageError e) { Guard.unwind(g, depth); Guard.fail(Guard.BACKDROP, e); }
 	}
 

@@ -11,14 +11,14 @@ public final class MenuMetrics {
 
 	/** Settings > Accessibility > Menu size. */
 	public enum Size {
-		SMALL("Small", 0.85), MEDIUM("Medium", 1.0), LARGE("Large", 1.25);
+		SMALL("Small", 0.85), MEDIUM("Medium", 1.0), LARGE("Large", 1.25), EXTRA_LARGE("Extra large", 1.5);
 
 		public final String label;
 		public final double factor;
 
 		Size(String label, double factor) { this.label = label; this.factor = factor; }
 
-		/** A stored index (0 Small, 1 Medium, 2 Large); anything else is Medium. */
+		/** A stored index (0 Small, 1 Medium, 2 Large, 3 Extra large); anything else is Medium. */
 		public static Size of(int i) { return i >= 0 && i < values().length ? values()[i] : MEDIUM; }
 	}
 
