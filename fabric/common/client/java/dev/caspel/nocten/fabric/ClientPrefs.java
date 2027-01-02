@@ -22,8 +22,9 @@ final class ClientPrefs {
 	private static boolean interfaceSounds = true;
 	/** Settings > Screens > Inventory and containers: the Nocten skin of the inventory and creative screens. On by default. */
 	private static boolean inventory = true;
-	/** Settings > Accessibility > Menu size: 0 Small, 1 Medium (default), 2 Large (core MenuMetrics.Size). This computer, every profile. */
-	private static int menuSize = 1;
+	/** Settings > Accessibility > Menu size: 0 Small, 1 Medium, 2 Large (default; core MenuMetrics.Size). This computer, every profile. */
+	static final int DEFAULT_MENU_SIZE = 2;
+	private static int menuSize = DEFAULT_MENU_SIZE;
 	/** Settings > Profiles > Return delay: seconds Combat stays after the last sign of a fight (0..30, default 8). */
 	static final int DEFAULT_RETURN_DELAY = 8;
 	private static int returnDelay = DEFAULT_RETURN_DELAY;
@@ -65,7 +66,7 @@ final class ClientPrefs {
 		highContrast = "true".equals(p.getProperty("a11y.highContrast"));
 		interfaceSounds = !"false".equals(p.getProperty("a11y.interfaceSounds"));
 		inventory = !"false".equals(p.getProperty("inventory.nocten"));
-		menuSize = Math.clamp(parse(p.getProperty("menu.size"), 1), 0, 2);
+		menuSize = Math.clamp(parse(p.getProperty("menu.size"), DEFAULT_MENU_SIZE), 0, 2);
 		returnDelay = Math.clamp(parse(p.getProperty("shift.returnDelay"), DEFAULT_RETURN_DELAY), 0, 30);
 		nexusLabels = Math.clamp(parse(p.getProperty("nexus.labels"), 0), 0, 2);
 		nexusUses = Math.max(0, parse(p.getProperty("nexus.uses"), 0));
@@ -116,7 +117,7 @@ final class ClientPrefs {
 		if (highContrast) p.setProperty("a11y.highContrast", "true");
 		if (!interfaceSounds) p.setProperty("a11y.interfaceSounds", "false");
 		if (!inventory) p.setProperty("inventory.nocten", "false");
-		if (menuSize != 1) p.setProperty("menu.size", Integer.toString(menuSize));
+		if (menuSize != DEFAULT_MENU_SIZE) p.setProperty("menu.size", Integer.toString(menuSize));
 		if (returnDelay != DEFAULT_RETURN_DELAY) p.setProperty("shift.returnDelay", Integer.toString(returnDelay));
 		if (nexusLabels != 0) p.setProperty("nexus.labels", Integer.toString(nexusLabels));
 		if (nexusUses != 0) p.setProperty("nexus.uses", Integer.toString(nexusUses));

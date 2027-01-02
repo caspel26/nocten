@@ -304,7 +304,7 @@ public final class SettingsScreen extends Canvas {
 		last().get = p -> p.features().criticalBorders() ? 1 : 0;
 		last().put = (p, i) -> feat(p, f -> f.withCriticalBorders(i == 1));
 		add(comp("a11y.menuSize", 7, Kind.CHOICE, "Menu size", "Draw Nocten's menus smaller or larger; the HUD keeps its own size.",
-			ClientPrefs::menuSize, ClientPrefs::menuSize, 1).opts(Arrays.stream(MenuMetrics.Size.values()).map(v -> v.label).toArray(String[]::new))
+			ClientPrefs::menuSize, ClientPrefs::menuSize, ClientPrefs.DEFAULT_MENU_SIZE).opts(Arrays.stream(MenuMetrics.Size.values()).map(v -> v.label).toArray(String[]::new))
 			.words("menu scale bigger smaller large small ui interface zoom text size"));
 		add(comp("a11y.sounds", 7, Kind.TOGGLE, "Interface sounds", "Play quiet clicks in Nocten menus and for the Hide HUD and zoom keys.",
 			() -> ClientPrefs.interfaceSounds() ? 1 : 0, v -> ClientPrefs.interfaceSounds(v == 1), 1).opts(ON_OFF)

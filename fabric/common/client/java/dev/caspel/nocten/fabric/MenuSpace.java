@@ -49,6 +49,8 @@ public final class MenuSpace {
 	}
 
 	/** Test hooks: Settings > Accessibility > Menu size (0 Small, 1 Medium, 2 Large). */
+	public static final int DEFAULT_SIZE = ClientPrefs.DEFAULT_MENU_SIZE;
+
 	public static int menuSize() { return ClientPrefs.menuSize(); }
 
 	public static void menuSize(int size) { ClientPrefs.menuSize(size); }

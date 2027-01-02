@@ -1118,7 +1118,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.takeScreenshot("b-settings-narrow-categories");
 		click(context, context.computeOnClient(c -> sq.scopePoint(3))); // Map
 		check("Map".equals(context.computeOnClient(c -> sq.pageName())), "picking Map shows Map, got " + context.computeOnClient(c -> sq.pageName()));
-		menuSize(context, 1);
+		menuSize(context, dev.caspel.nocten.fabric.MenuSpace.DEFAULT_SIZE);
 		size(context, 1920, 1080, 3);
 		// 5. Destructive actions undo: Restore default order (Nexus commands).
 		var sn = settingsOn(context, "Nexus commands");
@@ -1267,7 +1267,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			menuSize(context, m);
 			kitScreens(context, MENU_SIZES[m] + "-1920x1080-s3", m == 1);
 		}
-		menuSize(context, 1);
+		menuSize(context, dev.caspel.nocten.fabric.MenuSpace.DEFAULT_SIZE);
 		// 3. Window sizes and GUI scales at Medium (the smallest and the largest show every screen), and Large at 854 x 480.
 		for (int[] r : new int[][] {{854, 480, 2}, {854, 480, 1}, {1280, 720, 2}, {1280, 720, 3}, {1920, 1080, 2}, {1920, 1080, 4}, {2560, 1440, 3}, {2560, 1440, 4}}) {
 			size(context, r[0], r[1], r[2]);
@@ -1276,7 +1276,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		size(context, 854, 480, 2);
 		menuSize(context, 2);
 		kitScreens(context, "large-854x480-s2", true);
-		menuSize(context, 1);
+		menuSize(context, dev.caspel.nocten.fabric.MenuSpace.DEFAULT_SIZE);
 		// 4. Scrolling: the wheel, a page, Home, End; the thumb and the counts (Settings > Widgets at 854 x 480 scrolls).
 		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Widgets"));
 		context.waitTicks(8);
@@ -1429,7 +1429,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.setScreen(open::get);
 		context.waitTicks(10);
 		context.takeScreenshot("c-" + name + "-854x480-large");
-		menuSize(context, 1);
+		menuSize(context, dev.caspel.nocten.fabric.MenuSpace.DEFAULT_SIZE);
 		size(context, 1920, 1080, 3);
 		if (paper) {
 			prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));

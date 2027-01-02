@@ -23,7 +23,7 @@ Echo and Waypoints).
   thumbnails crop the real HUD, the Settings list ends above the hearts.
 - `Canvas` no longer has a fixed `H = 360`: `W` and `H` are read every frame and mouse input arrives in the same
   units. `tier()`, `isShort()` and `margin()` expose the responsive rules to screens.
-- Settings > Accessibility > **Menu size** (Small / Medium / Large, default Medium) is a global client preference
+- Settings > Accessibility > **Menu size** (Small / Medium / Large, default Large) is a global client preference
   (`ClientPrefs.menuSize`, `menu.size` in `nocten-client.properties`), not per profile, with Undo like the other rows.
 - `Ui.legible` keeps its floors; `Ui.menuDensity()` picks the font raster for the menus' density (it differs from the
   HUD's now). Styles are cached per face and density, so switching within a frame keeps the measured runs.
