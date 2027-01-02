@@ -11,6 +11,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  */
 final class Backdrop {
 	private static boolean blurred;
+	/** LabyMod draws its own HUD widgets after the backdrop; it asks for the veil to follow them (see {@link #late}). */
+	private static boolean deferVeil;
+	private static Canvas pendingVeil;
 
 	private Backdrop() {}
 
@@ -58,7 +61,10 @@ final class Backdrop {
 				g.nextStratum();
 				SharpWorld.draw(g, f[0], f[1]);
 			}
-			if (s instanceof Canvas cv) cv.drawBackdrop(g);
+			if (s instanceof Canvas cv) {
+				if (deferVeil) pendingVeil = cv; // drawn by late(), above the widgets other mods drew meanwhile
+				else cv.drawBackdrop(g);
+			}
 		} else if (mc.gui.screen() == null && Canvas.Exit.active() != null && mc.options.getMenuBackgroundBlurriness() >= 1) {
 			// A menu just closed: its blur ramps down and its backdrop fades out under the crisp HUD (impact pass).
 			Canvas cv = Canvas.Exit.active();
@@ -70,6 +76,19 @@ final class Backdrop {
 			}
 			cv.drawExit(g, Canvas.Exit.progress());
 		}
+	}
+
+	/** LabyMod only: the menu's veil goes after the widgets LabyMod draws, so a menu is always in front of them. */
+	static void deferVeil(boolean on) { deferVeil = on; if (!on) pendingVeil = null; }
+
+	/** Draws the veil {@link #hud} held back; called at the very end of the HUD pass. A failure is guarded like hud(). */
+	static void late(GuiGraphicsExtractor g) {
+		Canvas cv = pendingVeil;
+		pendingVeil = null;
+		if (cv == null || !Guard.on(Guard.BACKDROP)) return;
+		int depth = Guard.depth(g);
+		try { Guard.probe(Guard.BACKDROP); g.nextStratum(); cv.drawBackdrop(g); }
+		catch (RuntimeException | LinkageError e) { Guard.unwind(g, depth); Guard.fail(Guard.BACKDROP, e); }
 	}
 
 	/** True once per frame if the HUD layer already blurred the world. */

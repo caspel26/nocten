@@ -17,6 +17,7 @@ public final class NoctenLaby {
 	public static void init() {
 		if (loaded) return;
 		NoctenState.load();
+		Backdrop.deferVeil(true);
 		loaded = true;
 	}
 
@@ -39,6 +40,9 @@ public final class NoctenLaby {
 	public static void hud(GuiGraphicsExtractor g) { if (active()) NoctenHud.extract(g); }
 
 	public static void backdrop(GuiGraphicsExtractor g) { if (active()) Backdrop.hud(g); }
+
+	/** The end of the HUD pass, after LabyMod's widgets: the menu's veil goes over them. */
+	public static void lateBackdrop(GuiGraphicsExtractor g) { Backdrop.late(g); }
 
 	public static float statusLift(GuiGraphicsExtractor g) { return VanillaHud.lift(g.guiHeight()); }
 

@@ -635,6 +635,7 @@ longer reports them as conflicts. Core: `CombatWindow.hold` (Return delay), unit
 - **Robustness**: crash guard around every drawing entry point, hidden-tooltip crash fixed, account-wide accessibility preferences, data-safety backups, key-clash handling.
 - **Verified on the final commit**: core tests, both Fabric builds, LabyMod build, full game tests on 26.4.1 and 26.3 (710 captures on 26.4.1).
 - **Not verified**: frame rate in a real game, live animation feel, sounds by ear, the redesigned menus inside LabyMod, other mods installed together. The Phase C scenario `nocten-phasec-only` is now also the last scenario of the full run (about 100 s more).
+- **LabyMod: menus sit over LabyMod's widgets.** The veil of the pause rail and other menus is drawn at the end of the HUD pass (`MixinHudLate`, `Backdrop.late`), after LabyMod's own widgets, so Keystrokes, FPS and the like go dimmed under the menu. Seen in the LabyMod 26.3 dev client with the FPS widget; Keystrokes itself was not run.
 - **Menu size default is Large** (changed after a first look in a real LabyMod client, where Medium read too small: 1.5 px per unit at GUI scale 2, smaller than vanilla text). Small and Medium stay in Settings > Accessibility > Menu size.
 
 ### Menu polish pass (2027-01-01, later)
