@@ -95,9 +95,16 @@ with lore, absorption, a short effect pill beside the food row, the offhand and 
 (Nexus labels and stem on the wider pitch) and `airy-studio.jpg` (Studio boxes for offhand and equipment follow it);
 `compare-1920x1080.jpg` stacks the bottom of Compact, Comfortable and Airy at 1080p.
 
-The Ward states (`NoctenClientGameTest.wardStates`, 1920x1080 and 854x480): `equipment-layout-ward-full-set-*` (the
+The Ward states (`NoctenClientGameTest.wardStates`, 1920x1080, 854x480 s2 and 854x480 s3 as `-854x480-s3`): `equipment-layout-ward-full-set-*` (the
 resting emblem alone), `-one-weak-*` (chestplate at 40%: the detail card is open), `-detail-*` (chestplate at 12%:
 amber bar, outline diamond, highlighted row), `-critical-*` (boots at 2%: red, solid diamond) and `-nothing-worn-*`.
+The detail card opens beside the Ward on the hotbar's row; `equipment-layout-ward-detail-{compact,airy,paper,hc,left,studio}`
+show it at 1080p with the other spacings, Paper, High contrast, Main Hand = Left and HUD Studio open.
+`ward-detail-1920x1080.jpg` is the stored copy of the detail state (vanilla diamond set, chestplate at 12%).
+
+The same marker (`nocten-spacing-only`) first captures the held item in the selector diamond
+(`NoctenClientGameTest.heldFit`, vanilla diamond sword, bow, diamond pickaxe and diamond shovel in slot 5):
+`held-fit-<item>` settled and `motion-held-<item>-<ms>` through the arrival (the accent peaks near 115 ms).
 
 ## `docs/assets/ingame/resolutions/`
 
@@ -120,10 +127,10 @@ crops and tiles them.
 | `settings-in.jpg`, `toggle.jpg`, `toggle-back.jpg` | Settings choreography; a switch snapping with its small overshoot |
 | `theme-base.jpg`, `theme.jpg`, `theme-back.jpg` | Lilac Nights → Ember crossfade on rail and HUD together (250 ms) |
 | `levelup.jpg`, `pickup.jpg`, `heartbeat.jpg`, `heal.jpg`, `settle.jpg` | Level-up sweep, slot breathing, low-health glow, healed hearts popping |
-| `intro.jpg`, `intro-out.jpg` | The introduction's opening: mark, thread sweep, name and tagline, then the card |
+| `intro.jpg`, `intro-out.jpg`, `intro-1280x720.jpg`, `intro-3440x1440.jpg` | The introduction's opening (900 ms): the symbol fades in with a 4-unit lift, then the name (a mipmapped wordmark texture) and the slogan, then the card; the settled opening at two other window sizes |
 | `slot-1280x720.jpg`, `slot-3440x1440.jpg`, `rail-in-1280x720.jpg`, `rail-in-3440x1440.jpg` | Key frames at other window sizes: nothing clips mid-animation |
 
-The README hero and reel are rebuilt from a current run with `tools/readme_reel.sh`; they are not stored as single-frame candidates any more.
+The README hero and reel are rebuilt from a current run with `tools/readme_reel.sh` (motion and onboarding runs): the hero is the README lockup over the bottom of `motion-lines-0700` (the vanilla diamond sword, a full vanilla diamond armour set in good condition, so the Ward shows its calm emblem). Both scenarios put that armour on for their captures and put the test world's own equipment back afterwards.
 
 ## `docs/assets/ingame/signals/` (quality-of-life signals, JPEG)
 

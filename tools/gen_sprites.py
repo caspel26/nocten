@@ -4,7 +4,7 @@
 """Generates Nocten's GUI sprites: anti-aliased white shapes that the mod tints at draw time.
 Run: uv run tools/gen_sprites.py   (writes into fabric/common/resources/assets/nocten/textures/gui/sprites)
 Shapes are original; the 4x supersampled textures keep curves smooth at any GUI scale."""
-import json, shutil
+import json
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -91,8 +91,7 @@ def tri(n, ring=0):
 save("caret", tri(8))
 save("caret_ring", tri(8, ring=1))
 
-# Brand art: the Axis mark (Lilac-Nights tracing) and the module icons as white masks, tinted by the theme.
-shutil.copy(ROOT / "brand/marks/Lilac-Nights/256.png", OUT / "mark.png")
+# Brand art: the module icons as white masks, tinted by the theme. The mark itself comes from tools/gen_brand_marks.py.
 for icon in ["HUD", "Item-Lore", "Studio", "Theme", "Nexus", "Shift", "Pulse", "Prism", "Echo"]:
     src = Image.open(ROOT / f"brand/modules/dark/{icon}-96.png").convert("RGBA")
     white = Image.new("RGBA", src.size, (255, 255, 255, 0)); white.putalpha(src.getchannel("A"))

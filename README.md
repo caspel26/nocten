@@ -17,7 +17,7 @@
   <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-FF687C?labelColor=0E0D12">
 </p>
 
-<a href="docs/assets/readme/hero.jpg"><img src="docs/assets/readme/hero.jpg" width="100%" alt="Nocten on a night screen: a diamond marks the selected slot on a curved thread under the hotbar, with the enchantments of the held sword above it."></a>
+<a href="docs/assets/readme/hero.jpg"><img src="docs/assets/readme/hero.jpg" width="100%" alt="The Nocten lockup over a real capture: a diamond marks the selected vanilla diamond sword on a curved thread under the hotbar, its enchantments above it, and the armour emblem at rest on the left."></a>
 
 Nocten replaces the parts of the vanilla interface you look at most: the hotbar, health and armour, the item you are holding, the inventory and the menus around the game. It draws everything itself, stays out of your way in a fight, and sends nothing anywhere.
 

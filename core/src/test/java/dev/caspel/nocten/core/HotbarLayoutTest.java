@@ -218,9 +218,10 @@ class HotbarLayoutTest {
         return l < r2 && l2 < r && t < b2 && t2 < b;
     }
 
-    @Test void wardDetailOpensAboveTheWardAwayFromTheHotbarAndStaysOnScreen() {
+    @Test void wardDetailOpensBesideTheWardOnTheHotbarRowAndStaysOnScreen() {
         double w = 80, h = 52; // wider and taller than the card Ward draws
-        int[][] screens = {{854, 480, 2}, {1280, 720, 2}, {1920, 1080, 3}, {1024, 768, 2}, {600, 900, 2}, {2560, 1080, 2}};
+        int[][] screens = {{854, 480, 2}, {854, 480, 3}, {1280, 720, 2}, {1920, 1080, 3}, {1920, 1080, 1}, {1024, 768, 2},
+                {1280, 1024, 2}, {600, 900, 2}, {800, 600, 3}, {2560, 1080, 2}, {3440, 1440, 3}};
         for (int[] sc : screens) {
             double width = widthGu(sc[0], sc[1], sc[2]);
             for (var spacing : HotbarLayout.Spacing.values()) {
@@ -229,29 +230,47 @@ class HotbarLayoutTest {
                         var hud = HotbarLayout.fitted(sc[1] / sc[2], curve, spacing, width);
                         var gear = hud.gear(width, EquipmentLayout.WARD, 15, left);
                         var ward = gear.at(Gear.SCORE);
-                        var card = HotbarLayout.wardDetail(gear, w, h, width);
-                        String at = sc[0] + "x" + sc[1] + " " + spacing + " " + curve + (left ? " left" : "");
+                        var hand = gear.at(Gear.HAND);
+                        var card = hud.wardDetail(gear, w, h, width);
+                        var place = hud.wardDetailPlace(gear, w, width);
+                        String at = sc[0] + "x" + sc[1] + "@" + sc[2] + " " + spacing + " " + curve + (left ? " left" : "") + " " + place;
                         double l = card.x(), t = card.y(), r = l + w, b = t + h;
                         // on screen with its margin
                         assertTrue(l >= -width / 2 + HotbarLayout.DETAIL_MARGIN - 1e-9 && r <= width / 2 - HotbarLayout.DETAIL_MARGIN + 1e-9, at);
                         assertTrue(t >= HotbarLayout.DETAIL_MARGIN - 1e-9, at);
-                        // above the Ward, joined to its top vertex
-                        assertTrue(b <= ward.y() - Gear.WARD_R + 1e-9, at);
-                        assertTrue(ward.x() >= l && ward.x() <= r, at);
-                        // never over the hotbar, the hearts (with absorption) or the food row
+                        // never over the Ward, the medallion, the hotbar, the hearts (with absorption) or the food row
+                        double wr = Gear.WARD_R, mr = Gear.MEDALLION_R;
+                        assertFalse(overlaps(l, t, r, b, ward.x() - wr, ward.y() - wr, ward.x() + wr, ward.y() + wr), at);
+                        assertFalse(overlaps(l, t, r, b, hand.x() - mr, hand.y() - mr, hand.x() + mr, hand.y() + mr), at);
                         assertFalse(overlaps(l, t, r, b, hud.slotX(1) - 12, hud.slotY(1) - 12, hud.slotX(9) + 12, 360), at);
                         double rowTop = hud.absorptionY(0) - 5, rowBottom = hud.heartY(0) + 5;
                         assertFalse(overlaps(l, t, r, b, hud.heartX(0) - 5, rowTop, hud.heartX(9) + 5, rowBottom), at);
                         assertFalse(overlaps(l, t, r, b, hud.foodX(0) - 5, rowTop, hud.foodX(9) + 5, rowBottom), at);
-                        // on the thread it grows outward: its inner edge is the Ward's inner edge
-                        if (hud.wardOnThread(gear)) {
-                            if (ward.x() < 0) assertEquals(ward.x() + Gear.WARD_R, r, 1e-9, at);
-                            else assertEquals(ward.x() - Gear.WARD_R, l, 1e-9, at);
+                        switch (place) {
+                            case OUTSIDE -> {
+                                // flush against the Ward's outer vertex, its bottom on the Ward's bottom (the thread's row)
+                                if (ward.x() < 0) assertEquals(ward.x() - wr - hud.detailGap(), r, 1e-9, at);
+                                else assertEquals(ward.x() + wr + hud.detailGap(), l, 1e-9, at);
+                                assertEquals(ward.y() + wr, b, 1e-9, at);
+                            }
+                            case INSIDE -> {
+                                assertFalse(hud.wardOnThread(gear), at);
+                                assertEquals(ward.y() + wr, b, 1e-9, at);
+                            }
+                            case ABOVE -> {
+                                assertTrue(hud.wardOnThread(gear), at);
+                                assertTrue(b <= ward.y() - wr + 1e-9 && ward.x() >= l && ward.x() <= r, at);
+                            }
                         }
+                        // every 16:9 (or wider) window has the room beside the Ward, at every spacing and GUI scale
+                        if (sc[0] * 9 >= sc[1] * 16) assertEquals(HotbarLayout.DetailPlace.OUTSIDE, place, at);
                     }
                 }
             }
         }
+        // the gap is a spacing token: it widens with the pitch
+        assertEquals(4, HotbarLayout.fitted(360, 1, HotbarLayout.Spacing.COMPACT, 640).detailGap(), 1e-9);
+        assertEquals(5, HotbarLayout.fitted(360, 1, HotbarLayout.Spacing.AIRY, 640).detailGap(), 1e-9);
     }
 
     @Test void spacingIsKeptOnCommonScreensAndNarrowedOnNarrowOnes() {

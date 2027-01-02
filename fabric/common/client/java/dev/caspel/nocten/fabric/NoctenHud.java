@@ -348,6 +348,7 @@ final class NoctenHud {
 		}
 		g.pose().popMatrix();
 
+		double restFit = heldFit(square, (strong ? 2.3 : 1.8) * wt, HELD_REST_MARGIN), peakFit = heldFit(square, (strong ? 2.3 : 1.8) * wt, HELD_PEAK_MARGIN);
 		boolean nexus = NexusController.open();
 		for (int s = 1; s <= 9; s++) {
 			ItemStack st = p.getInventory().getItem(s - 1);
@@ -360,16 +361,20 @@ final class NoctenHud {
 				g.pose().popMatrix();
 			}
 			double grow = travel ? 1 + 0.14 * breathe : 1;
-			// Fit: an icon's corners (a sword's tip and hilt, a bow's ends) reach |x|+|y| = 16 and the node's diamond only
-			// holds 15, so the item under the node is drawn at 90 % before its lift; the neighbours make room by easing 1.3 gu outwards.
+			// Fit (the node's own geometry, see heldFit): the item under the node shrinks to the room inside the knot's
+			// stroke, with a margin that its arrival and lift accent never use up; the neighbours make room by easing
+			// up to 2.6 gu outwards.
 			double dn = Math.abs(lay.slotX(s) - nodeX), pitch = Math.max(1, lay.pitch());
 			double under = Ease.inOutSine(Math.max(0, 1 - dn / (0.6 * pitch)));
 			double push = Math.signum(lay.slotX(s) - nodeX) * 2.6 * Math.max(0, 1 - dn / (2 * pitch)) * Math.min(1, dn / (0.5 * pitch));
 			// Only the destination responds. Passing beneath the knot never lifts a skipped item.
 			boolean active = s == sel + 1;
-			double rise = active ? 1.35 * lift + .45 * arrival : 0;
-			double accent = active ? .055 * lift + .06 * arrival : 0;
-			double fit = grow * (1 - .10 * under + accent);
+			// it rises with the node (the same 1.35 gu lift), so it stays centred on the diamond
+			double rise = active ? 1.35 * lift : 0;
+			// the accent: it dips 3 % while the knot sets off (lift < 1) and swells to peakFit on contact (arrival); at
+			// rest (lift 1, arrival 0) and with Reduced motion it is restFit exactly
+			double accent = active && animate ? (peakFit - restFit) * arrival - .03 * (1 - lift) : 0;
+			double fit = Math.min(grow * (1 - (1 - restFit) * under) + accent, 1.14 - (1.14 - peakFit) * under);
 			float ix = cx + (float) ((lay.slotX(s) + (active ? 0 : push) - 8 * fit) * u);
 			float iy = (float) ((lay.slotY(s) - rise - 8 * fit) * u);
 			if (!inv) item(g, mc, st, ix, iy, u * fit, ItemOverlay.Shape.hotbar(active, square));
@@ -441,6 +446,25 @@ final class NoctenHud {
 
 	// ---- signature light (impact pass): every piece is a tinted sprite; nothing allocates per frame ----
 	private static final double HALF = 15;
+	/**
+	 * How far an item's opaque pixels reach from the slot centre in the diamond's own measure (|x| + |y|, gu at scale
+	 * 1): a sword's tip and hilt, a trident's ends, the outer corner of the corner pixel (a bow reaches 14, a pickaxe
+	 * 13, a shovel 12; measured on the vanilla textures).
+	 */
+	private static final double ITEM_REACH = 16;
+	/** What the held item keeps clear of the inner edge of the knot's stroke: at rest, and at the top of its accent. */
+	private static final double HELD_REST_MARGIN = 0.45, HELD_PEAK_MARGIN = 0.1;
+
+	/**
+	 * The held item's scale for the node: the inner edge of the knot's Selection stroke ({@code th} gu, centred on the
+	 * diamond of half-diagonal {@link #HALF}) lies at |x| + |y| = HALF - th / 2 * sqrt 2, and the item's corners must
+	 * stay {@code margin} inside it (about 0.83 at rest, 0.85 at the accent's peak with the default 1.8 gu stroke). The
+	 * square node (the diamond turned 45 degrees at 90%) measures by the larger of |x| and |y| instead, and keeps 90%.
+	 */
+	static double heldFit(boolean square, double th, double margin) {
+		if (square) return Math.min(0.9, (HALF * 0.9 / Math.sqrt(2) - th / 2 - margin) / 8); // it always had room: 90% as before
+		return (HALF - th / 2 * Math.sqrt(2) - margin) / ITEM_REACH;
+	}
 	private static final float[] KX = new float[Knot.MAX_POINTS], KY = new float[Knot.MAX_POINTS];
 	private static int trailSlot;
 	private static final Trail trail = new Trail(0);

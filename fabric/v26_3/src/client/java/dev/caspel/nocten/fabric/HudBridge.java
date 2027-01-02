@@ -123,6 +123,11 @@ public final class HudBridge {
 		com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image);
 	}
 
+	/** Uploads one mip level of a texture (BrandArt). 26.3: CommandEncoder.writeToTexture(texture, image, mip, layer, x, y). */
+	static void uploadMip(com.mojang.blaze3d.platform.NativeImage image, com.mojang.renderpearl.api.textures.GpuTexture texture, int mip) {
+		com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image, mip, 0, 0, 0);
+	}
+
 	// ---- the Nocten inventory (InventorySkin) ----
 	private static java.lang.reflect.Method stateMaker;
 

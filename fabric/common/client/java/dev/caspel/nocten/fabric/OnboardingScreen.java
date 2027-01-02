@@ -165,11 +165,13 @@ public final class OnboardingScreen extends Canvas {
 	@Override
 	protected boolean ownEntrance() { return true; }
 
-	// ---- the opening: the mark draws itself, the thread sweeps across, the name and the tagline, then the card (spec
-	// 6.10: under 900 ms, a 300 ms fade with Reduced motion; any key or click skips it from frame one and still acts) ----
+	// ---- the opening (spec 6.10, brand motion): the whole symbol fades in with a small lift, then the name, then the
+	// slogan; it leaves after 900 ms. Reduced motion shows the finished composition at once and fades it out in 300 ms.
+	// Any key or click skips it from frame one and still acts. ----
 	private static final int INTRO_MS = 900, INTRO_REDUCED_MS = 300;
-	/** The opening was authored on a 1.5 s timeline; it plays compressed to {@link #INTRO_MS}. */
-	private static final double INTRO_AUTHORED = 1500;
+	/** Brand motion: the symbol fades in over 340 ms and lifts 4 units. */
+	private static final int SYMBOL_MS = 340;
+	private static final float LIFT = 4;
 	private double skipped;
 
 	private double introT() { return sinceOpen() + skipped; }
@@ -179,79 +181,34 @@ public final class OnboardingScreen extends Canvas {
 	/** Fast-forwards the opening so the card is there (input during the opening also acts on the card). */
 	private void skipIntro() { if (introT() < introLength()) skipped += introLength() - introT(); }
 
-	private void intro(GuiGraphicsExtractor g, Themes.Colors c, double real) {
+	private void intro(GuiGraphicsExtractor g, Themes.Colors c, double t) {
 		float cx = W / 2, size = 84, mx0 = cx - size / 2, my0 = 62;
 		boolean travel = Fx.travel();
-		double t = travel ? real * INTRO_AUTHORED / INTRO_MS : real;
-		float out = (float) (1 - Ease.inCubic(Ease.progress(real, introLength() - 200, 200)));
+		float out = (float) (1 - Ease.inCubic(Ease.progress(t, introLength() - 200, 200)));
 		if (out <= 0) return;
 		float prev = Fx.fade(out);
 		g.pose().pushMatrix();
 		if (travel) g.pose().translate(0, -(1 - out) * 14);
-		if (!travel) {
-			float a = (float) Ease.progress(t, 0, 120);
-			float p2 = Fx.fade(a);
-			Ui.spriteF(g, "mark_arcs", mx0, my0, size, size, Ui.solid(c.structure()));
-			Ui.spriteF(g, "mark_base", mx0, my0, size, size, Ui.solid(c.selection()));
-			Ui.spriteF(g, "mark_core", mx0, my0, size, size, Ui.solid(c.selection()));
-			Ui.rect(g, cx - 120, my0 + size + 10, 240, 1, Ui.alpha(0.8f, c.structure()));
-			Ui.textCenter(g, "Nocten", cx, my0 + size + 22, 2.4f, Ui.WHITE, Ui.TITLE);
-			Ui.textCenter(g, "Your world, in focus.", cx, my0 + size + 52, Ui.BODY, Ui.dim(), Ui.STRONG);
+		// the symbol, then the name (from 160 ms) and the slogan (from 240 ms), each 300 ms outCubic
+		float ps = travel ? (float) Ease.outCubic(Ease.progress(t, 0, SYMBOL_MS)) : 1;
+		float pn = travel ? (float) Ease.outCubic(Ease.progress(t, 160, 300)) : 1;
+		float pt = travel ? (float) Ease.outCubic(Ease.progress(t, 240, 300)) : 1;
+		if (ps > 0) {
+			float p1 = Fx.fade(ps);
+			BrandArt.mark(g, mx0, my0 + (1 - ps) * LIFT, size, Ui.solid(c.structure()), Ui.solid(c.selection()), ps >= 1);
+			Fx.restore(p1);
+		}
+		if (pn > 0) {
+			float p2 = Fx.fade(pn);
+			// the name is a texture from the outlines (crisp at any scale); caps 16 gu, as the title face at 2.4x was
+			float ny = my0 + size - 4 + (1 - pn) * LIFT; // caps 18 gu under the base
+			if (!BrandArt.wordmark(g, cx, ny + 4.2f, 16, Ui.WHITE)) Ui.textCenter(g, "Nocten", cx, ny, 2.4f, Ui.WHITE, Ui.TITLE);
 			Fx.restore(p2);
-		} else {
-			// the arcs grow upward from their feet
-			float pa = (float) Ease.inOutSine(Ease.progress(t, 80, 520));
-			if (pa > 0) {
-				Fx.clip(g, mx0, my0 + size * (0.585f - 0.46f * pa), mx0 + size, my0 + size * 0.585f);
-				Ui.spriteF(g, "mark_arcs", mx0, my0, size, size, Ui.solid(c.structure()));
-				Fx.unclip(g);
-			}
-			// the base opens from the centre
-			float pb = (float) Ease.outCubic(Ease.progress(t, 0, 420));
-			if (pb > 0) {
-				Fx.clip(g, cx - size * 0.38f * pb, my0 + size * 0.6f, cx + size * 0.38f * pb, my0 + size * 0.8f);
-				Ui.spriteF(g, "mark_base", mx0, my0, size, size, Ui.solid(c.selection()));
-				Fx.unclip(g);
-			}
-			// the diamond lands last (outCubic, no overshoot, no light)
-			double pc = Ease.progress(t, 460, 300);
-			if (pc > 0) {
-				float k = (float) (0.85 + 0.15 * Ease.outCubic(pc)), ccy = my0 + size * 0.45f;
-				g.pose().pushMatrix();
-				g.pose().translate(cx, ccy);
-				g.pose().scale(k, k);
-				g.pose().translate(-cx, -ccy);
-				float p3 = Fx.fade((float) Math.min(1, pc * 3));
-				Ui.spriteF(g, "mark_core", mx0, my0, size, size, Ui.solid(c.selection()));
-				Fx.restore(p3);
-				g.pose().popMatrix();
-			}
-			// the thread sweeps out to both sides with a light at each end
-			float ps = (float) Ease.outQuint(Ease.progress(t, 520, 560));
-			if (ps > 0) {
-				float ly = my0 + size + 10, half = 150 * ps;
-				Ui.fadeRight(g, cx, ly, half, 1, Ui.alpha(0.9f, c.structure()));
-				// the left half turned half a circle (a mirrored pose flips the quad's winding and it was culled)
-				g.pose().pushMatrix();
-				g.pose().translate(cx, ly + 0.5f);
-				g.pose().rotate((float) Math.PI);
-				Ui.fadeRight(g, 0, -0.5f, half, 1, Ui.alpha(0.9f, c.structure()));
-				g.pose().popMatrix();
-				Ui.rect(g, cx - Math.min(half, 60), ly, 2 * Math.min(half, 60), 1, Ui.alpha(0.9f, c.structure()));
-			}
-			// the name and the tagline
-			float pn = (float) Ease.outCubic(Ease.progress(t, 720, 360));
-			if (pn > 0) {
-				float p4 = Fx.fade(pn);
-				Ui.textCenter(g, "Nocten", cx, my0 + size + 22 + (1 - pn) * 8, 2.4f, Ui.WHITE, Ui.TITLE);
-				Fx.restore(p4);
-			}
-			float pt = (float) Ease.outCubic(Ease.progress(t, 880, 360));
-			if (pt > 0) {
-				float p5 = Fx.fade(pt);
-				Ui.textCenter(g, "Your world, in focus.", cx, my0 + size + 52 + (1 - pt) * 6, Ui.BODY, Ui.dim(), Ui.STRONG);
-				Fx.restore(p5);
-			}
+		}
+		if (pt > 0) {
+			float p3 = Fx.fade(pt);
+			Ui.textCenter(g, "Your world, in focus.", cx, my0 + size + 26 + (1 - pt) * LIFT, Ui.BODY, Ui.dim(), Ui.STRONG);
+			Fx.restore(p3);
 		}
 		g.pose().popMatrix();
 		Fx.restore(prev);
@@ -283,7 +240,7 @@ public final class OnboardingScreen extends Canvas {
 		try { if (card > 0.01f) card(g, c); } finally { Ui.light(lit); leave(g, cp); }
 	}
 
-	/** The moment after Finish: the mark lands in the theme's colours, a ring leaves it, and the HUD below is yours. */
+	/** The moment after Finish: the mark settles in the theme's colours and the HUD below is yours. */
 	private void ready(GuiGraphicsExtractor g, Themes.Colors c, double t) {
 		float cx = W / 2, cy = 96, size = 56;
 		// "You're set" (spec 6.10): 600 ms, no bloom, no bounce; the mark settles from 96% and fades out at the end
@@ -295,9 +252,7 @@ public final class OnboardingScreen extends Canvas {
 		g.pose().translate(cx, cy + size / 2);
 		g.pose().scale(k, k);
 		g.pose().translate(-cx, -(cy + size / 2));
-		Ui.spriteF(g, "mark_arcs", cx - size / 2, cy, size, size, Ui.solid(c.structure()));
-		Ui.spriteF(g, "mark_base", cx - size / 2, cy, size, size, Ui.solid(c.selection()));
-		Ui.spriteF(g, "mark_core", cx - size / 2, cy, size, size, Ui.solid(c.selection()));
+		BrandArt.mark(g, cx - size / 2, cy, size, Ui.solid(c.structure()), Ui.solid(c.selection()), false);
 		g.pose().popMatrix();
 		Ui.textCenter(g, "You're set.", cx, cy + size + 10, 1.5f, Ui.WHITE, Ui.TITLE);
 		Ui.textCenter(g, NexusController.keyName(NoctenClient.openSettings) + " or Esc opens the Nocten menu.", cx, cy + size + 32, Ui.BODY, Ui.dim(), Ui.STRONG);

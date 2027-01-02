@@ -483,7 +483,12 @@ final class Ui {
 	static void diamondRing(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "diamond_ring", cx - size / 2, cy - size / 2, size, size, onSurface(argb)); }
 	static void icon(GuiGraphicsExtractor g, String name, float x, float y, float size, int argb) { spriteF(g, ICONS.computeIfAbsent(name, n -> "icon_" + n), x, y, size, size, onSurface(argb)); }
 	private static final java.util.Map<String, String> ICONS = new java.util.HashMap<>();
-	static void mark(GuiGraphicsExtractor g, float x, float y, float size) { spriteF(g, "mark", x, y, size, size, onSurface(WHITE)); }
+	/** The mark in the theme's colours (frame in structure, Axis in selection; link and ink on a light surface). */
+	static void mark(GuiGraphicsExtractor g, float x, float y, float size) {
+		Themes.Colors c = colors();
+		if (light) BrandArt.mark(g, x, y, size, solid(lightPalette().link()), ink(), true);
+		else BrandArt.mark(g, x, y, size, solid(c.structure()), solid(c.selection()), true);
+	}
 	static void caret(GuiGraphicsExtractor g, float cx, float cy, float size, int argb) { spriteF(g, "caret", cx - size / 2, cy - size / 2, size, size, argb); }
 
 	/** Nine-sliced sprite at fractional position and size (soft shadow, switch track). */
@@ -1161,7 +1166,7 @@ final class Ui {
 	static void lockup(GuiGraphicsExtractor g, float x, float y, float markSize) {
 		mark(g, x, y, markSize);
 		float tx = x + markSize + 1.5f; // "Close" lockup (docs/design/logo): the name sits nearer the mark
-		text(g, "Nocten", tx, y + markSize * 0.5f - 6, H1, WHITE, TITLE);
+		if (!BrandArt.wordmarkAt(g, tx, y + markSize * 0.5f - 6 + 1.75f * H1, CAP_GU * H1, ink())) text(g, "Nocten", tx, y + markSize * 0.5f - 6, H1, WHITE, TITLE);
 		text(g, "by Caspel", tx + width("Nocten", TITLE, H1) + 5, y + markSize * 0.5f - 3.6f, SMALL, link(), STRONG);
 	}
 }

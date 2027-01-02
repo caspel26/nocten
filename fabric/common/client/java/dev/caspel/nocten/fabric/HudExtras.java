@@ -216,6 +216,7 @@ final class HudExtras {
 		if (p.isSpectator()) { lastWard = null; return; }
 		double width = g.guiWidth() / u, height = g.guiHeight() / u;
 		Ward.lastWidth = width;
+		Ward.lastLay = lay;
 		var row = lay.gear(width, EquipmentLayout.WARD, 15, leftHanded(mc));
 		boolean thread = lay.wardOnThread(row);
 		float cxg = (float) (cx / u);
@@ -230,7 +231,8 @@ final class HudExtras {
 		Ward.reveal(inspect, hover, now);
 		lastWard = null;
 		if (Ward.armourShown(now)) {
-			var box = Ward.box(row, false, true, width);
+			Ward.fit(lay, row, width);
+			var box = Ward.box(lay, row, false, true, width);
 			var off = gearShift(box, "equipment", width, height);
 			armorBounds = lastWard = box.moved(cx / u, off.dx(), off.dy());
 			g.pose().pushMatrix();
@@ -240,7 +242,7 @@ final class HudExtras {
 			g.pose().popMatrix();
 		}
 		if (Ward.handShown(now)) {
-			var box = Ward.box(row, true, false, width);
+			var box = Ward.box(lay, row, true, false, width);
 			var off = gearShift(box, "offhand", width, height);
 			handBounds = box.moved(cx / u, off.dx(), off.dy());
 			g.pose().pushMatrix();
@@ -321,7 +323,7 @@ final class HudExtras {
 
 	static GearBox gearBox(Gear row, Player p, int bits) {
 		boolean hand = bits == (1 << HAND);
-		if (row.layout() == EquipmentLayout.WARD) return Ward.box(row, hand, p != null, Ward.lastWidth);
+		if (row.layout() == EquipmentLayout.WARD) return Ward.box(Ward.lastLay, row, hand, p != null, Ward.lastWidth);
 		double l = Double.POSITIVE_INFINITY, t = l, r = -l, b = -l;
 		for (; bits != 0; bits &= bits - 1) {
 			int i = Integer.numberOfTrailingZeros(bits);

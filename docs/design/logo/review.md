@@ -40,3 +40,13 @@ The existing Paper entry in `brand/tokens.json` uses #121110 as its surface. Pap
 
 
 > **Decision (2026-12-29, owner):** direction A, Close, is adopted for the four dark themes' `horizontal` and `signed` marks, the README lockups, the hero and the in-game lockup. Paper, Ink, White and the small icons are unchanged. See docs/status.md, follow-up pass.
+
+> **Refinement (2027-01-02, owner feedback "too abstract and pixelated"):** the frame around the Axis is redrawn as two
+> open brackets (outer radius 38 and inner 27 around (50, 52), a 14-unit opening at the crown, horizontal feet at y 52),
+> so the diamond reads as the subject rather than a badge on a helmet. The Axis itself is unchanged and checked: the
+> diamond and the Subtle Arc base are the same path strings in every old and new SVG (73 files compared). 16, 24 and 32 px
+> keep their own pixel-grid drawings (same diamond and base as before, new brackets); an optical frame on the 100 grid is
+> used in game for draws of 32 physical pixels or less. Paper is now a light colourway (warm ink #25211B, frame #6B5E46
+> on #F8F7F5). Every export, the proofs, the composites' marks, the README lockups and the in-game masks come from one
+> script, `tools/gen_brand_marks.py`. In game the mark and the opening's name are drawn from their own mipmapped,
+> linearly filtered textures (`BrandArt`) instead of nearest-sampled atlas sprites and glyph sheets.

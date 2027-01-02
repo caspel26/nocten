@@ -769,11 +769,25 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.hudAllocProbe(null));
 	}
 
+	/**
+	 * README captures wear a full vanilla diamond set in good condition, so the Ward shows its calm emblem and no detail
+	 * card opens; {@code false} puts back the test world's own equipment (iron chestplate, boots at 11%) for the
+	 * scenarios that follow.
+	 */
+	private static void readmeArmour(ClientGameTestContext context, TestSingleplayerContext sp, boolean on) {
+		cmd(sp, "item replace entity @p armor.head with minecraft:" + (on ? "diamond_helmet" : "air"));
+		cmd(sp, "item replace entity @p armor.chest with minecraft:" + (on ? "diamond_chestplate" : "iron_chestplate"));
+		cmd(sp, "item replace entity @p armor.legs with minecraft:" + (on ? "diamond_leggings" : "air"));
+		cmd(sp, "item replace entity @p armor.feet with minecraft:" + (on ? "diamond_boots" : "diamond_boots[damage=380]"));
+		context.waitTicks(on ? 90 : 4); // past the 2 s "just changed" tags and the 4 s brighter context, into the calm state
+	}
+
 	/** The four steps with real keys and clicks (theme cards, layout and spacing, motion and contrast, try it), then Skip (nothing changes). */
-	private static void onboarding(ClientGameTestContext context) {
+	private static void onboarding(ClientGameTestContext context, TestSingleplayerContext sp) {
+		readmeArmour(context, sp, true);
 		var themeBefore = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.saved().active().theme());
 		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
-		context.waitTicks(40); // the opening (mark, thread, name) runs 1.5 s before the card settles
+		context.waitTicks(40); // the opening (symbol, name, slogan) runs 900 ms before the card settles
 		var ob = screen(context, dev.caspel.nocten.fabric.OnboardingScreen.class);
 		context.takeScreenshot("onboarding");
 		for (int k = 1; k <= 5; k++) { // a lap round the five theme cards (the README reel); the fifth press wraps back to Lilac Nights
@@ -850,6 +864,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		check(context.computeOnClient(c -> c.gui.screen() instanceof dev.caspel.nocten.fabric.OnboardingScreen), "the card leaves, the screen stays for the moment");
 		context.waitTicks(40);
 		check(context.computeOnClient(c -> c.gui.screen() == null), "and then the game is back");
+		readmeArmour(context, sp, false);
 	}
 
 
@@ -886,6 +901,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 
 	private static void motion(ClientGameTestContext context, TestSingleplayerContext sp) {
 		context.setScreen(() -> null);
+		readmeArmour(context, sp, true); // the README hero and reel come from these frames
 		// 1. Slot change: the node glides (spring, no overshoot) with its comet trail and pulse ring; the pennant unfurls.
 		context.runOnClient(c -> c.player.getInventory().setSelectedSlot(0));
 		context.waitTicks(5);
@@ -945,13 +961,14 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		sp.getServer().runCommand("effect give @p minecraft:instant_health 1 5 true");
 		until(context, c -> c.player.getHealth() >= 20, 40, "healing");
 		frames(context, "heal", 0, 60, 120, 200, 320);
-		// 9. The introduction: the mark draws itself, the thread sweeps, the title, then the card.
+		// 9. The introduction: the symbol fades in with a small lift, then the name and the slogan, then the card (900 ms).
 		context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
-		frames(context, "intro", 0, 120, 240, 360, 480, 600, 720, 860, 1000, 1200, 1500, 1900);
+		frames(context, "intro", 0, 60, 120, 180, 240, 340, 460, 560, 700, 800, 900, 1100);
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE); // Skip
 		frames(context, "intro-out", 0, 160);
 		release(context);
 		context.setScreen(() -> null);
+		readmeArmour(context, sp, false);
 		context.waitTicks(20);
 	}
 
@@ -1685,6 +1702,21 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			frames(context, "slot-" + tag, 0, 60, 120, 260, 620);
 			context.setScreen(() -> new net.minecraft.client.gui.screens.PauseScreen(true));
 			frames(context, "rail-in-" + tag, 0, 80, 160, 460);
+			// the opening settled, and the brand art at this density (BrandArt: linear, mipmapped textures)
+			context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+			frames(context, "intro-" + tag, 0, 600);
+			release(context);
+			context.setScreen(() -> null);
+		}
+		// the title-screen entry: the mark at 13 gu, drawn with the optical frame at GUI scale 1 and 2 (13 and 26 px)
+		for (int[] r : new int[][] {{1280, 720, 1}, {1280, 720, 2}, {1920, 1080, 3}, {3840, 2160, 6}}) {
+			size(context, r[0], r[1], r[2]);
+			context.setScreen(() -> new net.minecraft.client.gui.screens.TitleScreen());
+			context.waitTicks(10);
+			context.takeScreenshot("brand-entry-" + r[0] + "x" + r[1] + "-s" + r[2]);
+			context.setScreen(() -> new dev.caspel.nocten.fabric.OnboardingScreen());
+			freeze(context);
+			frames(context, "brand-intro-" + r[0] + "x" + r[1] + "-s" + r[2], 0, 600);
 			release(context);
 			context.setScreen(() -> null);
 		}
@@ -1705,6 +1737,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 	 */
 	private static void spacing(ClientGameTestContext context, TestSingleplayerContext sp) {
 		size(context, 1920, 1080, 3);
+		heldFit(context, sp);
 		context.setScreen(() -> new dev.caspel.nocten.fabric.SettingsScreen().category("Hotbar"));
 		context.waitTicks(4);
 		var hud = screen(context, dev.caspel.nocten.fabric.SettingsScreen.class);
@@ -1797,16 +1830,71 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 		for (String[] state : states) {
 			for (int i = 0; i < slots.length; i++) cmd(sp, "item replace entity @p " + slots[i] + " with minecraft:" + state[i + 1]);
 			context.waitTicks(90); // past the 2 s "just changed" tags and the 4 s brighter context, into the calm state
-			for (int[] r : new int[][] {{1920, 1080, 3}, {854, 480, 2}}) {
+			for (int[] r : new int[][] {{1920, 1080, 3}, {854, 480, 2}, {854, 480, 3}}) {
 				size(context, r[0], r[1], r[2]);
 				lore(context);
-				context.takeScreenshot("equipment-layout-ward-" + state[0] + "-" + r[0] + "x" + r[1]);
+				context.takeScreenshot("equipment-layout-ward-" + state[0] + "-" + r[0] + "x" + r[1] + (r[2] == 3 && r[0] == 854 ? "-s3" : ""));
 			}
 			size(context, 1920, 1080, 3);
+			if (state[0].equals("detail")) wardDetailLooks(context);
 		}
 		for (String slot : slots) cmd(sp, "item replace entity @p " + slot + " with minecraft:air");
 		if (held != null) cmd(sp, "item replace entity @p weapon.offhand with " + held);
 		context.waitTicks(4);
+	}
+
+	/**
+	 * The Ward's detail card (beside the Ward, on the hotbar's row) in the other looks, at 1920x1080: Compact and Airy
+	 * (the gap is a spacing token), Paper, High contrast, Main Hand = Left (Ward and card on the right, the medallion
+	 * on the left) and HUD Studio open ({@code equipment-layout-ward-detail-<look>}).
+	 */
+	private static void wardDetailLooks(ClientGameTestContext context) {
+		var theme = context.computeOnClient(c -> dev.caspel.nocten.fabric.NoctenState.settings().active().theme());
+		for (var sv : new dev.caspel.nocten.core.HotbarLayout.Spacing[] {dev.caspel.nocten.core.HotbarLayout.Spacing.COMPACT, dev.caspel.nocten.core.HotbarLayout.Spacing.AIRY}) {
+			prof(context, p -> p.withFeatures(p.features().withSpacing(sv)));
+			lore(context);
+			context.takeScreenshot("equipment-layout-ward-detail-" + sv.name().toLowerCase(java.util.Locale.ROOT));
+		}
+		prof(context, p -> p.withFeatures(p.features().withSpacing(dev.caspel.nocten.core.HotbarLayout.Spacing.COMFORTABLE)));
+		prof(context, p -> p.withTheme(dev.caspel.nocten.core.Themes.PAPER));
+		lore(context);
+		context.takeScreenshot("equipment-layout-ward-detail-paper");
+		prof(context, p -> p.withTheme(theme));
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(true));
+		lore(context);
+		context.takeScreenshot("equipment-layout-ward-detail-hc");
+		context.runOnClient(c -> dev.caspel.nocten.fabric.NoctenState.highContrast(false));
+		context.runOnClient(c -> c.options.mainHand().set(net.minecraft.world.entity.HumanoidArm.LEFT));
+		lore(context);
+		context.takeScreenshot("equipment-layout-ward-detail-left");
+		context.runOnClient(c -> c.options.mainHand().set(net.minecraft.world.entity.HumanoidArm.RIGHT));
+		context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen(null));
+		context.waitTicks(8);
+		context.takeScreenshot("equipment-layout-ward-detail-studio");
+		context.setScreen(() -> null);
+		context.waitTicks(4);
+	}
+
+	/**
+	 * The held item in the selector diamond (vanilla items: a diamond sword and a trident-long diagonal, a bow, a
+	 * pickaxe, a shovel), at 1920x1080: the arrival as frames of the frozen clock ({@code motion-held-<item>-<ms>},
+	 * the accent peaks near 115 ms) and settled ({@code held-fit-<item>}). Slot 5's own item is put back afterwards.
+	 */
+	private static void heldFit(ClientGameTestContext context, TestSingleplayerContext sp) {
+		var kept = sp.getServer().computeOnServer(srv -> srv.getPlayerList().getPlayers().get(0).getInventory().getItem(4).copy());
+		for (String item : new String[] {"diamond_sword", "bow", "diamond_pickaxe", "diamond_shovel"}) {
+			give(sp, 4, "minecraft:" + item);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(3));
+			context.waitTicks(12);
+			freeze(context);
+			context.runOnClient(c -> c.player.getInventory().setSelectedSlot(4));
+			frames(context, "held-" + item.replace("diamond_", ""), 0, 60, 90, 115, 140, 200, 600);
+			release(context);
+			context.waitTicks(10);
+			context.takeScreenshot("held-fit-" + item.replace("diamond_", ""));
+		}
+		sp.getServer().runOnServer(srv -> srv.getPlayerList().getPlayers().get(0).getInventory().setItem(4, kept));
+		context.waitTicks(6);
 	}
 
 	/** Six points of magic damage straight through the server API; logs whether the game applied it (the command gave no feedback when it failed). */
@@ -4211,7 +4299,13 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-onboarding-only"))) { // quick iteration on the introduction
-				onboarding(context);
+				onboarding(context, sp);
+				return;
+			}
+			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-blocks-only"))) { // the README blocks pair (Prism, packs)
+				readmeArmour(context, sp, true);
+				prism(context);
+				readmeArmour(context, sp, false);
 				return;
 			}
 			if (java.nio.file.Files.exists(java.nio.file.Path.of("..", "..", "nocten-spacing-only"))) { // quick iteration on the hotbar spacing
@@ -4337,7 +4431,9 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			if (!rest) settingsPages(context);
 			theme(context);
 			themeMore(context);
+			readmeArmour(context, sp, true); // README blocks.jpg comes from the two prism-world captures: the calm Ward
 			prism(context);
+			readmeArmour(context, sp, false);
 			prismMore(context);
 			context.runOnClient(c -> {
 				dev.caspel.nocten.fabric.NoctenState.echoStart("Singleplayer");
@@ -4348,7 +4444,7 @@ public class NoctenClientGameTest implements FabricClientGameTest {
 			context.setScreen(() -> new dev.caspel.nocten.fabric.EchoScreen());
 			context.waitTicks(40);
 			context.takeScreenshot("echo");
-			if (!rest) onboarding(context);
+			if (!rest) onboarding(context, sp);
 			context.setScreen(() -> new dev.caspel.nocten.fabric.StudioScreen());
 			context.waitTicks(3);
 			context.getInput().pressKey(InputConstants.KEY_TAB);

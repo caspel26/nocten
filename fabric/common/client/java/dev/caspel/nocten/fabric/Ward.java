@@ -28,8 +28,10 @@ import net.minecraft.world.item.ItemStack;
  *
  * <p>The detail card: the diamond alone cannot say which piece is worn, so when a piece is under 60% (core
  * {@link Durability#DETAIL}), while the pointer is on the Ward, or while an inventory or HUD Studio is open, a glass
- * card rises out of its top vertex (core {@link HotbarLayout#wardDetail}: above the Ward, growing away from the
- * hotbar, on screen). Full equipment set does not open it: at rest, with every piece above 60%, the HUD shows only
+ * card opens beside it (core {@link HotbarLayout#wardDetail}): on its outer side, away from the hotbar, on the hotbar's
+ * own row with its bottom on the thread, so it never covers the view above the hearts. A clasp on the card's inner
+ * edge faces the Ward's outer vertex; there is no link. On a window too narrow for the full card its bars get shorter
+ * first; if even that does not fit, the card stands above the Ward (core {@link HotbarLayout.DetailPlace}). Full equipment set does not open it: at rest, with every piece above 60%, the HUD shows only
  * the diamond. One row per worn piece, head to feet: the item's own icon, a thin bar whose length is what is left
  * (solid, the worn part a faint track), the percentage, and for a warning a diamond after it (an outline at 15%,
  * solid at 5%). Empty slots get a row (the vanilla silhouette, dim) only while a menu is open, never on the HUD in
@@ -100,8 +102,12 @@ final class Ward {
 	/** The offhand's wear: its level and percentage when it is damageable and damaged (else OK). */
 	private static int handLevel = Durability.OK, handPct = 100;
 
-	/** Detail card geometry (gu): row pitch, icon, bar length and thickness, the percentage's size. */
-	static final float ROW = 11, ICON = 10, BAR = 26, BAR_TH = 2, PCT_K = 0.72f;
+	/** Detail card geometry (gu): row pitch, icon, bar length (and the shortest it is fitted down to) and thickness, the percentage's size. */
+	static final float ROW = 11, ICON = 10, BAR = 26, MIN_BAR = 12, BAR_TH = 2, PCT_K = 0.72f;
+	/** The bar length this frame: {@link #BAR}, shortened when the room beside the Ward is narrower than the full card. */
+	private static float bar = BAR;
+	/** The layout of the last frame (Studio sizes its boxes with it). */
+	static HotbarLayout lastLay;
 
 	/** Card height for the rows it shows (at least one, so a closing card keeps its shape). */
 	static float cardH() { return 3 + Math.max(1, cardRows) * ROW + 3; }
@@ -116,7 +122,18 @@ final class Ward {
 	private static float pctW() { return Ui.width(Ui.percent(100), Ui.STRONG, PCT_K); }
 
 	/** Card width: knot column, icon, gap, bar, gap, percentage, warning mark, padding. */
-	static float cardW() { return 6 + ICON + 3 + BAR + 4 + pctW() + 2 + 5 + 3; }
+	static float cardW() { return cardW(bar); }
+
+	private static float cardW(float bar) { return 6 + ICON + 3 + bar + 4 + pctW() + 2 + 5 + 3; }
+
+	/**
+	 * Fits the card to the room beside the Ward: the full card when it fits, else bars as short as {@link #MIN_BAR};
+	 * if even that is too wide, the full card, which {@link HotbarLayout#wardDetailPlace} then puts elsewhere.
+	 */
+	static void fit(HotbarLayout lay, Gear row, double widthGu) {
+		double room = lay.wardDetailRoom(row, widthGu), over = cardW(BAR) - room;
+		bar = over <= 0 || BAR - over < MIN_BAR ? BAR : (float) (BAR - over);
+	}
 	/** The HUD's width in gu at the last frame (Studio sizes its boxes with it). */
 	static double lastWidth = 640;
 
@@ -239,7 +256,7 @@ final class Ward {
 	}
 
 	/** Bounds (bottom-anchored gu, x from the centre) of the Ward with its tags, or of the medallion. */
-	static HudExtras.GearBox box(Gear row, boolean medallion, boolean withTags, double widthGu) {
+	static HudExtras.GearBox box(HotbarLayout lay, Gear row, boolean medallion, boolean withTags, double widthGu) {
 		if (medallion) {
 			var h = row.at(Gear.HAND);
 			double l = h.x() - M - 1, r = h.x() + M + 1, t = h.y() - M - 1, b = h.y() + M + 3;
@@ -256,12 +273,13 @@ final class Ward {
 		}
 		var w = row.at(Gear.SCORE);
 		double l = w.x() - R - 1, r = w.x() + R + 1, t = w.y() - R - 1, b = w.y() + R + 3;
-		if (detailShown(Fx.millis())) { // the card, whole (not as it animates), so a Studio offset does not shift while it opens
-			float cw = cardW();
-			double sx = HotbarLayout.wardDetailX(row, cw, widthGu);
+		if (lay != null && detailShown(Fx.millis())) { // the card, whole (not as it animates), so a Studio offset does not shift while it opens
+			float cw = cardW(), ch = cardH();
+			double sx = lay.wardDetailX(row, cw, widthGu), sy = lay.wardDetailY(row, cw, ch, widthGu);
 			l = Math.min(l, sx);
 			r = Math.max(r, sx + cw);
-			t = Math.min(t, HotbarLayout.wardDetailY(row, cardH()));
+			t = Math.min(t, sy);
+			b = Math.max(b, sy + ch);
 			withTags = false;
 		}
 		if (withTags && tagCount > 0) {
@@ -342,38 +360,39 @@ final class Ward {
 		g.pose().popMatrix();
 		Fx.restore(prev);
 		float d = detail.amount(now);
-		if (d > 0) card(g, mc, row, c, cxg, widthGu, x, y, a, d, reduced, now);
+		if (d > 0) card(g, mc, lay, row, c, cxg, widthGu, x, y, a, d, reduced, now);
 		if (d < 1) tags(g, mc, c, x, y, w.x(), widthGu, a * (1 - d), now);
 	}
 
 	/**
-	 * The detail card ({@code d} 0..1 open): a link from the Ward's top vertex with a clasp, then the glass card with
-	 * one row per piece. Opening, it rises 4 gu from the clasp, grows from 90% and its bars fill (none of it with
-	 * Reduced motion: a plain fade).
+	 * The detail card ({@code d} 0..1 open): the glass card with one row per piece, beside the Ward with a clasp on its
+	 * inner edge facing the Ward's outer vertex (above it, the clasp on its lower edge, on a narrow window). Opening,
+	 * it slides 4 gu out from the Ward, grows from 90% and its bars fill (none of it with Reduced motion: a plain fade).
 	 */
-	private static void card(GuiGraphicsExtractor g, Minecraft mc, Gear row, Themes.Colors c, float cxg, double widthGu,
-			float wx, float wy, float a, float d, boolean reduced, long now) {
+	private static void card(GuiGraphicsExtractor g, Minecraft mc, HotbarLayout lay, Gear row, Themes.Colors c, float cxg,
+			double widthGu, float wx, float wy, float a, float d, boolean reduced, long now) {
 		boolean hc = Ui.highContrast(), travel = Fx.travel();
 		float w = cardW(), h = cardH(), pw = pctW();
-		float x0 = cxg + (float) HotbarLayout.wardDetailX(row, w, widthGu), y0 = (float) HotbarLayout.wardDetailY(row, h), bottom = y0 + h;
-		float ax = Math.clamp(wx, x0 + 4, x0 + w - 4), top = wy - R;
+		var place = lay.wardDetailPlace(row, w, widthGu);
+		float x0 = cxg + (float) lay.wardDetailX(row, w, widthGu), y0 = (float) lay.wardDetailY(row, w, h, widthGu), bottom = y0 + h;
+		boolean above = place == HotbarLayout.DetailPlace.ABOVE;
+		// the clasp: on the edge that faces the Ward, level with its side vertex (or over its top vertex when above)
+		boolean wardLeft = wx < x0 + w / 2;
+		float ax = above ? Math.clamp(wx, x0 + 4, x0 + w - 4) : wardLeft ? x0 : x0 + w;
+		float ay = above ? bottom : Math.clamp(wy, y0 + 4, bottom - 4);
 		float prev = Fx.fade(a * d);
 		int link = HudExtras.threadInk(Ui.link());
-		// the link grows up out of the Ward's top vertex; the clasp sits on the card's lower edge
-		float hair = Ui.hair(g, 0.8f);
-		float reach = travel ? d : 1;
-		if (top > bottom) Ui.rect(g, ax - hair / 2, top - (top - bottom) * reach, hair, (top - bottom) * reach, link);
 		g.pose().pushMatrix();
 		if (travel && d < 1) {
-			float k = 0.9f + 0.1f * d;
-			g.pose().translate(ax, bottom + 4 * (1 - d));
+			float k = 0.9f + 0.1f * d, slide = 4 * (1 - d);
+			g.pose().translate(ax + (above ? 0 : wardLeft ? -slide : slide), ay + (above ? slide : 0)); // from the Ward outward
 			g.pose().scale(k, k);
-			g.pose().translate(-ax, -bottom);
+			g.pose().translate(-ax, -ay);
 		}
 		int fill = Ui.alpha(hc ? 255 : 218, Ui.mix(c.background(), c.deep(), 0.4f));
 		if (!hc) Ui.glassShape(g, x0 - 1, y0 + 1, w + 2, h + 2, Ui.alpha(Ui.shade(0.35f), c.shadow()), 0);
 		Ui.glassShape(g, x0, y0, w, h, fill, link);
-		Ui.diamond(g, ax, bottom, 3.6f, Ui.solid(link));
+		Ui.diamond(g, ax, ay, 3.6f, Ui.solid(link));
 		// bars fill once as the card opens
 		float grow = travel && detail.visible ? Ui.ease((now - detail.at) / 320f) : 1;
 		float th = Ui.hair(g, BAR_TH);
@@ -381,7 +400,7 @@ final class Ward {
 			if (!hasRow(i)) continue;
 			Piece pc = pieces[i];
 			float ry = y0 + 3 + r++ * ROW, cy = ry + ROW / 2;
-			float ix = x0 + 6, bx = ix + ICON + 3, px = bx + BAR + 4 + pw, mx = px + 2 + 2.5f;
+			float ix = x0 + 6, bx = ix + ICON + 3, px = bx + bar + 4 + pw, mx = px + 2 + 2.5f;
 			boolean wears = pc.worn && pc.icon.isDamageableItem();
 			int level = pc.worn && !creative ? pc.level : Durability.OK;
 			int rgb = wear(c, level);
@@ -395,17 +414,17 @@ final class Ward {
 			// the worn part: a faint track the whole length
 			int track = hc ? Ui.solid(Ui.mix(Ui.mix(c.background(), c.deep(), 0.4f), Ui.link(), pc.worn ? 0.34f : 0.22f))
 					: Ui.alpha(pc.worn ? 0.3f : 0.16f, Ui.link());
-			Ui.rect(g, bx, cy - th / 2, BAR, th, track);
+			Ui.rect(g, bx, cy - th / 2, bar, th, track);
 			if (!pc.worn) continue;
 			if (!wears) { // does not wear: a full bar in the structure colour, a small diamond at its end, no number
-				Ui.rect(g, bx, cy - th / 2, BAR * grow, th, Ui.alpha(hc ? 1f : 0.7f, c.structure()));
-				Ui.diamond(g, bx + BAR, cy, 3.4f, Ui.solid(c.structure()));
+				Ui.rect(g, bx, cy - th / 2, bar * grow, th, Ui.alpha(hc ? 1f : 0.7f, c.structure()));
+				Ui.diamond(g, bx + bar, cy, 3.4f, Ui.solid(c.structure()));
 				continue;
 			}
 			double pulse = Durability.pulse(level, now / 1000.0, reduced);
 			int ink = level != Durability.OK ? Ui.alpha(hc ? 1f : (float) (0.85 + 0.15 * pulse), rgb)
 					: Ui.solid(Ui.mix(c.selection(), Ui.WHITE, hc ? 0.4f : 0.25f));
-			float len = (float) (BAR * pc.left) * grow, lost = (float) (BAR * pc.shown(now)) * grow;
+			float len = (float) (bar * pc.left) * grow, lost = (float) (bar * pc.shown(now)) * grow;
 			if (pc.left > 0) len = Math.max(len, 1); // a sliver stays visible down to 1%
 			if (level != Durability.OK && Fx.lights()) Fx.glowLine(g, bx, cy, bx + Math.max(len, 2), cy, 6, Ui.alpha((float) (0.16 + 0.24 * pulse), rgb));
 			if (lost > len + 0.05f) Ui.rect(g, bx + len, cy - th / 2, lost - len, th, Ui.alpha(0.8f, Ui.WHITE)); // the lost span, before it drains
